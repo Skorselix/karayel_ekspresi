@@ -38,6 +38,9 @@ var slipped_yesterday := 0
 var caught_yesterday := 0
 var quota_missed := 0         # kota kaç sefer dolmadı (üçüncüde işten atılırsın)
 var quota_short := 0          # dünkü eksik (0: kota tamamdı)
+var seen: Array = []          # çıkmış hikâyeler ve rüşvetler (hepsi bitince baştan)
+var favors: Array = []        # ilerde dokunacak iyilikler [kimlik, gün]
+var bribe_warned := 0         # kaç rüşvet ihtarı var
 var motor := 1                # kaydın türü (ağırlık hesabı olan sürüm)
 var cash := 0                 # trenin kasasında biriken (kota düştükten sonra)
 var owned: Array = []         # Cer Atölyesi'nden alınanlar
@@ -60,6 +63,9 @@ func new_game() -> void:
 	quota_short = 0
 	cash = 0
 	owned = []
+	seen = []
+	favors = []
+	bribe_warned = 0
 	family = [
 		{"id": "emine", "name": "Emine", "role": "karın", "sick": 0},
 		{"id": "elif", "name": "Elif", "role": "büyük kızın", "sick": 0},
@@ -68,7 +74,7 @@ func new_game() -> void:
 	]
 
 
-const KEYS := ["day", "money", "family", "hunger", "cold", "rent_missed", "caught_total", "slipped_yesterday", "caught_yesterday", "cash", "owned", "quota_missed", "quota_short", "level"]
+const KEYS := ["day", "money", "family", "hunger", "cold", "rent_missed", "caught_total", "slipped_yesterday", "caught_yesterday", "cash", "owned", "quota_missed", "quota_short", "level", "seen", "favors", "bribe_warned"]
 
 
 ## Evin durumu: arkadaşların ekranına gider.

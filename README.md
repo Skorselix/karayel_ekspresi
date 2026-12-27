@@ -369,6 +369,31 @@ Valiz vagonu yolcu vagonlarının hemen arkasındadır. Bir valize bakıp **E**:
 
 Bir şey bulursan sahibinin üstünde **VALİZ!** yazar.
 
+## Rüşvet
+
+Arada bir (iki üç günde bir) biri sana para teklif eder. On üç ayrı teklif var:
+
+- **Valizde kaçak eşya:** tarihi eser, altın sikke, çalıntı el yazması, mücevher, sahte para, tütün, kinin, şeker, ruhsatsız tabanca.
+  Valizde bul, sonra sahibine **E**.
+- **İndirmeye karar verince:** casus, asker kaçağı ya da sahte evraklı biri araya girer.
+
+**Alırsan** para kesene girer. Ama o yolcu ineceği durakta yakalanabilir (%25–45): rüşvet geri alınır, üstüne her
+seferinde artan bir ceza kesilir ve interkomdan ihtar gelir. Yakalanmazsa bazılarının ilerde iyiliği dokunur.
+**Reddedersen** jandarmaya gider; kaçak eşyanın teslimi 4 kr'dir.
+
+## Hikâyeler
+
+Çoğu gün, üstünde sarı **!** olan biri çıkar: peronda ya da trende. Yanına gidip **E** ile konuş. On dokuz hikâye var,
+hepsi görülmeden aynısı gelmez:
+
+- **Emanetler:** birinin valizini, mektubunu, ilacını, kanaryasını başka duraktaki yakınına götür.
+- **Trendekiler:** bileti olmayan kız, doğum, kayıp çocuk, kumarbaz, gazi, kemancı, depodaki kaçak çocuk…
+- **Belalar:** tik tak eden koli (geçide çık, **Q** ile at) ve kan davalısı bir yolcu.
+- **Baskınlar:** köy (A2002), değirmen (A2009) ya da eski karakol (A2016). O rayda dur, soldaki dış kapıdan in, askerleri vur, esiri kurtar.
+  Siper al, **C** ile çömel; yedek şarjör ve ilk yardım almadan gitme.
+
+Yardım ettiklerinin bazıları birkaç gün sonra sana döner; haberi sabah interkomdan gelir.
+
 ## Harita masası ve telsiz
 
 Kabindeki masada canlı harita var: trenin yeri, ana hat (A2001 … A2021) ve sapmalar
@@ -437,6 +462,7 @@ Geç kalırsan ya da kırılacak yükle çarpışırsan yarısı ödenir. Ağır
 
 Yolcu vagonlarının iki yanındaki, valiz, depo ve bar vagonlarının sağındaki dış kapılar her zaman **E** ile açılır.
 Düdükten sonra ya da kalkıp peronda yeniden durunca dış kapıyı açıp perona inebilirsin; bekleme süresi kaldığı yerden işler.
+Yerde trenin 130 m ilerisine, 100 m gerisine ve rayın 15 m yanına kadar yürüyebilirsin.
 Tren **dururken** kapı eşiğine bakıp **E** ile inersin; trenin çevresinde yürüyüp herhangi bir kapıdan binebilirsin.
 
 ## Pusu, karartma ve megafon
@@ -615,6 +641,7 @@ Oyun her günün **başında** kendiliğinden kaydedilir. Gün ortasında ya da 
 | Mermi, başlangıç şarjörü | `scripts/player.gd` → `AMMO`, `START_CLIPS` |
 | Kömür tüketimi, tren gücü | `scripts/train.gd` en üstteki sabitler |
 | Sipariş sıklığı, sabrı, VIP bahşişi | `scripts/orders.gd` en üstteki sabitler |
+| Hikâye ve rüşvet metinleri, paraları | `scripts/tales.gd` (sıklığı `scripts/stories.gd`, askerler `scripts/outpost.gd`) |
 | Yatak: isteme ihtimali, uyku süresi | `scripts/beds.gd` en üstteki sabitler (ücreti `goods.gd`'de) |
 | Hattın uzunluğu, durak adları | `scripts/track.gd` en üstteki sabitler |
 

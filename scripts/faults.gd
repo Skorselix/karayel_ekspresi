@@ -66,6 +66,7 @@ func crash(amount: int, bomb: bool = false) -> void:
 	if amount >= 2:
 		day.war.tumble()
 		day.freight.shaken()
+		day.stories.shaken()
 	if bomb:
 		amount += 1
 	else:

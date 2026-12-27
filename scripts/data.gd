@@ -99,6 +99,7 @@ const PROBLEM_TEXT := {
 	"spy": "casustu",
 	"wanted": "aranan şahıstı",
 	"weapon": "valizinde ruhsatsız silah vardı",
+	"kacak": "valizinde kaçak eşya vardı",
 }
 
 const DAYS := [

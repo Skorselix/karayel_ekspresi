@@ -19,9 +19,11 @@ const EYE := 1.65
 const HEAL := 55.0          # ilk yardım çantasının verdiği can
 const HEAL_TIME := 2.5
 const GROUND := -0.3         # ray kenarının ray üstüne göre yüksekliği
-const FIELD_AHEAD := 34.0    # inince lokomotifin önünde ne kadar yürünür (m)
+const FIELD_AHEAD := 130.0   # inince lokomotifin önünde ne kadar yürünür (m)
+const FIELD_BEHIND := 100.0  # trenin arkasında
 const FIELD_IN := 2.0        # ray kenarında trenin gövdesine en çok bu kadar yaklaşılır
-const FIELD_OUT := 3.75
+const FIELD_OUT := 15.0      # rayın iki yanında
+const FIELD_TIGHT := 3.75    # köprüde ve vinç hattının yanında
 const LOW_EYE := 0.88        # çömelmişken göz yüksekliği
 const CREEP_SPEED := 1.25    # çömelerek yürüme
 const TRASH_MAX := 8         # elde en çok kaç çöp taşınır
@@ -74,6 +76,7 @@ var seat: Dictionary = {}    # oturulan koltuk (boş: ayakta)
 var haul_n := {}              # taşınan kolilerde kaçar tane var (yalnız oda sahibinde)
 var on_ground := false       # trenden inmiş, ray kenarında
 var up := false              # VIP salonunun üstündeki yataklı katta
+var bomb := false            # tik tak eden koli elinde
 var dirty := 0               # elindeki kirli çarşaflar
 var clean := 0               # yıkanmış çarşaflar
 var _rise := 0.0             # merdivende kalan yükseklik (kamera yumuşak çıksın)
@@ -394,11 +397,24 @@ func _platform_beside(s: float) -> bool:
 
 ## Ray kenarı: trenin iki yanı, önü ve arkası.
 func _on_field(p: Vector2) -> bool:
-	if absf(p.x) + BODY > FIELD_OUT or p.y < -FIELD_AHEAD or p.y > train.total_length + 9.0:
-		return false
 	if p.x > 0.0 and _platform_beside(p.y):
 		return false
-	return absf(p.x) - BODY >= FIELD_IN - 0.01 or p.y < -1.9 or p.y > train.total_length + 1.7
+	if absf(p.x) - BODY < FIELD_IN - 0.01 and p.y >= -1.9 and p.y <= train.total_length + train.lag + 1.7:
+		return false
+	var yard: int = day.outpost.ground(train.walker_transform(p.x, p.y, GROUND).origin, BODY) if p.x < 0.0 else 0
+	if yard != 0:      # köy, değirmen, karakol
+		return yard > 0
+	return absf(p.x) + BODY <= (FIELD_TIGHT if _tight(p.y) else FIELD_OUT) and p.y > -FIELD_AHEAD and p.y < train.total_length + FIELD_BEHIND
+
+
+## Dere ya da vinç hattı: ray kenarı burada dardır.
+func _tight(s: float) -> bool:
+	var track = train.track
+	var at := fposmod(train.distance - s, track.length)
+	if track.block_of(at) % track.LEG_BLOCKS == track.BRIDGE_BLOCK and absf(fposmod(at - track.first_block, track.block_length) - track.block_length / 2.0) < 9.0:
+		return true
+	var d := wrapf(at - float(track.stations[0]["offset"]), -track.length / 2.0, track.length / 2.0)
+	return d > -track.SIDING - 5.0 and d < track.PLATFORM_FRONT
 
 
 func can_stand(p: Vector2) -> bool:
@@ -867,6 +883,14 @@ func _handle_overlay() -> void:
 			day.mic_ui.close()
 	elif day.case_ui.is_open and (leave or Input.is_action_just_pressed("case")):
 		day.case_ui.close()
+	elif day.story_ui.is_open:
+		for i in 3:
+			if Input.is_action_just_pressed("slot%d" % (i + 1)):
+				day.story_ui.pick(i)
+				return
+		if leave:      # cevapsız kapatmak
+			day.story_ui.close()
+			day._do_or_send("story", -1)
 	elif leave:
 		day.clue_ui.close()
 		day.freight_ui.close()
@@ -1024,6 +1048,9 @@ func _store_haul(where: String) -> void:
 
 
 func drop_item() -> void:
+	if bomb:
+		day.stories.throw_bomb(self)
+		return
 	if held != "":      # eldeki eşya depoya döner, yeri açılır
 		message.emit("%s bırakıldı, depoya döndü." % Goods.ITEMS[held]["name"])
 		var n := in_slot(held_slot())
@@ -1136,6 +1163,8 @@ func tray_text() -> String:
 		lines.append("Elinde kürek   (Q: yerine as)")
 	if trash > 0:
 		lines.append("Çöp: %d/%d   (depodaki kutuya at)" % [trash, TRASH_MAX])
+	if bomb:
+		lines.append("TİK TAK EDEN KOLİ: %d sn   (geçide çık, Q: at)" % ceili(day.stories.bomb.get("left", 0.0)))
 	if dirty > 0:
 		lines.append("Kirli çarşaf: %d   (depodaki tekneye)" % dirty)
 	if clean > 0:
@@ -1168,6 +1197,8 @@ func _use_passenger(person) -> void:
 		return
 	if not person.is_seated():
 		message.emit("Uyuyor." if person.sleeping else "Önce yerine otursun.")
+		return
+	if not armed and day.stories.talk(person, self):
 		return
 	if not armed and person.order.get("item", "") == "yatak" and day.beds.give(person, self):
 		return
@@ -1326,6 +1357,8 @@ func use_target() -> void:
 			empty_trash()
 		"ladder":
 			take_ladder()
+		"story":
+			day.stories.use(target, self)
 		"bed":
 			day.beds.use(target["index"], self)
 		"washer":
@@ -1644,6 +1677,8 @@ func _update_prompt() -> void:
 			prompt = "[E] Trenden in" if absf(train.speed) <= 0.1 else "Tren giderken inilmez, önce durdur"
 		"stepup":
 			prompt = "[E] Trene bin" if train.side_doors[target["side"]]["open"] else "[E] Kapıyı aç"
+		"story":
+			prompt = day.stories.prompt(target)
 		"ladder":
 			prompt = "[E] Salona in" if up else "[E] Yataklı kata çık"
 		"bed":
@@ -1759,6 +1794,9 @@ func _passenger_prompt(person) -> String:
 		return ""
 	if armed:
 		return "[E] “Eller yukarı!”"
+	var tale: String = day.stories.person_prompt(person, self)
+	if tale != "":
+		return tale
 	if person.order.get("item", "") == "yatak":
 		return "[E] Yatak ver   (+%d kr)" % Goods.price("yatak", true) if day.beds._free() >= 0 else "[E] Evraka bak\nYatak istiyor: temiz yatak yok, çarşafları yıka"
 	if not person.order.is_empty():

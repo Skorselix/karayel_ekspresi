@@ -451,6 +451,8 @@ func _make_trees() -> void:
 			continue
 		if absf(x) < 45.0 and _near_station(off):
 			continue
+		if x < -8.0 and x > -66.0 and block_of(off) % LEG_BLOCKS == 1 and absf(fposmod(off - first_block, block_length) - block_length / 2.0) < 36.0:
+			continue      # köy, değirmen ve karakolun yeri (outpost.gd)
 		if block_of(off) % LEG_BLOCKS == BRIDGE_BLOCK \
 				and absf(fposmod(off - first_block, block_length) - block_length / 2.0) < 11.0:
 			continue

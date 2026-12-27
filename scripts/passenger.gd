@@ -37,6 +37,7 @@ var dest := 0                # ineceği durağın numarası
 var rail_train = null         # trende vagonlar arası yürürken
 var rail_pos := Vector2.ZERO  # (x, trenin burnundan uzaklık)
 
+var tall := 1.0                # boyu (çocuk 0.64)
 var rail_y := 1.2             # bastığı zemin (üst katta daha yüksek)
 var _climb_to := 1.2
 var sleeping := false         # yatakta uyuyor
@@ -100,6 +101,8 @@ func setup(rng: RandomNumberGenerator, sitting: bool, the_look: Dictionary = {})
 	look = the_look if not the_look.is_empty() else Papers.random_look(rng)
 	var female: bool = look["female"]
 	rich = look.get("rich", false)
+	tall = 0.64 if look.get("child", false) else 1.0
+	scale = Vector3.ONE * tall
 	var uniform: bool = look.get("uniform", false)
 	var skin := U.mat(SKIN[look["skin"]])
 	var khaki := Color(0.44, 0.42, 0.24) if not look.get("enemy", false) else Color(0.3, 0.34, 0.33)
@@ -190,6 +193,15 @@ func setup(rng: RandomNumberGenerator, sitting: bool, the_look: Dictionary = {})
 		U.box(body, Vector3(0.05, 0.9, 0.05), Vector3(0.12, 0.35, 0.16), U.mat(Color(0.3, 0.18, 0.08)), Vector3(0, 0, 0.35))
 		U.box(body, Vector3(0.38, 0.06, 0.24), Vector3(0, 0.05, 0), dark)
 
+	if look.get("lantern", false):      # belindeki fener karanlıkta yerini belli eder
+		var lantern := U.node(body, Vector3(-0.24, 0.02, -0.05))
+		U.sphere(lantern, 0.06, Vector3.ZERO, U.glow(Color(1.0, 0.7, 0.3), 4.0))
+		var shine := OmniLight3D.new()
+		shine.light_color = Color(1.0, 0.72, 0.4)
+		shine.light_energy = 1.4
+		shine.omni_range = 3.6
+		shine.position = Vector3(-0.2, 0.35, -0.5)
+		lantern.add_child(shine)
 	if look.get("horse", false):
 		_horse = U.node(self)
 		horse(_horse, look.get("coat", 0))
@@ -641,7 +653,7 @@ func _follow(delta: float) -> void:
 		var lean := _tilt()
 		global_transform = rail_train.walker_transform(rail_pos.x, rail_pos.y, _net_lift) \
 				* Transform3D(Basis(Vector3.UP, _heading), Vector3(0, 0.13 * lean, 0)) \
-				* Transform3D(Basis(Vector3.RIGHT, _fall_dir * PI / 2.0 * lean), Vector3.ZERO)
+				* Transform3D(Basis(Vector3.RIGHT, _fall_dir * PI / 2.0 * lean).scaled(Vector3.ONE * tall), Vector3.ZERO)
 	else:
 		position = _net_pos if position.distance_to(_net_pos) > 4.0 else position.lerp(_net_pos, k)
 		rotation.x = lerp_angle(rotation.x, _net_turn.x, k)
@@ -704,7 +716,7 @@ func _process(delta: float) -> void:
 		var xf: Transform3D = rail_train.walker_transform(rail_pos.x, rail_pos.y, rail_y)
 		var lean := _tilt()
 		global_transform = xf * Transform3D(Basis(Vector3.UP, _heading), Vector3(0, 0.13 * lean, 0)) \
-				* Transform3D(Basis(Vector3.RIGHT, _fall_dir * PI / 2.0 * lean), Vector3.ZERO)
+				* Transform3D(Basis(Vector3.RIGHT, _fall_dir * PI / 2.0 * lean).scaled(Vector3.ONE * tall), Vector3.ZERO)
 	if _marker != null:
 		_marker.visible = not facing_player
 	_pose(moving)

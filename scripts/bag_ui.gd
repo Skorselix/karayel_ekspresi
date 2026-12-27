@@ -4,7 +4,15 @@ extends CanvasLayer
 const UI = preload("res://scripts/ui.gd")
 const CASE := Rect2(170, 45, 440, 370)
 const FOUND_TEXT := {"silah": "SİLAH! Ruhsat yok. Sahibini sorgula.", "ruhsatli": "Silah var ama yanında ruhsatı da var. Adı tutuyor mu, bak.",
-		"belge": "GİZLİ DEVLET BELGESİ! Sahibi casus."}
+		"belge": "GİZLİ DEVLET BELGESİ! Sahibi casus.",
+		"eser": "KAYITSIZ TARİHİ ESER! Bergama işi mermer baş. Sahibini bul, sor.",
+		"sikke": "ESKİ ALTIN SİKKELER! Müzeye bildirilmemiş. Sahibini bul, sor.",
+		"yazma": "ÇALINTI EL YAZMASI! Üstünde kütüphane mührü var. Sahibini bul, sor.",
+		"mucevher": "GÜMRÜKSÜZ MÜCEVHER! Beyan edilmemiş. Sahibini bul, sor.",
+		"sahte": "SAHTE PARA! Bütün numaralar aynı. Sahibini bul, sor.",
+		"tutun": "KAÇAK TÜTÜN! Reji bandrolü yok. Sahibini bul, sor.",
+		"kinin": "KARABORSA İLAÇ! Hastane damgalı kinin. Sahibini bul, sor.",
+		"seker": "KARABORSA ŞEKER! Karnesiz mal. Sahibini bul, sor."}
 
 signal found(id: int)
 signal closed(id: int)
@@ -73,6 +81,70 @@ class Board extends Control:
 					draw_line(Vector2(-62, -14 + i * 13), Vector2(60 - i * 14, -14 + i * 13), Color(0.3, 0.24, 0.15), 2.0)
 				draw_string(font, Vector2(-32, 52), "GİZLİ", HORIZONTAL_ALIGNMENT_LEFT, -1, 24, Color(0.72, 0.06, 0.04))
 				draw_set_transform(Vector2.ZERO)
+			_:
+				_loot(at, font)
+
+	## Kaçak eşyalar.
+	func _loot(at: Vector2, font: Font) -> void:
+		draw_set_transform(at, -0.15)
+		var gold := Color(0.88, 0.68, 0.22)
+		match ui.inside:
+			"eser":      # mermer baş
+				var stone := Color(0.86, 0.84, 0.78)
+				draw_colored_polygon(PackedVector2Array([Vector2(-40, 62), Vector2(-26, 26), Vector2(26, 26), Vector2(40, 62)]), stone.darkened(0.12))
+				draw_circle(Vector2(0, -8), 42, stone)
+				for i in 9:
+					draw_circle(Vector2.from_angle(PI + i * PI / 8.0) * 40 + Vector2(0, -10), 12, stone.darkened(0.16 if i % 2 else 0.06))
+				for x: float in [-15.0, 15.0]:
+					draw_arc(Vector2(x, -8), 8, PI, TAU, 10, stone.darkened(0.45), 3.0)
+				draw_line(Vector2(0, -8), Vector2(-5, 12), stone.darkened(0.3), 4.0)
+				draw_line(Vector2(-10, 22), Vector2(10, 22), stone.darkened(0.45), 3.0)
+				draw_line(Vector2(20, -44), Vector2(6, -20), stone.darkened(0.5), 2.0)
+			"sikke":
+				for i in 11:
+					var c := Vector2.from_angle(i * 2.4) * (12.0 + 6.0 * i)
+					draw_circle(c + Vector2(2, 3), 17, gold.darkened(0.5))
+					draw_circle(c, 17, gold)
+					draw_arc(c, 13, 0, TAU, 20, gold.darkened(0.35), 2.0)
+					draw_circle(c, 5, gold.darkened(0.25))
+			"yazma":
+				draw_rect(Rect2(-70, -52, 140, 104), Color(0.35, 0.1, 0.07))
+				draw_rect(Rect2(-64, -46, 128, 92), gold, false, 4.0)
+				draw_colored_polygon(PackedVector2Array([Vector2(0, -34), Vector2(24, 0), Vector2(0, 34), Vector2(-24, 0)]), gold)
+				draw_circle(Vector2(44, 30), 13, Color(0.2, 0.3, 0.6, 0.85))
+			"mucevher":
+				draw_arc(Vector2(0, -14), 56, 0.15, PI - 0.15, 30, gold, 6.0, true)
+				for i in 9:
+					var c := Vector2(0, -14) + Vector2.from_angle(0.3 + i * (PI - 0.6) / 8.0) * 56
+					draw_circle(c, 9 if i != 4 else 16, gold)
+					draw_circle(c, 6 if i != 4 else 12, Color(0.75, 0.05, 0.15) if i % 2 == 0 else Color(0.1, 0.5, 0.3))
+					draw_circle(c - Vector2(2, 2), 2, Color.WHITE)
+			"sahte":
+				for i in 5:
+					draw_rect(Rect2(-78 + i * 7, -44 + i * 8, 140, 62), Color(0.68, 0.76, 0.6).darkened(0.05 * (4 - i)))
+					draw_rect(Rect2(-78 + i * 7, -44 + i * 8, 140, 62), Color(0.25, 0.35, 0.2), false, 2.0)
+				draw_circle(Vector2(20, 18), 20, Color(0.5, 0.6, 0.42))
+				draw_string(font, Vector2(-38, -2), "5 LİRA", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(0.18, 0.26, 0.14))
+				draw_string(font, Vector2(-38, 42), "No 77123", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.6, 0.1, 0.08))
+			"tutun":
+				for i in 4:
+					draw_rect(Rect2(-72 + (i % 2) * 74, -52 + (i / 2) * 54, 68, 48), Color(0.45, 0.28, 0.12).lightened(0.06 * i))
+					for k in 6:
+						draw_line(Vector2(-68 + (i % 2) * 74 + k * 11, -48 + (i / 2) * 54), Vector2(-62 + (i % 2) * 74 + k * 11, -8 + (i / 2) * 54), Color(0.3, 0.17, 0.07), 3.0)
+			"kinin":
+				for i in 5:
+					var x := -62.0 + i * 31.0
+					draw_rect(Rect2(x - 11, -24, 22, 58), Color(0.5, 0.3, 0.12))
+					draw_rect(Rect2(x - 6, -38, 12, 16), Color(0.85, 0.82, 0.72))
+					draw_rect(Rect2(x - 11, -6, 22, 22), Color(0.93, 0.9, 0.8))
+					draw_line(Vector2(x - 6, 5), Vector2(x + 6, 5), Color(0.7, 0.08, 0.06), 4.0)
+					draw_line(Vector2(x, -1), Vector2(x, 11), Color(0.7, 0.08, 0.06), 4.0)
+			"seker":
+				for i in 3:
+					var x := -52.0 + i * 52.0
+					draw_colored_polygon(PackedVector2Array([Vector2(x - 24, 44), Vector2(x - 10, -40), Vector2(x, -50), Vector2(x + 10, -40), Vector2(x + 24, 44)]), Color(0.25, 0.3, 0.5))
+					draw_colored_polygon(PackedVector2Array([Vector2(x - 13, -22), Vector2(x - 8, -40), Vector2(x, -49), Vector2(x + 8, -40), Vector2(x + 13, -22)]), Color(0.97, 0.97, 0.95))
+		draw_set_transform(Vector2.ZERO)
 
 	func _cloth(item: Dictionary) -> void:
 		draw_set_transform(item["at"], item["turn"])

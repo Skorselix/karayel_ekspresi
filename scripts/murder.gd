@@ -111,7 +111,7 @@ func _choose():
 	var mate = _mate(killer)
 	for seat: Dictionary in train.seats:
 		var p = seat["person"]
-		if p != null and p != killer and p != mate and seat["car_no"] == killer.seat["car_no"] and p.is_seated() \
+		if p != null and p != killer and p != mate and not p.papers.has("story") and seat["car_no"] == killer.seat["car_no"] and p.is_seated() \
 				and p.status in ["new", "ok", "rejected"] and p.papers.get("problem", "") != "wanted" and not p.duck_goal:
 			list.append(p)
 	return list[_rng.randi() % list.size()] if not list.is_empty() else null

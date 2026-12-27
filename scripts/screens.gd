@@ -21,6 +21,7 @@ Süvari yolu keserse ateş et, depoyu koru, sonra rayı onar.
 Ağırlık ve elektrik hesabı kabindeki seyir defterinde.
 Pusuyu telsiz söyler: “Yere yatın” de, ışıkları söndür, C ile çömel.
 Seri katili kanıtlardan bul: cesedi incele, yolcuları sorgula.
+Üstünde sarı ! olanlarla konuş: iyilik de, bela da çıkabilir.
 Kırılan camları tahtayla kapat, yolcular üşümesin.
 Son durakta perondaki arabana bin, eve git."""
 

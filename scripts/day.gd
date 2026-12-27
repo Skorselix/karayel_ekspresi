@@ -36,6 +36,9 @@ const Workshop = preload("res://scripts/workshop.gd")
 const ShopUi = preload("res://scripts/shop_ui.gd")
 const BarUi = preload("res://scripts/bar_ui.gd")
 const Upgrades = preload("res://scripts/upgrades.gd")
+const Stories = preload("res://scripts/stories.gd")
+const StoryUi = preload("res://scripts/story_ui.gd")
+const Outpost = preload("res://scripts/outpost.gd")
 const Beds = preload("res://scripts/beds.gd")
 const Riders = preload("res://scripts/riders.gd")
 const Freight = preload("res://scripts/freight.gd")
@@ -121,6 +124,9 @@ var case_ui
 var hygiene := 100.0         # vagonların temizlik puanı
 var riders
 var beds
+var stories                  # rüşvet teklifleri ve küçük hikâyeler
+var story_ui
+var outpost                  # köy, değirmen, karakol
 var freight
 var freight_ui
 var log_ui
@@ -203,7 +209,14 @@ func _ready() -> void:
 	train.guest = guest
 	crowd = Node3D.new()
 	add_child(crowd)
+	outpost = Outpost.new()
+	add_child(outpost)
+	outpost.setup(self)
+	stories = Stories.new()
+	add_child(stories)
+	stories.plan(self)
 	if not guest:
+		boarding.stories = stories
 		_spawn_passengers()
 
 	player = Player.new()
@@ -260,12 +273,13 @@ func _ready() -> void:
 	freight.setup(self)
 	freight_ui = FreightUi.new()
 	log_ui = LogUi.new()
+	story_ui = StoryUi.new()
 	repair_ui = RepairUi.new()
 	mic_ui = MicUi.new()
 	bag_ui = BagUi.new()
 	shop_ui = ShopUi.new()
 	bar_ui = BarUi.new()
-	for ui in [repair_ui, mic_ui, bag_ui, shop_ui, bar_ui, clue_ui, case_ui, freight_ui, log_ui]:
+	for ui in [repair_ui, mic_ui, bag_ui, shop_ui, bar_ui, clue_ui, case_ui, freight_ui, log_ui, story_ui]:
 		add_child(ui)
 		ui.setup(self)
 	repair_ui.closed.connect(player.release_click)
@@ -276,6 +290,9 @@ func _ready() -> void:
 	case_ui.closed.connect(player.release_click)
 	freight_ui.closed.connect(player.release_click)
 	log_ui.closed.connect(player.release_click)
+	story_ui.closed.connect(player.release_click)
+	story_ui.picked.connect(func(index: int): _do_or_send("story", index))
+	stories.setup()
 	freight_ui.picked.connect(func(index: int): _do_or_send("freight", index))
 	clue_ui.found.connect(func(data: String): _do_or_send("clue", data))
 	case_ui.marked.connect(func(number: int): _do_or_send("suspect", number); case_ui.update())
@@ -320,6 +337,7 @@ func _ready() -> void:
 	if state.day > 1 and _rng.randf() < float(day_data["thief"]):
 		thief_leg = _rng.randi_range(1, 2)
 	_morning_briefing()
+	stories.morning()
 	boarding.start(0, -1)
 
 
@@ -374,7 +392,7 @@ func wagon_joined(id: String) -> void:
 
 ## Evrak, harita ya da ampul ekranı açık mı?
 func ui_open() -> bool:
-	return inspect.is_open or map_ui.is_open or bulb_ui.is_open or repair_ui.is_open or mic_ui.is_open or bag_ui.is_open or shop_ui.is_open or bar_ui.is_open or clue_ui.is_open or case_ui.is_open or freight_ui.is_open or log_ui.is_open or (net_on() and screens.is_open)
+	return inspect.is_open or map_ui.is_open or bulb_ui.is_open or repair_ui.is_open or mic_ui.is_open or bag_ui.is_open or shop_ui.is_open or bar_ui.is_open or clue_ui.is_open or case_ui.is_open or freight_ui.is_open or log_ui.is_open or story_ui.is_open or (net_on() and screens.is_open)
 
 
 ## Perondan yeterince uzaklaşıldı mı? (belalar yolda başlar)
@@ -444,6 +462,8 @@ func show_fx(what: String) -> void:
 			bar_ui.open()
 		"log":
 			log_ui.open()
+		"story":
+			story_ui.open(JSON.parse_string(what.substr(6)))
 		"freight":
 			freight_ui.open()
 		"ceset":
@@ -477,6 +497,7 @@ func show_fx(what: String) -> void:
 			case_ui.close()
 			freight_ui.close()
 			log_ui.close()
+			story_ui.close()
 
 
 ## Sayfa açar. all: herkeste; düğmenin işini yalnız oda sahibininki yapar.
@@ -528,6 +549,8 @@ func act(p, what: String, data: Variant) -> void:
 			murder.take_clue(str(data))
 		"freight":
 			freight.take(int(data), p)
+		"story":
+			stories.choose(int(data), p)
 		"suspect":
 			murder.mark(int(data))
 	actor = before
@@ -661,6 +684,7 @@ func _update_players(delta: float) -> void:
 	if events.thief != null and events.thief.is_walking():
 		walkers.append(events.thief.rail_pos.y)
 	walkers.append_array(workshop.walkers())
+	walkers.append_array(stories.walkers())
 	train.auto_close_doors(players.map(func(p): return p.pos.y), walkers)
 
 
@@ -884,6 +908,7 @@ func _process(delta: float) -> void:
 		station_text = "%s durağı — ikmal yapabilirsin\nHazırsan kabinde düdük ipine tıkla" % track.stations[here()]["name"]
 		if phase == "leaving":
 			station_text = "Kapılar kapandı\nTreni kaldır: fren bırak (G), gaz aç (R)"
+		station_text += stories.hint()
 		var before := wait_left
 		if not no_rush:
 			wait_left -= delta
@@ -895,7 +920,7 @@ func _process(delta: float) -> void:
 			if before > 0.0 or turn > int(-before / WAIT_MORE):
 				fine(FINE_WAIT, "Tren durakta fazla bekletildi")
 	if phase == "driving":
-		station_text += "\nRay: " + _rail_name()
+		station_text += "\nRay: " + _rail_name() + stories.hint()
 	boarding.cull(train.cars[2]["node"].global_position)
 	depot.cull(train.cars[2]["node"].global_position)
 	boarding.update(delta)
@@ -911,6 +936,8 @@ func _process(delta: float) -> void:
 	roads.update(delta)
 	war.update(delta)
 	riders.update(delta)
+	outpost.update(delta)
+	stories.update(delta)
 	beds.update(delta)
 	freight_ui.update()
 	log_ui.update()
@@ -956,6 +983,8 @@ func _guest_process(delta: float) -> void:
 	roads.net_update()
 	war.show_all(delta)
 	riders.show_all(delta)
+	outpost.show_all(delta)
+	stories.net_update(delta)
 	freight_ui.update()
 	log_ui.update()
 	workshop.net_update(delta)
@@ -1068,6 +1097,7 @@ func _arrive() -> void:
 	war.reset_station()
 	murder.on_station()
 	_evaluate()
+	stories.on_station()
 	riders.clear()
 	beds.all_back()
 	delivered.clear()
@@ -1283,6 +1313,8 @@ func decide(approve: bool) -> void:
 
 
 func decide_on(person, approve: bool) -> void:
+	if not approve and stories.before_reject(person, who()):      # araya rüşvet teklifi girdi
+		return
 	if person.status == "new":
 		stats["checked"] += 1
 	person.status = "ok" if approve else "rejected"
@@ -1334,6 +1366,7 @@ func shoot(origin: Vector3, direction: Vector3, shooter = player) -> void:
 
 	var outdoors: Array = boarding.shootable()      # perondakiler: aralarında vagon kapısı yok
 	var cavalry: Array = riders.targets()
+	cavalry.append_array(outpost.targets())
 	targets.append_array(cavalry)
 	targets.append_array(outdoors)
 	var best = null
@@ -1345,8 +1378,8 @@ func shoot(origin: Vector3, direction: Vector3, shooter = player) -> void:
 			var t := (center - origin).dot(direction)
 			if t < 0.2 or t > best_t or (t > 16.0 and not person in cavalry) or (origin + direction * t).distance_to(center) > float(part[1]):
 				continue
-			if riders.outside(person):
-				if not shooter.clear_shot(center):
+			if riders.outside(person) or outpost.men.any(func(m): return m["p"] == person):
+				if not shooter.clear_shot(center) or not outpost.sees(origin, center):
 					continue
 			elif not person in outdoors and not shooter.on_platform() and shooter.blocked_by_door(center):
 				continue
@@ -1355,7 +1388,7 @@ func shoot(origin: Vector3, direction: Vector3, shooter = player) -> void:
 	if best == null:
 		notify("Kurşun boşa gitti.", 2.0)
 		return
-	if riders.on_shot(best) or events.on_shot(best):
+	if riders.on_shot(best) or outpost.on_shot(best) or events.on_shot(best):
 		return
 
 	if riders.active() and best.papers.get("problem", "") == "":      # çatışmada araya giren yolcu: yaralanır, cinayet sayılmaz
@@ -1449,7 +1482,7 @@ func use_car(p) -> void:
 func _update_ride(delta: float) -> void:
 	var able: Array = players.filter(func(p): return not p.down)
 	var inside: Array = able.filter(func(p): return p.seat.has("car"))
-	station_text = "Haydarpaşa — sefer bitti\nAtölyeye uğra ya da arabana bin, eve git"
+	station_text = "Haydarpaşa — sefer bitti\nAtölyeye uğra ya da arabana bin, eve git" + stories.hint()
 	if able.size() > 1:
 		station_text += "\n%d/%d kişi bindi" % [inside.size(), able.size()]
 	if inside.is_empty() or inside.size() < able.size():

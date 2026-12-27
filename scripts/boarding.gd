@@ -20,6 +20,7 @@ var track
 var train
 var orders
 var luggage                      # luggage.gd
+var stories                      # stories.gd: rüşvet teklif edecek yolcu
 var day_data: Dictionary
 var guards: Dictionary = {}      # durak numarası -> iki jandarma
 var waiting: Dictionary = {}     # durak numarası -> bekleyen yolcular
@@ -179,6 +180,8 @@ func _spawn_one(index: int, who: Dictionary, all_wanted: Array, rich: bool, kind
 		person.papers["bag"] = false
 	if not who.is_empty():
 		person.papers["wanted"] = who
+	if stories != null:
+		stories.dress(person, index, rich)
 	if person.papers["bag"]:
 		person.hold_case(true)
 	var to := names.find(person.papers["to"])

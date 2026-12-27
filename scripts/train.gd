@@ -678,6 +678,10 @@ func rail_of(point: Vector3) -> Vector2:
 		if over < least:
 			least = over
 			best = Vector2(local.x, float(c["start"]) + float(c["length"]) / 2.0 + local.z)
+	if best.y < -2.0 or best.y > total_length + lag + 2.0:      # ilerisi ve gerisi rayla birlikte kıvrılır
+		for i in 4:
+			var from: Vector3 = walker_transform(0.0, best.y, 0.0).affine_inverse() * point
+			best = Vector2(from.x, best.y + from.z)
 	return best
 
 
@@ -1070,6 +1074,15 @@ func _place_cars() -> void:
 
 ## Trenin içindeki (x, öne uzaklık s, yükseklik y) noktasının dünya dönüşümü.
 func walker_transform(x: float, s: float, y: float) -> Transform3D:
+	if s < -2.0 or s > total_length + lag + 2.0:      # trenin ilerisi ve gerisi: ray kıvrılıyorsa ona uyulur
+		var on_rail: Transform3D = track.transform_at(distance - s)
+		on_rail = on_rail * Transform3D(Basis(), Vector3(x, y + track.RAIL_TOP, 0))
+		var past := -2.0 - s if s < -2.0 else s - total_length - lag - 2.0
+		return on_rail if past > 8.0 else _on_train(x, s, y).interpolate_with(on_rail, past / 8.0)
+	return _on_train(x, s, y)
+
+
+func _on_train(x: float, s: float, y: float) -> Transform3D:
 	for i in cars.size() - 1:
 		var a: float = cars[i]["start"] + cars[i]["length"] - 0.3
 		var b: float = cars[i + 1]["start"] + 0.3
