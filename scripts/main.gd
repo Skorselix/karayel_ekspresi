@@ -133,6 +133,9 @@ func show_menu() -> void:
 	var back := show_title if not playing else Callable()
 	screens.buttons(box, [["Devam et" if playing else "Geri", func(): _save_volume(); if back.is_valid(): back.call()],
 			["Grafik: " + GRAPHICS[graphics], func(): cycle_graphics(); show_menu()]])
+	if playing and (not net.active or net.hosting):
+		screens.buttons(box, [["Zorluk: %s (%%%d dolu)" % [State.LEVELS[state.level][0], roundi(state.fill() * 100.0)], func(): cycle_level(); show_menu()]])
+		UI.text(box, "Yeni zorluk sıradaki duraktan başlar.", 15, Color(0.75, 0.73, 0.66), 540, HORIZONTAL_ALIGNMENT_CENTER)
 	if playing:
 		screens.buttons(box, [["Odadan ayrıl" if net.active and not net.hosting else ("Odayı kapat, ana ekran" if net.active else "Ana ekrana dön"), show_title]])
 		UI.text(box, "Oyun her günün başında kaydedilir. Çıkarsan bu gün baştan başlar." if not net.active or net.hosting else "Oyun durmaz, tren yoluna devam eder.",
@@ -232,7 +235,7 @@ func show_title() -> void:
 	UI.label(box, "Buharlı Tren  •  1914 – 1918", 20, Color(0.9, 0.88, 0.8), HORIZONTAL_ALIGNMENT_CENTER)
 	UI.rule(box, Color(0.95, 0.82, 0.5))
 	var saved := state.saved_day()
-	var actions: Array = [["Yeni oyun", new_game]]
+	var actions: Array = [["Yeni oyun", choose_level]]
 	if saved > 0:
 		actions.push_front(["Devam et (%d. gün)" % saved, continue_game])
 	screens.buttons(box, actions)
@@ -325,7 +328,7 @@ func show_room() -> void:
 		names.append(net.friends[id])
 	UI.text(box, "Trendekiler (%d/%d):  %s" % [names.size(), Net.MAX_PLAYERS, ", ".join(names)], 20, Color.WHITE, 660, HORIZONTAL_ALIGNMENT_CENTER)
 	UI.label(box, "Sefer başladıktan sonra da katılabilirler.", 15, Color(0.75, 0.73, 0.66), HORIZONTAL_ALIGNMENT_CENTER)
-	var actions: Array = [["Yeni oyun", new_game]]
+	var actions: Array = [["Yeni oyun", choose_level]]
 	var saved := state.saved_day()
 	if saved > 0:
 		actions.push_front(["Devam et (%d. gün)" % saved, continue_game])
@@ -396,6 +399,30 @@ func _on_lost(reason: String) -> void:
 
 
 # ---------------------------------------------------------------- oyun akışı
+
+## Yeni oyundan önce: tren ne kadar dolu olsun?
+func choose_level() -> void:
+	var box = screens.begin("level", UI.DARK, 760, 1.0)
+	UI.label(box, "ZORLUK", 34, Color(0.95, 0.82, 0.5), HORIZONTAL_ALIGNMENT_CENTER)
+	UI.rule(box, Color(0.95, 0.82, 0.5))
+	for info: Array in State.LEVELS:
+		var row := UI.hbox(box, 14)
+		var title := UI.label(row, info[0], 21, Color(1.0, 0.86, 0.45))
+		title.custom_minimum_size = Vector2(110, 0)
+		var part := UI.label(row, "%%%d dolu" % roundi(info[1] * 100.0), 19, Color.WHITE)
+		part.custom_minimum_size = Vector2(110, 0)
+		UI.text(row, info[2], 17, Color(0.85, 0.83, 0.75), 500)
+	UI.label(box, "Sonradan da değiştirebilirsin: Esc → Zorluk", 15, Color(0.75, 0.73, 0.66), HORIZONTAL_ALIGNMENT_CENTER)
+	var actions: Array = []
+	for i in State.LEVELS.size():
+		actions.append([State.LEVELS[i][0], func(): state.level = i; new_game()])
+	screens.buttons(box, actions)
+	screens.buttons(box, [["Geri", show_room if net.active and net.hosting else show_title]])
+
+
+func cycle_level() -> void:
+	state.change_level((state.level + 1) % State.LEVELS.size())
+
 
 func new_game() -> void:
 	state.erase_save()
@@ -491,7 +518,7 @@ func _on_game_over(reason: String) -> void:
 	net.to_all("over", "OYUN BİTTİ\n\n%s\n\nOda sahibi yeni oyun başlatırsa kendiliğinden katılırsın." % reason)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	screens.message_page("over", "OYUN BİTTİ", "%s\n\n%d. güne kadar dayandın. Toplam %d sahte evrak yakaladın." % [
-			reason, survived, state.caught_total], [["Yeni oyun", new_game], ["Ana ekran", show_title]])
+			reason, survived, state.caught_total], [["Yeni oyun", choose_level], ["Ana ekran", show_title]])
 
 
 func _show_ending() -> void:

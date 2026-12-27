@@ -179,6 +179,7 @@ func _ready() -> void:
 	add_child(boarding)
 	boarding.setup(track, train, day_data, not guest)
 	boarding.orders = orders
+	boarding.share = state.fill()
 	boarding.finished.connect(_on_boarding_finished)
 	cash = state.cash + COMPANY_AID
 	cash_log.append([COMPANY_AID, "Şirket yardımı"])
@@ -319,6 +320,7 @@ func _new_wanted(kind: String) -> Dictionary:
 
 ## Sıradaki durağın kalabalığı, tren oraya yönelince toplanır.
 func _fill_next() -> void:
+	boarding.share = state.fill()
 	if ROUTE[leg] != 0:
 		boarding.plan_crowd(ROUTE[leg], wanted[leg + 1] if leg + 1 < wanted.size() else {}, wanted)
 

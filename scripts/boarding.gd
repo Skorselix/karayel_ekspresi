@@ -38,7 +38,8 @@ var _rng := RandomNumberGenerator.new()
 var _plan: Array = []            # üretilecek yolcular: spawn_one'ın girdileri
 var _tick := 0
 
-static var fill := Vector2(0.73, 0.84)   # kalkışta dolu koltuk payı
+var share := 0.45                # kalkışta dolu koltuk payı (zorluğa göre: state.gd, LEVELS)
+static var fill := Vector2.ZERO  # deneme için: sıfır değilse payı bu aralık belirler
 
 
 func setup(the_track, the_train, the_day_data: Dictionary, people: bool = true) -> void:
@@ -108,7 +109,7 @@ func destinations(index: int) -> Array:
 	return ROUTE.slice(0, 2) if index == 0 else ROUTE.slice(ROUTE.find(index) + 1)
 
 
-## Durakta kaç kişi beklesin ki kalkışta koltukların en az %70'i dolu olsun?
+## Durakta kaç kişi beklesin ki kalkışta koltukların istenen payı dolu olsun?
 func crowd_for(index: int, rich: bool) -> int:
 	var total := 0
 	var staying := 0
@@ -119,7 +120,8 @@ func crowd_for(index: int, rich: bool) -> int:
 		var p = seat["person"]
 		if p != null and p.dest != index and p.status in ["new", "ok"]:
 			staying += 1
-	return maxi(ceili(total * _rng.randf_range(fill.x, fill.y)) - staying, 0)
+	var part := share if fill == Vector2.ZERO else _rng.randf_range(fill.x, fill.y)
+	return maxi(ceili(total * part) - staying, 0)
 
 
 ## Kalabalığı sıraya koyar; update() birkaç karede bir birini perona getirir. now: hemen hepsi.

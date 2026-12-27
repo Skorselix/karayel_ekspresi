@@ -67,6 +67,17 @@ Bilmen gerekenler:
 - Cloudflare bu ücretsiz tüneli deneme amaçlı sunuyor, kesintisizlik sözü vermiyor.
   Arkadaş arasında oynamaya yeter; oyunu yayınlarsan kalıcı bir sunucu düşünmek gerekir.
 
+## Zorluk
+
+**Yeni oyun** deyince seçilir, oyun içinde **Esc → Zorluk** ile değişir (sıradaki duraktan başlar). Odada oda sahibi seçer.
+
+| Zorluk | Dolu koltuk |
+|---|---|
+| Kolay | %20 |
+| Normal | %45 |
+| Zor | %70 |
+| Hardcore | %100 |
+
 ## Kontroller
 
 | Tuş | İşlev |
@@ -103,7 +114,7 @@ Gaz ve fren kollarına bakıp sol tık (artır) / sağ tık (azalt) da yapabilir
 1. **Haydarpaşa:** Yolcular önce valizlerini **valiz vagonuna** bırakır, sonra oturur. Binerken kontrol yok. İstersen perona inip ikmal yap.
 2. **Yola çık:** Arka kapının yanında asılı **küreği** al (**E**), ocağa kömür at (kapağı aç → arkadan kömür al → ocağa at),
    kabindeki **düdük ipine tıkla** (ya da **H**): kapılar kapanır. **R** ile gaz ver; tren kımıldayınca yol süresi başlar.
-3. **Evrak kontrolü:** Koltukların en az %70'i doludur, en çok beşte biri sorunludur. Hepsine bakman gerekmez; gözüne takılana bakıp **E**. Kimliği ve bileti
+3. **Evrak kontrolü:** Trenin doluluğu **zorluğa** bağlıdır; yolcuların en çok beşte biri sorunludur. Hepsine bakman gerekmez; gözüne takılana bakıp **E**. Kimliği ve bileti
    incele, istersen soru sor, sonra **1** ya da **2**. İndirdiklerini sıradaki durakta jandarma alır.
 4. **İzmit → Eskişehir → Haydarpaşa:** Duraklar arası yaklaşık 5 km. Her ayak için
    ilk gece 5 dakika 55 saniye var, her gece 4 sn kısalır (en az 5 dakika 5 saniye).
@@ -519,7 +530,8 @@ Oyun her günün **başında** kendiliğinden kaydedilir. Gün ortasında ya da 
 | Haydarpaşa garı, ustalar, vinç | `scripts/workshop.gd` |
 | Tamir oyunları | `scripts/repair_ui.gd` |
 | Valizde silah ihtimali | `scripts/papers.gd` → `WEAPON_SHARE`, `PERMIT_CHANCE` |
-| Trenin doluluğu, sorunlu yolcu payı | `scripts/boarding.gd` → `fill`, `BAD_SHARE` |
+| Zorluklar, trenin doluluğu | `scripts/state.gd` → `LEVELS` |
+| Sorunlu yolcu payı | `scripts/boarding.gd` → `BAD_SHARE` |
 | Seri katil: sıklık, kanıt, ödül | `scripts/murder.gd` en üstteki sabitler; `scripts/day.gd` → `KILLER_DAYS`, `SECRET_SHARE` |
 | Çöp ve temizlik | `scripts/day.gd` → `TRASH_FREE`, `TRASH_COST`, `DIRTY` |
 | Malların alış fiyatı | `scripts/goods.gd` → `COST` |

@@ -8,6 +8,15 @@ const SAVE_PATH := "user://kayit.cfg"
 const INFLATION := 0.05       # her gün pahalılık artışı
 const START_MONEY := 15
 
+## Zorluk: [ad, kalkışta dolu koltuk payı, açıklama]
+const LEVELS := [
+	["Kolay", 0.2, "Tren tenha. Her yolcuyla ilgilenecek vaktin olur."],
+	["Normal", 0.45, "Koltukların yarıya yakını dolu."],
+	["Zor", 0.7, "Tren kalabalık, siparişler ve sorunlular çoğalır."],
+	["Hardcore", 1.0, "Boş koltuk yok."],
+]
+const NORMAL := 1
+
 const WISHES := {
 	"emine": [["Entarilik kumaş", 12], ["Sabun ve kına", 6]],
 	"elif": [["Okul defteri ve kalem", 6], ["Kışlık yün çorap", 7]],
@@ -16,6 +25,7 @@ const WISHES := {
 }
 
 var day := 1
+var level := NORMAL            # LEVELS sırası
 var money := START_MONEY
 var family: Array = []
 var hunger := 0
@@ -55,7 +65,7 @@ func new_game() -> void:
 	]
 
 
-const KEYS := ["day", "money", "family", "hunger", "cold", "rent_missed", "caught_total", "slipped_yesterday", "caught_yesterday", "cash", "owned", "quota_missed", "quota_short"]
+const KEYS := ["day", "money", "family", "hunger", "cold", "rent_missed", "caught_total", "slipped_yesterday", "caught_yesterday", "cash", "owned", "quota_missed", "quota_short", "level"]
 
 
 ## Evin durumu: arkadaşların ekranına gider.
@@ -86,6 +96,19 @@ func load_game() -> bool:
 	for key in cfg.get_section_keys("oyun"):
 		set(key, cfg.get_value("oyun", key))
 	return true
+
+
+func fill() -> float:
+	return LEVELS[clampi(level, 0, LEVELS.size() - 1)][1]
+
+
+## Oyun içinde değiştirilen zorluk günün başındaki kayda da işlenir.
+func change_level(to: int) -> void:
+	level = to
+	var cfg := ConfigFile.new()
+	if cfg.load(SAVE_PATH) == OK:
+		cfg.set_value("oyun", "level", level)
+		cfg.save(SAVE_PATH)
 
 
 func saved_day() -> int:

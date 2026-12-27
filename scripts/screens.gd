@@ -145,7 +145,7 @@ func close() -> void:
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if is_open and event.pressed and not event.echo:
-		if (event.keycode == KEY_ENTER or event.keycode == KEY_KP_ENTER) and not kind in ["budget", "friends", "room", "wait"]:
+		if (event.keycode == KEY_ENTER or event.keycode == KEY_KP_ENTER) and not kind in ["budget", "friends", "room", "wait", "level"]:
 			press(0)
 			get_viewport().set_input_as_handled()
 		elif event.keycode == KEY_ESCAPE and kind in ["news", "rules", "howto", "menu"]:

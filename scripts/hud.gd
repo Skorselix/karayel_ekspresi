@@ -131,6 +131,7 @@ func _ready() -> void:
 	root.add_child(_top)
 	_label(_top, 13).text = "Can"
 	_health = _bar(_top, Color(0.85, 0.2, 0.2))
+	_health.value = 100.0
 	_money = _label(_top, 13)
 	_radio = RadioIcon.new()
 	_radio.anchor_left = 1.0
