@@ -5,7 +5,7 @@ extends Node
 ## İnternetten bağlantı Cloudflare "Quick Tunnel" ile kurulur: hesap ve ücret gerekmez.
 ## Oda sahibinin bilgisayarında "cloudflared" programı bulunmalıdır.
 
-const VERSION := 12               # herkes aynı sürümü kullanmalı
+const VERSION := 13               # herkes aynı sürümü kullanmalı
 const PORT := 7777
 const MAX_PLAYERS := 6
 const TICK := 0.05                # konumlar saniyede 20 kez
@@ -321,6 +321,9 @@ func _do(player, what: String, data: Variant) -> void:
 		"fixed":
 			if data is String:
 				day.act(player, what, data)
+		"buy", "drink":
+			if data is String:
+				day.act(player, what, data)
 		"say", "bag_found", "bag_closed":
 			if data is int:
 				day.act(player, what, data)
@@ -404,7 +407,7 @@ func _host_tick(slow: bool) -> void:
 	var parts := {}
 	if slow:
 		parts = {"train": day.train.net_state(), "day": day.net_state(), "roads": day.roads.net_state(), "kitchen": day.kitchen.net_state(),
-				"war": day.war.net_state(), "bags": day.luggage.net_state()}
+				"war": day.war.net_state(), "shop": day.workshop.net_state(), "bags": day.luggage.net_state()}
 		var alive := PackedInt32Array()
 		for person in get_tree().get_nodes_in_group("kisi"):
 			if not is_instance_valid(person) or person.is_queued_for_deletion() or not day.is_ancestor_of(person):
@@ -444,12 +447,13 @@ func _share_sounds() -> void:
 	var list := _sounds(main.day)
 	for p in main.day.players:
 		list["pistol%d" % p.id] = p._snd_shot
+		list["sarjor%d" % p.id] = p._snd_reload
 	for key: String in list:
 		var p: AudioStreamPlayer = list[key]
 		var at := p.get_playback_position() if p.playing else -1.0
 		var before: float = _heard.get(key, -1.0)
 		if at >= 0.0 and (before < 0.0 or at < before - 0.01):
-			names.append("pistol" if key.begins_with("pistol") else key)
+			names.append("pistol" if key.begins_with("pistol") else ("sarjor" if key.begins_with("sarjor") else key))
 		_heard[key] = at
 	if not names.is_empty():
 		to_all("snd", names)
@@ -511,6 +515,7 @@ func _from_host(what: String, data: Variant) -> void:
 		"snd":
 			var list := _sounds(day)
 			list["pistol"] = day.player._snd_shot
+			list["sarjor"] = day.player._snd_reload
 			for key: String in data:
 				if list.has(key):
 					list[key].play()
@@ -546,6 +551,8 @@ func _take_state(day, data: Array) -> void:
 		day.net_apply(parts["day"])
 	if parts.has("roads"):
 		day.roads.net_apply(parts["roads"])
+	if parts.has("shop"):
+		day.workshop.net_apply(parts["shop"])
 	if parts.has("war"):
 		day.war.net_apply(parts["war"])
 	if parts.has("bags"):

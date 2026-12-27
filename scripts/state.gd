@@ -24,6 +24,8 @@ var rent_missed := 0
 var caught_total := 0
 var slipped_yesterday := 0
 var caught_yesterday := 0
+var cash := 0                 # trenin kasasında biriken (kota düştükten sonra)
+var owned: Array = []         # Cer Atölyesi'nden alınanlar
 
 
 func _init() -> void:
@@ -39,6 +41,8 @@ func new_game() -> void:
 	caught_total = 0
 	slipped_yesterday = 0
 	caught_yesterday = 0
+	cash = 0
+	owned = []
 	family = [
 		{"id": "emine", "name": "Emine", "role": "karın", "sick": 0},
 		{"id": "elif", "name": "Elif", "role": "büyük kızın", "sick": 0},
@@ -47,7 +51,7 @@ func new_game() -> void:
 	]
 
 
-const KEYS := ["day", "money", "family", "hunger", "cold", "rent_missed", "caught_total", "slipped_yesterday", "caught_yesterday"]
+const KEYS := ["day", "money", "family", "hunger", "cold", "rent_missed", "caught_total", "slipped_yesterday", "caught_yesterday", "cash", "owned"]
 
 
 ## Evin durumu: arkadaşların ekranına gider.

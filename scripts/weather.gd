@@ -19,10 +19,11 @@ uniform float travel = 0.0;
 uniform float speed = 0.0;
 uniform float player_s = 0.0;
 uniform float train_length = 60.0;
-uniform float gaps[4];          // vagon aralarının başladığı yer: orada çatı yok
+uniform float gaps[7];          // vagon aralarının başladığı yer: orada çatı yok
 uniform float gap_size = 2.4;
 uniform float glow = 0.12;
 uniform bool in_train = true;
+uniform vec4 roofs[3];         // istasyondaki çatılar: x0, x1, s0, s1
 uniform vec3 box = vec3(26.0, 13.0, 30.0);
 void vertex() {
 	vec3 p = VERTEX;
@@ -34,9 +35,13 @@ void vertex() {
 		float half_width = s < 6.2 ? 1.08 : 1.62;
 		float roof = s < 6.2 ? 3.4 : 3.95;
 		hide = s > -0.1 && s < train_length && abs(p.x) < half_width && p.y < roof;
-		for (int i = 0; i < 4; i++) {
+		for (int i = 0; i < 7; i++) {
 			if (s > gaps[i] && s < gaps[i] + gap_size) hide = false;
 		}
+	}
+	for (int i = 0; i < 3; i++) {
+		float at = player_s + p.z;
+		if (p.x > roofs[i].x && p.x < roofs[i].y && at > roofs[i].z && at < roofs[i].w && p.y < 8.0) hide = true;
 	}
 	vec3 dir = normalize(vec3(0.06, -1.0, speed / 15.0));
 	vec3 eye = (inverse(MODEL_MATRIX) * vec4(INV_VIEW_MATRIX[3].xyz, 1.0)).xyz;
@@ -178,7 +183,11 @@ func update(delta: float, train, player) -> void:
 	_mat.set_shader_parameter("speed", train.speed)
 	_mat.set_shader_parameter("player_s", player.pos.y)
 	_mat.set_shader_parameter("train_length", train.total_length)
-	_mat.set_shader_parameter("gaps", PackedFloat32Array(train.joints.map(func(j): return j["from"])))
+	var gaps := PackedFloat32Array(train.joints.map(func(j): return j["from"]))
+	while gaps.size() < 7:
+		gaps.append(-1000.0)
+	_mat.set_shader_parameter("gaps", gaps)
+	_mat.set_shader_parameter("roofs", train.roofs)
 	_mat.set_shader_parameter("gap_size", train.GAP)
 	_mat.set_shader_parameter("in_train", not player.outside)
 	if player.outside:

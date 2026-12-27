@@ -6,6 +6,7 @@ const Sfx = preload("res://scripts/sfx.gd")
 const Builder = preload("res://scripts/train_builder.gd")
 const Goods = preload("res://scripts/goods.gd")
 const Passenger = preload("res://scripts/passenger.gd")
+const Upgrades = preload("res://scripts/upgrades.gd")
 
 # --- Oyunu kolaylaştırmak / zorlaştırmak için bu değerlerle oynayabilirsin ---
 const WAGON_COUNT := 2            # yolcu vagonu sayısı
@@ -15,6 +16,7 @@ const STORAGE := KITCHEN + 1      # depo vagonunun sırası
 const MAX_PRESSURE := 14.0        # bar
 const FIREBOX_CAPACITY := 90.0    # ocağa sığan kömür (kg)
 const TENDER_CAPACITY := 200.0    # kömür vagonunun kapasitesi (kg)
+const TENDER_BIG := 300.0         # yüksek tender
 const SHOVEL := 8.0               # bir kürek (kg)
 const BURN_IDLE := 0.05           # kg/sn, gaz kapalıyken
 const BURN_FULL := 0.21           # kg/sn, tam gazda
@@ -30,7 +32,15 @@ const TAIL_BRAKE := 2.6           # kopan vagonların kendi freni (m/sn²)
 signal bumped(hit: float)         # geri giderken kopan vagonlara değdi
 
 var track
-var cars: Array = []              # {node, start, length}
+var owned: Array = []             # alınan yükseltmeler (upgrades.gd)
+var kit: Array = []               # [parça, koşul]: yükseltmeye göre görünen parçalar
+var boiler_kit := {}
+var fridge_place := {}            # kaşarın buzdolabındaki yeri
+var cupboard_place := {}          # ... tel dolaptaki yeri
+var fuse_nodes := {}              # panelde sonradan eklenen sigortalar
+var fault_nodes := {}
+var tail := {}                    # en arka vagonun balkonu {node, walk}
+var cars: Array = []              # {node, start, length}  yolcu vagonlarında: no, doors, rich; vinçteyken: hang
 var doors: Array = []             # ara kapılar
 var joints: Array = []            # vagon kavramaları {car, name, from, to, bridge, bolts: [{node, mark, home, state, hits, time}]}
 var split := -1                   # kopan kavrama (-1: tren bütün)
@@ -72,6 +82,8 @@ const FUSES := [
 	["valiz", "VALİZ", "valiz vagonunun ışıkları"],
 	["personel", "PERSONEL", "mutfak ışıkları, tost makinesi ve buzdolabı"],
 	["depo", "DEPO", "depo vagonunun ışıkları"],
+	["v3", "VIP", "VIP salonunun ışıkları"],
+	["v4", "BAR", "bar vagonunun ışıkları"],
 ]
 const RED_LINE := 12.0            # bar: bunun üstü tehlikeli
 const SMOOTH := 8.0               # bar: bunun altında çekiş düşer
@@ -94,6 +106,9 @@ var broken := {"fener": false, "makine": false, "silindir": false, "tampon": fal
 var spots := {}                   # hasar yeri -> {node, steam, label}
 var bolts: Array = []             # kazan cıvataları {node, steam, out, hits}
 var platform_walk: Array[Rect2] = []   # duraktayken yürünebilen peron
+var platform_blocks: Array[Rect2] = []
+var halls := {}                   # durak -> {walk, blocks, roofs}: binaların içi (durak ortasına göre x, z)
+var roofs := PackedVector4Array([Vector4.ZERO, Vector4.ZERO, Vector4.ZERO])
 var gen_label: Label3D            # jeneratörün göstergesi
 var gen_wheel: Node3D
 var radio_lamp: MeshInstance3D
@@ -157,7 +172,8 @@ var _snd_crash: AudioStreamPlayer
 func setup(the_track) -> void:
 	track = the_track
 	for info: Array in FUSES:
-		fuses[info[0]] = true
+		if not info[0] in ["v3", "v4"]:      # onlar vagon alınınca gelir
+			fuses[info[0]] = true
 	_rng.randomize()
 	_add_car(0.0, Builder.LOCO_LENGTH)
 	_add_car(9.5, Builder.TENDER_LENGTH)
@@ -189,13 +205,7 @@ func setup(the_track) -> void:
 		names.append("%d. vagon – %d. vagon" % [i, i + 1])
 	names.append_array(["%d. vagon – valiz" % WAGON_COUNT, "valiz – personel", "personel – depo"])
 	for i in joints.size():
-		var joint: Dictionary = joints[i]
-		var car := i + 1
-		joint["car"] = car
-		joint["name"] = names[i]
-		joint["from"] = float(cars[car]["start"]) + float(cars[car]["length"])
-		joint["to"] = float(cars[car + 1]["start"])
-		joint["bridge"] = Rect2(-0.5, joint["from"] + 0.6, 1.0, GAP - 1.2)
+		_finish_joint(i, names[i])
 
 	# Sabit parçaları birleştir: vagon başına yüzlerce çizim yerine birkaç tane
 	var keep: Array = [intercom_lamp, beam_haze, radio_lamp, map_paper]
@@ -205,9 +215,141 @@ func setup(the_track) -> void:
 		U.bake(c["node"], keep)
 	_make_effects()
 	for entry: Array in Goods.SHELVES:
-		count[entry[0]] = entry[2]
-		show_stock(entry[0])
+		count[entry[0]] = 0
+	refresh_kit()
+	for entry: Array in Goods.SHELVES:
+		count[entry[0]] = mini(entry[2], cap(entry[0]))
+	refresh_kit()
 	_place_cars()
+
+
+# ---------------------------------------------------------------- yükseltmeler
+
+func has(id: String) -> bool:
+	return owned.has(id)
+
+
+## Bu mal için gereken yükseltmeler var mı?
+func unlocked(id: String) -> bool:
+	return (Goods.NEEDS.get(id, []) as Array).all(func(any): return any.any(func(need): return owned.has(need) and (not need in Upgrades.WAGONS or has_wagon(need))))
+
+
+## Rafta bu maldan en çok kaç tane durur.
+func cap(id: String) -> int:
+	if not unlocked(id):
+		return 0
+	var most: int = Goods.TOST_SMALL if id == "ham_tost" and not has("buzdolabi") else Goods.cap(id)
+	return ceili(most * 1.5) if has("raf") else most
+
+
+func tender_cap() -> float:
+	return TENDER_BIG if has("tender") else TENDER_CAPACITY
+
+
+## Yükseltmeyi takar. gift: yeni açılan mallardan ilk doldurma bizden.
+func add_upgrade(id: String, gift: bool = true) -> void:
+	if owned.has(id):
+		return
+	var locked: Array = count.keys().filter(func(good): return cap(good) == 0)
+	owned.append(id)
+	if id in Upgrades.WAGONS:
+		return      # vagonu vinç getirir (attach_wagon)
+	if gift:
+		give_starters(locked)
+	refresh_kit()
+
+
+func give_starters(goods: Array) -> void:
+	for good: String in goods:
+		for entry: Array in Goods.SHELVES:
+			if entry[0] == good:
+				count[good] = mini(entry[2], cap(good))
+
+
+## Koşul: "izgara" (alındıysa), "!izgara" (alınmadıysa), "mal:ekmek" / "!mal:ekmek" (o mal satılıyorsa), virgül: hepsi.
+func _shown(rule: String) -> bool:
+	for part: String in rule.split(","):
+		var no := part.begins_with("!")
+		var what := part.trim_prefix("!")
+		var yes: bool = unlocked(what.trim_prefix("mal:")) if what.begins_with("mal:") else owned.has(what)
+		if yes == no:
+			return false
+	return true
+
+
+func add_kit(node: Node3D, rule: String) -> Node3D:
+	kit.append([node, rule])
+	return node
+
+
+func refresh_kit() -> void:
+	kit = kit.filter(func(k): return is_instance_valid(k[0]))
+	for entry: Array in kit:
+		entry[0].visible = _shown(entry[1])
+	shelf["ham_tost"] = fridge_place if has("buzdolabi") else cupboard_place
+	for id: String in count:
+		if shelf.has(id):
+			show_stock(id)
+	for id: String in fuse_nodes:
+		fuse_nodes[id].visible = fuses.has(id)
+	for id: String in fault_nodes:
+		fault_nodes[id].visible = not id.begins_with("k") or not id.substr(1).is_valid_int() or int(id.substr(1)) < joints.size()
+
+
+func has_wagon(id: String) -> bool:
+	return cars.any(func(c): return c.get("id", "") == id and not c.has("hang"))
+
+
+func _finish_joint(i: int, name: String) -> void:
+	var joint: Dictionary = joints[i]
+	var car := i + 1
+	joint["car"] = car
+	joint["name"] = name
+	joint["from"] = float(cars[car]["start"]) + float(cars[car]["length"])
+	joint["to"] = float(cars[car + 1]["start"])
+	joint["bridge"] = Rect2(-0.5, joint["from"] + 0.6, 1.0, GAP - 1.2)
+
+
+## Trenin arkasına yeni vagon ekler. id: "vip" ya da "bar". Vinç indirirken "hang" kaymasıyla durur.
+func attach_wagon(id: String) -> int:
+	for c in cars:
+		if c.get("id", "") == id:
+			return cars.find(c)
+	var before: Dictionary = cars[-1]
+	var index := cars.size()
+	var length: float = Builder.WAGON_LENGTH if id == "vip" else Builder.BAR_LENGTH
+	_add_car(float(before["start"]) + float(before["length"]) + GAP, length)
+	cars[index]["id"] = id
+	total_length = float(cars[index]["start"]) + length
+	# Son vagonun balkonu sökülür, yerine kavrama ve geçit gelir
+	for r: Rect2 in tail["walk"]:
+		walk.erase(r)
+	tail["node"].queue_free()
+	var link := U.node(before["node"])
+	Builder._coupling(self, link, float(before["length"]) / 2.0)
+	U.bake(link)
+	var fuse := "v3" if id == "vip" else "v4"
+	fuses[fuse] = true
+	if id == "vip":
+		Builder.build_wagon(self, cars[index]["node"], Color(0.3, 0.05, 0.1), 3, "vip_on", "vip_arka", true)
+	else:
+		Builder.build_bar(self, cars[index]["node"], "bar_on", "bar_arka")
+	U.bake(cars[index]["node"])
+	_finish_joint(joints.size() - 1, "%s – %s" % ["depo" if index == STORAGE + 1 else "VIP", "VIP" if id == "vip" else "bar"])
+	if platform_doors_open:
+		set_platform_doors(true)
+	refresh_kit()
+	_place_cars()
+	return index
+
+
+## Yolcu taşıyan vagonların sırası.
+func passenger_cars() -> Array:
+	return range(cars.size()).filter(func(i): return cars[i].has("no") and not cars[i].has("hang"))
+
+
+func car_title(no: int) -> String:
+	return "%d. vagon" % no if no <= WAGON_COUNT else ("VIP" if no == 3 else "Bar")
 
 
 # ---------------------------------------------------------------- elektrik
@@ -266,6 +408,8 @@ func _update_power(delta: float) -> void:
 	beam_haze.visible = powered("fener") and (eye == null or eye.global_position.distance_to(beam_haze.global_position) > 14.0
 			or cars[0]["node"].to_local(eye.global_position).z > -3.0)
 	for id: String in fuse_parts:
+		if not fuses.has(id):
+			continue
 		(fuse_parts[id]["lever"] as Node3D).rotation.x = 0.0 if fuses[id] else 2.4
 		(fuse_parts[id]["led"] as StandardMaterial3D).emission_energy_multiplier = 2.0 if fuses[id] else 0.0
 		(fuse_parts[id]["led"] as StandardMaterial3D).albedo_color = Color(0.2, 1.0, 0.3) if fuses[id] else Color(0.25, 0.05, 0.05)
@@ -284,7 +428,7 @@ func _add_car(start: float, length: float) -> void:
 
 func _car_center(node: Node3D) -> float:
 	for c in cars:
-		if c["node"] == node:
+		if c["node"] == node or c["node"] == node.get_parent():
 			return c["start"] + c["length"] / 2.0
 	return 0.0
 
@@ -432,16 +576,28 @@ func auto_close_doors(players: Array, walkers: Array = []) -> void:
 func set_platform_doors(open: bool) -> void:
 	platform_doors_open = open
 	platform_walk.clear()
+	platform_blocks.clear()
 	if open:      # duraktayken perona inilebilir
 		var center := INF
-		for station: Dictionary in track.stations:
-			var s := wrapf(distance - float(station["offset"]), -track.length / 2.0, track.length / 2.0)
+		var here := 0
+		for i in track.stations.size():
+			var s := wrapf(distance - float(track.stations[i]["offset"]), -track.length / 2.0, track.length / 2.0)
 			if absf(s - total_length / 2.0) < absf(center - total_length / 2.0):
 				center = s
-		var half: float = track.PLATFORM_LENGTH / 2.0 - 0.5
-		platform_walk.append(Rect2(1.98, center - half, 3.95, half * 2.0))
+				here = i
+		platform_walk.append(Rect2(1.98, center - track.PLATFORM_FRONT + 0.5, 3.95, track.PLATFORM_FRONT + track.PLATFORM_BACK - 1.0))
 		for door: Dictionary in side_doors:
 			platform_walk.append(Rect2(1.1, float(door["s"]) - 0.42, 1.2, 0.84))
+		if halls.has(here):
+			for r: Rect2 in halls[here]["walk"]:
+				platform_walk.append(Rect2(r.position + Vector2(0, center), r.size))
+			for r: Rect2 in halls[here]["blocks"]:
+				platform_blocks.append(Rect2(r.position + Vector2(0, center), r.size))
+			for i in halls[here]["roofs"].size():
+				var r: Rect2 = halls[here]["roofs"][i]
+				roofs[i] = Vector4(r.position.x, r.end.x, r.position.y + center, r.end.y + center)
+	else:
+		roofs.fill(Vector4.ZERO)
 
 
 ## Biniş kapıları açıkken tren hareket edemez.
@@ -504,7 +660,7 @@ func take_stock(id: String, wanted: int = 1) -> int:
 
 ## Rafa koyar; sığmayanı geri döndürür.
 func add_stock(id: String, amount: int) -> int:
-	var room: int = Goods.cap(id) - int(count[id])
+	var room: int = cap(id) - int(count[id])
 	var put := clampi(amount, 0, room)
 	count[id] += put
 	show_stock(id)
@@ -512,19 +668,22 @@ func add_stock(id: String, amount: int) -> int:
 
 
 func show_stock(id: String) -> void:
+	if not shelf.has(id):      # bar vagonu gelince konur
+		return
 	var place: Dictionary = shelf[id]
 	var label: Label3D = place["label"]
 	label.text = "×%d" % count[id]
-	label.modulate = Color(0.12, 0.08, 0.05) if count[id] > 0 else Color(0.75, 0.08, 0.05)
-	for i in place["models"].size():
-		place["models"][i].visible = i < count[id]
+	label.modulate = (Color(0.97, 0.9, 0.7) if place.has("pale") else Color(0.12, 0.08, 0.05)) if count[id] > 0 else Color(0.85, 0.12, 0.08)
+	var models: Array = place["models"]
+	for i in models.size():
+		models[i].visible = i < count[id]
 
 
 ## Depoda ve tenderde eksik olanlar.
 func missing_stock() -> int:
 	var total := 0
 	for id: String in count:
-		total += Goods.cap(id) - int(count[id])
+		total += cap(id) - int(count[id])
 	return total
 
 
@@ -560,7 +719,7 @@ func _update_physics(delta: float) -> void:
 		distance = fposmod(distance + step, track.length)
 		_travel += step
 		return
-	firebox = maxf(firebox - lerpf(BURN_IDLE, BURN_FULL, regulator) * delta, 0.0)
+	firebox = maxf(firebox - lerpf(BURN_IDLE, BURN_FULL, regulator) * (0.8 if has("kazan") else 1.0) * delta, 0.0)
 	# Buhar dengesi: kömür %50–80 arasında basınç yeşilde durur. Fazlası kırmızıya iter, azı çekişi düşürür.
 	var heat := clampf(firebox / 45.0, 0.0, 1.0) * 0.79 + clampf((firebox - 45.0) / 45.0, 0.0, 1.0) * 0.12
 	var produced := heat * (0.17 + 0.53 * regulator) * (0.9 if door_open else 1.0)
@@ -581,8 +740,10 @@ func _update_physics(delta: float) -> void:
 		power *= 0.4
 	if broken["silindir"]:
 		power *= 0.6
+	if has("kazan"):
+		power *= 1.2
 	speed += direction * regulator * power * POWER * grip * delta
-	var stopping := 1.8 * grip * (0.5 if broken["fren"] else 1.0)
+	var stopping := 1.8 * grip * (0.5 if broken["fren"] else 1.0) * (1.4 if has("fren") else 1.0)
 	var resist := 0.06 + 0.0022 * speed * speed + brake * stopping
 	if broken["tampon"] and absf(speed) > 11.0:      # sürtüyor: 40 km/sa üstüne çıkamaz
 		resist += 1.2
@@ -641,7 +802,12 @@ func _update_tail(delta: float) -> void:
 
 ## Kopukluk yüzünden bu geçitten geçilemiyor mu?
 func gap_open(index: int) -> bool:
-	return split == index and lag > 0.05
+	return (split == index and lag > 0.05) or hanging(index)
+
+
+## Bu kavramanın arkasındaki vagon hâlâ vinçte mi?
+func hanging(index: int) -> bool:
+	return index >= 0 and index < joints.size() and cars[index + 2].has("hang")
 
 
 ## Trende nerede duruluyor: "loko", "tender", "gecit" (açık), "vagon"
@@ -679,6 +845,8 @@ func _place_cars() -> void:
 				var force := pow(clampf(shake / SHAKE_TIME, 0.0, 1.0), 1.4) * shake_force
 				node.transform = node.transform * Transform3D(Basis.from_euler(Vector3(sin(age * 17.0) * 0.012, 0, sin(age * 13.0 + i) * 0.03) * force),
 						Vector3(0, absf(sin(age * 11.0)) * 0.17 * force, 0))
+		if c.has("hang"):      # vinçteki vagon
+			node.transform = node.transform * Transform3D(Basis.from_euler(Vector3(0, 0, float(c.get("sway", 0.0)))), c["hang"])
 
 
 ## Trenin içindeki (x, öne uzaklık s, yükseklik y) noktasının dünya dönüşümü.
@@ -687,12 +855,12 @@ func walker_transform(x: float, s: float, y: float) -> Transform3D:
 		var a: float = cars[i]["start"] + cars[i]["length"] - 0.3
 		var b: float = cars[i + 1]["start"] + 0.3
 		if s >= a and s <= b:
-			if split >= 0 and int(joints[split]["car"]) == i and lag > 0.05:
+			if (split >= 0 and int(joints[split]["car"]) == i and lag > 0.05) or cars[i + 1].has("hang"):
 				return _point_on_car(i if s < (a + b) / 2.0 else i + 1, x, s, y)
 			return _point_on_car(i, x, s, y).interpolate_with(_point_on_car(i + 1, x, s, y), (s - a) / (b - a))
 	var index := 0
 	for i in cars.size():
-		if s >= float(cars[i]["start"]) - 0.25:
+		if s >= float(cars[i]["start"]) - 0.25 and not cars[i].has("hang"):
 			index = i
 	return _point_on_car(index, x, s, y)
 
@@ -741,8 +909,8 @@ func _update_parts(delta: float) -> void:
 	if venting:
 		valve_wheel.rotation.z += delta * 5.0
 	# Kömür azaldıkça yığın alçalır ve parçalar tek tek eksilir
-	var share := tender / TENDER_CAPACITY
-	coal_pile.scale.y = 0.25 + 0.75 * share
+	var share := tender / tender_cap()
+	coal_pile.scale.y = 0.25 + 0.75 * share * (1.35 if has("tender") else 1.0)
 	coal_pile.visible = tender > 0.5
 	(coal_pile.get_child(0) as MultiMeshInstance3D).multimesh.visible_instance_count = int(ceil(420.0 * sqrt(share)))
 
@@ -768,7 +936,7 @@ func _update_parts(delta: float) -> void:
 ## Basınç saatinin üstündeki lambalar: [ad, yazı]. Arıza olunca o lamba kırmızı yanar.
 const FAULTS := [["fener", "FENER"], ["makine", "MAKİNE"], ["silindir", "SİLİNDİR"], ["tampon", "TAMPON"], ["fren", "FREN"],
 		["jenerator", "JENERATÖR"], ["kazan", "KAZAN"], ["boru1", "BORU 1"], ["boru2", "BORU 2"], ["k0", "KAVR. 1"],
-		["k1", "KAVR. 2"], ["k2", "KAVR. 3"], ["k3", "KAVR. 4"], ["k4", "KAVR. 5"], ["mutfak", "MUTFAK"], ["cam", "CAMLAR"]]
+		["k1", "KAVR. 2"], ["k2", "KAVR. 3"], ["k3", "KAVR. 4"], ["k4", "KAVR. 5"], ["mutfak", "MUTFAK"], ["cam", "CAMLAR"], ["k5", "KAVR. 6"], ["k6", "KAVR. 7"]]
 
 
 func has_fault(id: String) -> bool:
@@ -779,9 +947,9 @@ func has_fault(id: String) -> bool:
 			return kitchen_fault
 		"cam":
 			return panes.any(func(p): return p["state"] == 1)
-		"k0", "k1", "k2", "k3", "k4":
+		"k0", "k1", "k2", "k3", "k4", "k5", "k6":
 			var index := int(id.substr(1))
-			return split == index or joints[index]["bolts"].any(func(b): return b["state"] > 0)
+			return index < joints.size() and (split == index or joints[index]["bolts"].any(func(b): return b["state"] > 0))
 	return broken[id]
 
 
@@ -915,7 +1083,7 @@ func net_fast_apply(s: Array) -> void:
 
 ## Yalnız değişince giden durum.
 func net_state() -> Dictionary:
-	return {"fuses": fuses.duplicate(), "broken": broken.duplicate(), "count": count.duplicate(),
+	return {"owned": owned.duplicate(), "wagons": cars.filter(func(c): return c.has("id")).map(func(c): return [c["id"], c.has("hang")]), "fuses": fuses.duplicate(), "broken": broken.duplicate(), "count": count.duplicate(),
 			"bolts": bolts.map(func(b): return b["out"]), "doors": doors.map(func(d): return d["open"]),
 			"joints": joints.map(func(j): return j["bolts"].map(func(b): return b["state"])),
 			"platform": platform_doors_open, "split": split, "touching": touching, "door": door_open, "vent": venting,
@@ -924,6 +1092,15 @@ func net_state() -> Dictionary:
 
 
 func net_apply(s: Dictionary) -> void:
+	for entry: Array in s["wagons"]:      # önce vagonlar: gerisi onların kapılarını, camlarını sayar
+		var index := attach_wagon(entry[0])
+		if entry[1] and not cars[index].has("hang"):
+			cars[index]["hang"] = Vector3(-14.0, 0.0, 0.0)
+		elif not entry[1]:
+			cars[index].erase("hang")
+	if owned != s["owned"]:
+		owned = s["owned"].duplicate()
+		refresh_kit()
 	for id: String in s["fuses"]:
 		fuses[id] = s["fuses"][id]
 	for id: String in s["broken"]:

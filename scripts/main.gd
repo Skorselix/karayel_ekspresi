@@ -438,6 +438,7 @@ func _on_day_finished(result: Dictionary) -> void:
 	var before: int = state.money
 	var gain := net_result(result)
 	state.money = maxi(0, before + gain)
+	state.cash = result["kept"]
 	var stats: Dictionary = result["stats"]
 	state.caught_total += stats["caught"]
 	state.caught_yesterday = stats["caught"]
@@ -451,7 +452,7 @@ func _on_day_finished(result: Dictionary) -> void:
 	home.finished.connect(_on_home_done, CONNECT_DEFERRED)
 	add_child(home)
 	var till := "Trenin kasası:  %d kr   (kota %d kr)\n" % [result["cash"], result["quota"]]
-	till += "Kota eksiği, maaştan:  −%d kr" % result["short"] if result["short"] > 0 else "Kota primi:  +%d kr" % result["premium"]
+	till += "Kota eksiği, maaştan:  −%d kr" % result["short"] if result["short"] > 0 else "Kota tamam. Trende kalan:  %d kr" % result["kept"]
 	payday = "%s\n\nYevmiye:  +%d kr\nBahşiş:  +%d kr\nİkramiye:  +%d kr\nCeza ve masraf:  −%d kr\n\nBugünün neti:  %+d kr\nKesede:  %d kr\n\nDenetlenen yolcu: %d   •   Yakalanan suçlu: %d   •   Kaçan: %d" % [
 			till, result["salary"], result["tips"], result["rewards"], result["fines"], gain, state.money,
 			stats["checked"], stats["caught"], stats["slipped"]]
@@ -461,7 +462,7 @@ func _on_day_finished(result: Dictionary) -> void:
 
 
 func net_result(result: Dictionary) -> int:
-	return result["salary"] - result["short"] + result["premium"] + result["tips"] + result["rewards"] - result["fines"]
+	return result["salary"] - result["short"] + result["tips"] + result["rewards"] - result["fines"]
 
 
 func _on_home_done(over: String) -> void:

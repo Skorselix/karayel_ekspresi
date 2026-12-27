@@ -16,7 +16,7 @@ Godot gerekmez.
 
 Uyarılar, oyunun ücretli bir geliştirici imzası olmadığı için çıkar.
 
-**Güncelleme:** oyun açılırken yeni sürümü kendisi bulur; **Güncelle ve oyna**'ya basman yeter (yaklaşık 6 MB).
+**Güncelleme:** oyun açılırken yeni sürümü kendisi bulur; **Güncelle ve oyna**'ya basman yeter (yaklaşık 7 MB).
 Kayıtların silinmez. Arkadaşlarınla oynarken herkes aynı sürümde olmalı.
 
 ## Yeni sürüm yayınlamak (oyunun sahibi için)
@@ -88,25 +88,25 @@ Bilmen gerekenler:
 | O | Grafik: Akıcı / Dengeli / Güzel |
 | R / F | Gaz aç / kapat |
 | T / G | Fren sık / bırak |
-| H | Düdük (kısa bas: kısa, basılı tut: uzun). Durakta: **kalkış** |
+| H | Düdük, yalnız **lokomotif kabininde** (kısa bas: kısa, basılı tut: uzun). Durakta kapıları kapatır |
 | V | Dışarıdan bak (tekerlek veya trackpad ile yakınlaş) |
 | Tab | Yardım |
 | Esc | Ayarlar: ses, grafik, ana ekrana dönüş |
 
-R F T G H yalnız lokomotifte, kömür vagonunda ve dış görünümde çalışır.
+R F T G yalnız lokomotifte, kömür vagonunda ve dış görünümde çalışır.
 Gaz ve fren kollarına bakıp sol tık (artır) / sağ tık (azalt) da yapabilirsin.
 
 ## Bir gün nasıl geçer
 
 1. **Haydarpaşa:** Yolcular önce valizlerini **valiz vagonuna** bırakır, sonra oturur. Binerken kontrol yok. İstersen perona inip ikmal yap.
 2. **Yola çık:** Ocağa kömür at (kapağı aç → arkadan kömür al → ocağa at),
-   kabindeki **düdük ipine tıkla** (ya da **H**): kapılar kapanır, süre başlar. **R** ile gaz ver.
+   kabindeki **düdük ipine tıkla** (ya da **H**): kapılar kapanır. **R** ile gaz ver; tren kımıldayınca yol süresi başlar.
 3. **Evrak kontrolü:** Yolcular oturunca her birine bakıp **E**. Kimliği ve bileti
    incele, istersen soru sor, sonra **1** ya da **2**. İndirdiklerini sıradaki durakta jandarma alır.
 4. **İzmit → Eskişehir → Haydarpaşa:** Duraklar arası yaklaşık 5 km. Her ayak için
    ilk gece 5 dakika 55 saniye var, her gece 4 sn kısalır (en az 5 dakika 5 saniye).
    Vagonları perona getirip durman yeter; biniş kapıları kendiliğinden açılır.
-5. **Son durak:** Trenden in, peronda deponun ötesindeki **arabana** bin (**E**). Arkadaşların da binince eve gidilir.
+5. **Son durak:** Trenden in, istersen garın içindeki **Cer Atölyesi**'nde treni yükselt. Sonra peronda deponun ötesindeki **arabana** bin (**E**). Arkadaşların da binince eve gidilir.
 6. **Ev:** Aileni dinle, masadaki **hesap defterini** aç, neyi ödeyeceğini seç, yat.
 
 ## Karşılaştırma
@@ -181,7 +181,7 @@ Kabinin arka duvarında sekiz sigorta var; her birine bakıp **E**:
 | FENER | Yol karanlık; 40 km/sa üstünde uzun süre gidersen 5 kuruş ceza |
 | SİLECEK | Ön camları yağmur kaplar |
 | KABİN | Lokomotif kabini kararır |
-| VAGON 1, VAGON 2 | O vagonda evrak okunmaz |
+| VAGON 1, VAGON 2, VIP, BAR | O vagonda evrak okunmaz |
 | VALİZ | Valiz vagonu kararır |
 | PERSONEL | Mutfak kararır, tost makinesi ve **buzdolabı** çalışmaz |
 | DEPO | Depo kararır |
@@ -212,7 +212,7 @@ Göstergede yeşil bölge **8–12 bar**. Ocağı **%50–80** arasında tutarsa
 ## Arıza lambaları ve hız saati
 
 Basınç saatinin üstündeki panoda arıza yapabilecek her yer için bir lamba var: fener, makine, silindir,
-tampon, fren, jeneratör, kazan, iki buhar borusu, beş kavrama, mutfak ve camlar. Hepsi sönüktür. Bir yerde arıza
+tampon, fren, jeneratör, kazan, iki buhar borusu, kavramalar, mutfak ve camlar. Hepsi sönüktür. Bir yerde arıza
 olunca onun lambası kırmızı yanar, tamir edince söner. Gaz kolunun sağındaki saat trenin hızını gösterir.
 
 Tren bir engele çarpınca ya da hasar alınca vagonlar sarsılır ve çarpma sesi duyulur.
@@ -258,27 +258,61 @@ yenisini tak, camı kapat, vidaları sık.
 
 ## Kasa, kota ve ikmal
 
-Trenin kendi parası depo vagonundaki **kasada** durur. Her sefere **30 kuruşla** başlar.
+Trenin kendi parası depo vagonundaki **kasada** durur. Her sabah içine **30 kuruş** avans konur.
 
 - Aldığın mal, kömür ve hamal parası kasadan ödenir. Yolculara sattığın her şeyin parası kasaya girer; bahşiş senindir.
-- Sefer sonunda kasada **kota** kadar para olmalı: ilk gün 45 kuruş, her gün 3 fazlası (en çok 80).
-  Eksik kalan **maaşından kesilir**, fazlasının yarısı prim olarak sana verilir.
+- Sefer sonunda kasada **kota** kadar para olmalı: ilk gün 40 kuruş, her gün 3 fazlası (en çok 80).
+  Eksik kalan **maaşından kesilir**, artanı trende birikir: onunla yükseltme alırsın.
 
 Depoda üç katlı raflar var; her kutunun üstünde resmi ve adedi yazar. Mal ve tenderdeki kömür
 gerçekten azalır, biter. Peron deposundaki levhalarda fiyatı ve trende o maldan kaç tane kaldığı yazar
 ("TRENDE 3/6"). Duraklarda iki yolun var:
 
 - **Hamal:** Perondaki hamala bakıp **E**. Kasadaki para neye yeterse onu gözünün önünde yükler.
-- **Kendin al:** Peron deposundan koli (en çok 3) ya da kömür çuvalı al. Koliyi depo vagonundaki rafa
-  (köfte ve kaşarı personel vagonundaki buzdolabına), çuvalı tenderdeki kömüre bakıp **E** ile boşalt.
+- **Kendin al:** Peron deposundan koli (en çok 3) ya da paletten bir kömür çuvalı al. Koliyi depo vagonundaki rafa
+  (kaşar, et ve sütlü malları personel vagonundaki dolaba, şişeleri bar vagonuna), çuvalı tenderdeki kömüre bakıp **E** ile boşalt.
   Şarjör, ilk yardım, cıvata, parça, ampul ve tahta önce üstüne girer. Tabanca dahil en çok **4 çeşit** eşya
   taşırsın. Yer açmak için birini eline alıp **Q** ile bırak.
 
-Hazır olunca düdüğü çal. Perondayken ya da hamallar çalışırken tren kalkmaz.
+Hazır olunca kabinde düdüğü çal: kapılar kapanır. Perondayken, hamallar ya da ustalar çalışırken kapanmaz.
 
-**Bekleme süresi:** duraklarda 1 dakika, ilk kalkışta 80 saniye. Yolcular binince solda geri sayar. Geçersen
+**Bekleme süresi:** duraklarda 1 dakika, ilk kalkışta 80 saniye. Yolcular binince solda geri sayar,
+tren kımıldayana kadar işler (Cer Atölyesi'ndeyken durur). Geçersen
 6 kuruş ceza yersin, sonra her 45 saniyede bir 6 kuruş daha.
 Yolda kömürün tamamen biterse 10 kuruşa yardım gelir.
+
+## Haydarpaşa ve Cer Atölyesi
+
+Haydarpaşa garının içine girebilirsin: bekleme salonu ve yanında **Cer Atölyesi** (demiryollarında lokomotif ve
+vagonların bakıldığı atölyenin o zamanki adı). Başustanın masasına bakıp **E**: katalog açılır. Atölye sefer
+başlamadan ve sefer bitince çalışır; para trenin kasasından çıkar.
+
+| Yükseltme | Kuruş | Ne sağlar |
+|---|---|---|
+| Buzdolabı | 25 | Et ve sütlü mallar; kaşar yeri 3'ten 6'ya |
+| Izgara | 30 | Izgara köfte, hamburger (buzdolabı ister) |
+| Döner tezgâhı | 45 | Döner (buzdolabı ister) |
+| Kebap mangalı | 40 | Şiş kebap (buzdolabı ister) |
+| Tatlı tezgâhı | 35 | Baklava, buzdolabıyla sütlaç |
+| Kızdırıcılı kazan | 40 | %20 fazla çekiş, %20 az kömür |
+| Westinghouse havalı fren | 30 | %40 güçlü fren |
+| Yüksek tender | 25 | 300 kg kömür |
+| Kadife koltuklar | 30 | Siparişler %30 daha uzun bekler |
+| Çelik levhalar | 35 | Pusuda camlar ve yolcular yarı yarıya az vurulur |
+| Geniş raflar | 25 | Her maldan yarısı kadar fazla durur |
+| VIP salonu | 90 | Zengin yolcular |
+| Bar vagonu | 75 | İçki ve kokteyl (VIP salonu ister) |
+
+Ustalar trene gelir, takar, gider. **Yeni vagonu** yan hattan buharlı vinç getirip trenin arkasına indirir;
+sen gidip kavramanın **dört cıvatasını** sıkınca trene eklenir.
+
+## VIP ve bar
+
+Zenginler silindir şapkalıdır, yalnız VIP salonuna ve bara oturur. Havyar, çikolata, puro, içki ve pahalı
+yemekler ister; yemeğe bir buçuk kat öderler. Evrakları herkesinki gibi kontrol edilir.
+
+**Bar:** tezgâha bakıp **E**, içkiyi seç (istenenler işaretlidir). Şişeye basılı tut, çizgiye gelince bırak;
+taşırırsan baştan. Bazısını çalkalamak, bazısını kaşıkla karıştırmak gerekir. Şişeler peron deposundan alınır.
 
 ## Valizler
 
@@ -340,14 +374,21 @@ tut**: kurtulur (+4). Geç kalırsan ölür (ceza 8).
 
 ## Personel vagonu
 
-Valiz vagonuyla depo arasındadır. Çay, kahve, simit, tost ve hamburger hazır gelmez:
+Valiz vagonuyla depo arasındadır. İlk gün ocak, fırın, tost makinesi ve kaşar için bir **tel dolap** vardır;
+ötekiler Cer Atölyesi'nden alınır.
 
-1. Malzemeyi al. Çay, kahve, simit hamuru ve ekmek depoda; tostluk kaşar ve **köfte buzdolabında**.
-2. Yerine koy: çay ve kahve **ocağa**, simit **fırına**, tost **tost makinesine**.
+1. Malzemeyi al: çay, kahve, simit hamuru, ekmek, baklava tepsisi depoda; kaşar, et, süt dolapta.
+2. Yerine koy: çay ve kahve **ocağa**, tost **tost makinesine**, simit ve baklava tepsisi **fırına** (aynı anda 3 tane).
 3. Pişince 24 saniye içinde al, yolcuya götür. Durumu aletin üstünde yazar.
 
-**Hamburger:** köfteyi **ızgaraya** koy, bir yüzü pişince **E** ile çevir, öteki yüzü pişince al.
-Hazırlık tahtasına önce ekmeği, sonra köfteyi koy. En pahalı ürün budur: 15 kuruş.
+| Yemek | Nasıl | Kuruş |
+|---|---|---|
+| Izgara köfte | Izgarada bir yüzü pişince **E** ile çevir | 9 |
+| Hamburger | Hazırlık tahtasına önce ekmek, sonra pişmiş köfte | 15 |
+| Döner | Eti şişe tak; pişince tepside ekmek varken **E** ile kes (bir etten 4 porsiyon) | 13 |
+| Şiş kebap | Mangalda, köfte gibi çevrilir | 17 |
+| Baklava | Tepsiyi fırında pişir, tatlı tezgâhında şerbetini çeksin | 14 |
+| Sütlaç | Tatlı tezgâhındaki ocakta | 11 |
 
 **Buzdolabı** PERSONEL sigortasından beslenir. 85 saniye elektriksiz kalırsa içindekiler bozulur.
 
@@ -403,7 +444,7 @@ gidişatını oradan öğrenirsin.
 - Durağı geçtiysen: tren dururken **YÖN** kolunu değiştirip geri gel.
 - Kabinde değilken vagonlardaki **imdat freni** ile treni durdurabilirsin.
 - Geçmesine izin verdiğin yolcular, tren **ilerlerken** sipariş verir. Götürmezsen ceza yok; götürürsen para,
-  çabuk götürürsen bahşiş kazanırsın.
+  çabuk götürürsen bahşiş kazanırsın. Siparişi bekleyen yolcunun evrakına da bakabilirsin.
 
 ## Ev ve aile
 
@@ -411,7 +452,7 @@ Eşin Emine, kızların Elif ve Zehra, kayınvaliden Hatice Hanım.
 
 Her akşam kira, erzak, yakacak, fatura, hasta varsa ilaç ve aileden birinin bir
 isteği vardır. Maaşın tam olarak kira, erzak, yakacak
-ve faturaya yeter. İlaç, istekler ve cezalar bahşişten, kota priminden, ikramiyelerden çıkar.
+ve faturaya yeter. İlaç, istekler ve cezalar bahşişten ve ikramiyelerden çıkar.
 Masraflar her gün biraz artar; kışın yakacak pahalanır. Soğuk ya da
 aç geçen geceler hastalık getirir.
 
@@ -437,6 +478,9 @@ Oyun her günün **başında** kendiliğinden kaydedilir. Gün ortasında ya da 
 |---|---|
 | Sefer süresi, kasa, kota, ceza miktarları | `scripts/day.gd` en üstteki sabitler |
 | Pusu ihtimali ve süresi, bombalar, üşüme | `scripts/war.gd` en üstteki sabitler |
+| Yükseltmelerin fiyatı ve açıklaması | `scripts/upgrades.gd` |
+| Kokteyl tarifleri, hangi malın ne istediği | `scripts/goods.gd` → `DRINKS`, `NEEDS` |
+| Haydarpaşa garı, ustalar, vinç | `scripts/workshop.gd` |
 | Tamir oyunları | `scripts/repair_ui.gd` |
 | Valizde silah ihtimali | `scripts/papers.gd` → `WEAPON_CHANCE`, `PERMIT_CHANCE` |
 | Malların alış fiyatı | `scripts/goods.gd` → `COST` |

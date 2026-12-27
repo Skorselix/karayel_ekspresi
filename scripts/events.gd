@@ -76,7 +76,7 @@ func _storage() -> Dictionary:
 
 ## Dolu raflardan birini seçer.
 func _pick_loot() -> String:
-	var full: Array = train.count.keys().filter(func(id): return train.count[id] > 0 and not id in Goods.COLD)
+	var full: Array = train.count.keys().filter(func(id): return train.count[id] > 0 and Goods.home(id) == "depo")
 	return full[_rng.randi() % full.size()] if not full.is_empty() else "su"
 
 
@@ -182,7 +182,7 @@ func make_trouble(person) -> bool:
 			person.draw_weapon()
 			person.get_up()
 			_alarm.play()
-			day.notify("SİLAH SESLERİ! Seri katil %d. yolcu vagonunda yolculara ateş açtı!" % person.seat["car_no"], 7.0)
+			day.notify("SİLAH SESLERİ! Seri katil yolculara ateş açtı! (%s)" % train.car_title(person.seat["car_no"]), 7.0)
 		"hirsiz":
 			if thief != null:
 				return false

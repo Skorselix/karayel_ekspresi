@@ -103,7 +103,8 @@ func destinations(index: int) -> Array:
 
 
 ## wanted: bu duraktan binecek aranan. all_wanted: eşkali kimseyle karışmasın diye hepsi.
-func spawn_waiting(index: int, count: int, wanted: Dictionary = {}, all_wanted: Array = []) -> void:
+## rich: VIP yolcular; yalnız VIP salonuna ve bara binerler.
+func spawn_waiting(index: int, count: int, wanted: Dictionary = {}, all_wanted: Array = [], rich: bool = false) -> void:
 	var list: Array = waiting.get(index, [])
 	var center: float = track.stations[index]["offset"]
 	var dests := destinations(index)
@@ -112,6 +113,8 @@ func spawn_waiting(index: int, count: int, wanted: Dictionary = {}, all_wanted: 
 	for n in count:
 		# Kapıların denk geleceği yerlerin civarında beklerler
 		var along: float = [-20.0, -12.0, -5.0, 3.0][_rng.randi() % 4] + _rng.randf_range(-3.0, 3.0)
+		if rich:      # VIP salonu en arkada
+			along = -_rng.randf_range(54.0, 82.0 if train.has_wagon("bar") else 68.0)
 		var xf: Transform3D = track.transform_at(center + along)
 		var look := Papers.random_look(_rng)
 		var who: Dictionary = wanted if n == special else {}
@@ -120,11 +123,17 @@ func spawn_waiting(index: int, count: int, wanted: Dictionary = {}, all_wanted: 
 		else:      # masum biri arananla aynı eşkalde olmasın
 			while all_wanted.any(func(w): return Papers.mug(w["look"]) == Papers.mug(look)):
 				look = Papers.random_look(_rng)
+		if rich:
+			look["rich"] = true
 		var person := Passenger.new()
 		add_child(person)
 		person.setup(_rng, false, look)
 		look["case"] = _rng.randi_range(0, 4)
 		person.papers = Papers.make(_rng, look, day_data, track.stations[index]["name"], names, who)
+		while rich and person.papers["inside"] != "":      # zenginin valizini uşağı taşır
+			person.papers = Papers.make(_rng, look, day_data, track.stations[index]["name"], names, who)
+		if rich:
+			person.papers["bag"] = false
 		if not who.is_empty():
 			person.papers["wanted"] = who
 		if person.papers["bag"]:
@@ -151,10 +160,10 @@ func start(index: int, leg: int) -> void:
 	train.set_platform_doors(true)
 
 	var doors: Array = []
-	for i in range(2, 2 + train.WAGON_COUNT):
-		var car: Node3D = train.cars[i]["node"]
-		for z: float in [-Builder.DOOR_Z, Builder.DOOR_Z]:
-			doors.append({"car": car, "z": z, "time": 1.0})
+	for i: int in train.passenger_cars():
+		var info: Dictionary = train.cars[i]
+		for z: float in info["doors"]:
+			doors.append({"car": info["node"], "z": z, "time": 1.0, "rich": info["rich"]})
 
 	# 1) İnecekler: durağı gelenler ve indirilmesine karar verilenler
 	var free_guards: Array = guards[index].duplicate()
@@ -204,6 +213,8 @@ func start(index: int, leg: int) -> void:
 		var seat := {}
 		var best := INF
 		for d in doors:
+			if d["rich"] != person.rich:
+				continue
 			var car: Node3D = d["car"]
 			var dist: float = person.position.distance_to(car.transform * Vector3(1.5, Builder.FLOOR, d["z"]))
 			if dist < best:

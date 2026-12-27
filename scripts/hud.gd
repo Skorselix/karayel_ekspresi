@@ -8,7 +8,7 @@ const Papers = preload("res://scripts/papers.gd")
 
 const HELP := """W A S D : yürü     Shift : koş     E ya da sol tık : kullan     Tab : yardım     O : grafik     Esc : ayarlar, ses
 1 : tabanca (sol tık ateş, R şarjör)     2 3 4 : yanındaki eşyalar     Q : bırak     L : gaz lambası     C : emirler     N : gazete     B : ilanlar
-R / F : gaz     T / G : fren     düdük ipi (ya da H) : düdük, durakta KALKIŞ     V : dışarıdan bak     İlk yardım: sağ tık kendine, sol tık arkadaşına
+R / F : gaz     T / G : fren     düdük ipi (kabinde H) : durakta kapıları kapatır     V : dışarıdan bak     İlk yardım: sağ tık kendine, sol tık arkadaşına
 
 KÖMÜR: %50–80 arası ideal. Azında şalterler atar, %20 altında elektrik kesilir. BASINÇ kırmızıysa VANA ile boşalt.
 ARIZA: kabindeki kırmızı lamba yerini söyler, parçanın üstünde ! belirir. E ile küçük tamir oyunu açılır. Yedek parçayla iş kısalır.
@@ -16,10 +16,13 @@ MAKAS: haritada sapmayı işaretle, makas kolunun yanında dur, burundaki merdiv
 PUSU: süre dolmadan panelden BÜTÜN ışıkları söndür, mikrofondan “Yere yatın” de. Blok bitene kadar ışık yakma, sonra “Tehlike geçti” de.
 HAVA SALDIRISI: telsiz bildirir. Sapmaya kaç ya da ışıkları söndürüp “Sıkı tutunun” de. Buzda ve çarpmada da işe yarar.
 CAMLAR: kırılırsa yolcular üşür, ceza yersin. Depodan tahta al, camı çak.
-KASA: depo vagonunda. Mal oradan alınır, satışlar oraya girer. Sefer sonunda kota eksikse maaşından kesilir, fazlasının yarısı senin.
+KASA: depo vagonunda. Mal oradan alınır, satışlar oraya girer. Kota eksikse maaşından kesilir, artanı trende birikir.
+CER ATÖLYESİ: Haydarpaşa garının içinde. Biriken parayla mutfak aletleri, lokomotif parçaları, VIP ve bar vagonu alınır.
+YENİ VAGON: vinç indirince trenin arkasına git, kavramanın 4 cıvatasını sık.
 DURAK: hamala para ver ya da depodan kendin al: levhada trende kaç tane kaldığı yazar. Soğuk malı buzdolabına koy.
-BUZDOLABI: PERSONEL sigortası kapalı kalırsa ısınır, kaşarla köfte bozulur.
-HAMBURGER: köfteyi ızgarada iki yüzü çevirerek pişir, tahtaya önce ekmeği, sonra köfteyi koy.
+BUZDOLABI: PERSONEL sigortası kapalı kalırsa ısınır, içindekiler bozulur.
+HAMBURGER: köfteyi iki yüzü pişir, tahtaya önce ekmek, sonra köfte.   DÖNER: eti şişe tak, pişince ekmekle kes.
+BAKLAVA: tepsiyi fırında pişir, sonra tatlı tezgâhında şerbetle.   BAR: içkiyi seç, şişeleri çizgiye kadar dök.
 VALİZLER: valiz vagonunda ara. Saklı bir şey bulursan sahibinin yerine git, “Valizindeki ne?” diye sor.
 EVRAK (1: geçebilir, 2: indir): iki bilgiye tıkla, karşılaştır. ARANANLAR: tabancayla E “Eller yukarı!”, E basılı kelepçele.
 KOPARSA: dur, yönü GERİ yap, yavaşça yanaş, cıvataları tak. YANGIN: tüpü al, alevlere sık.
@@ -131,7 +134,8 @@ func _ready() -> void:
 	_posters.add_theme_constant_override("separation", 6)
 	_posters.visible = false
 	pocket.add_child(_posters)
-	_tray = _anchored(root, 0.0, 1.0, Vector2(16, -92), Vector2(600, 54), 18)
+	_tray = _anchored(root, 0.0, 1.0, Vector2(16, -124), Vector2(345, 86), 17)
+	_tray.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_tray.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
 	_ammo = _anchored(root, 1.0, 1.0, Vector2(-316, -44), Vector2(300, 30), 20)
 	_ammo.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -310,7 +314,7 @@ static func state_for(day, player) -> Dictionary:
 		else:
 			out["clock"] = "GECİKME  %d:%02d" % [t / 60, t % 60]
 			out["clock_color"] = Color(1, 0.3, 0.25)
-	elif day.phase == "ready":
+	elif day.phase in ["ready", "leaving"]:
 		var w := int(ceil(absf(day.wait_left)))
 		out["clock"] = ("Kalkışa  %d:%02d" if day.wait_left > 0.0 else "GEÇ KALKIŞ  %d:%02d") % [w / 60, w % 60]
 		out["clock_color"] = Color(1, 0.3, 0.25) if day.wait_left <= 0.0 else (Color(1, 0.55, 0.3) if w < 30 else Color.WHITE)
@@ -334,7 +338,7 @@ static func state_for(day, player) -> Dictionary:
 	var bar: float = train.pressure
 	out["pressure_color"] = Color(0.95, 0.2, 0.12) if bar > train.RED_LINE else (Color(0.35, 0.8, 0.4) if bar >= train.SMOOTH else Color(0.3, 0.65, 0.95))
 	out["fire"] = snappedf(train.firebox / train.FIREBOX_CAPACITY * 100.0, 0.5)
-	out["tender"] = snappedf(train.tender / train.TENDER_CAPACITY * 100.0, 0.5)
+	out["tender"] = snappedf(train.tender / train.tender_cap() * 100.0, 0.5)
 	out["station"] = "%s\n%s" % [Data.date_text(day.day_data["date"]), day.station_text]
 	out["notes"] = ""      # arızalar kabindeki lambalarda, yemekler kendi üstünde görünür
 	var ammo := ("R: şarjör değiştir" if player.ammo < player.AMMO and player.pocket["sarjor"] > 0 else "") if player.armed else ""
@@ -365,7 +369,7 @@ static func state_for(day, player) -> Dictionary:
 	elif day.kitchen.fire > 0.0:
 		warning = "YANGIN!  %%%d   (personel vagonu — tüpü al, söndür!)" % roundi(day.kitchen.fire)
 	elif day.events.rampage != null:
-		warning = "SERİ KATİL ATEŞ EDİYOR!  %d. yolcu vagonu" % day.events.rampage.seat["car_no"]
+		warning = "SERİ KATİL ATEŞ EDİYOR!  (%s)" % train.car_title(day.events.rampage.seat["car_no"])
 		if day.events.aim_left < day.events.AIM_TIME:
 			warning = "SANA NİŞAN ALIYOR!  %.1f sn   (1: tabanca, sol tık: ateş)" % day.events.aim_left
 	elif player.healing > 0.0:

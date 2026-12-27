@@ -5,7 +5,9 @@ const U = preload("res://scripts/util.gd")
 
 const RADIUS := 2400.0       # hattın ortalama yarıçapı (büyütürsen hat uzar)
 const RAIL_TOP := 0.35       # ray üstünün yerden yüksekliği
-const PLATFORM_LENGTH := 112.0
+const PLATFORM_FRONT := 56.0  # peronun durak ortasından ileriye uzunluğu
+const PLATFORM_BACK := 88.0   # ... geriye (VIP ve bar vagonu arkaya eklenir)
+const SIDING := 150.0         # Haydarpaşa'da vinç hattının geriye uzunluğu
 const CHUNK := 120.0         # ray bu uzunlukta parçalara bölünür; görünmeyen parça çizilmez
 const RAIL_SIGHT := 260.0    # ray ve traverslerin çizildiği en uzak mesafe
 const STATION_NAMES := ["Haydarpaşa", "İzmit", "Eskişehir"]
@@ -351,13 +353,13 @@ func _multimesh(m: Mesh, material: Material, transforms: Array, sight: float = 0
 
 func _make_station(station: Dictionary) -> void:
 	var center: float = station["offset"]
-	var half := PLATFORM_LENGTH / 2.0
+	var main := center == float(stations[0]["offset"])      # Haydarpaşa: binası workshop.gd'de
 	var concrete := U.mat(Color(0.66, 0.64, 0.6))
 	# Peron (trenin sağında)
 	_extrude([[Vector2(1.95, 0.0), Vector2(1.95, 1.3), Vector2(5.8, 1.3), Vector2(5.8, 0.0)]],
-			concrete.duplicate(), center - half, center + half, 4.0)
+			concrete.duplicate(), center - PLATFORM_BACK, center + PLATFORM_FRONT, 4.0)
 	_extrude([[Vector2(2.0, 1.31), Vector2(2.25, 1.31)]],
-			U.mat(Color(0.95, 0.8, 0.15)).duplicate(), center - half, center + half, 4.0)
+			U.mat(Color(0.95, 0.8, 0.15)).duplicate(), center - PLATFORM_BACK, center + PLATFORM_FRONT, 4.0)
 
 	var t := transform_at(center)
 	var root := Node3D.new()
@@ -366,16 +368,17 @@ func _make_station(station: Dictionary) -> void:
 	# İstasyon binası
 	var wall := U.mat(Color(0.9, 0.78, 0.55))
 	var roof := U.mat(Color(0.62, 0.2, 0.14))
-	U.box(root, Vector3(5.0, 4.2, 14.0), Vector3(9.0, 2.1, 0), wall)
-	U.box(root, Vector3(3.6, 0.3, 15.0), Vector3(7.6, 4.85, 0), roof, Vector3(0, 0, 0.45))
-	U.box(root, Vector3(3.6, 0.3, 15.0), Vector3(10.4, 4.85, 0), roof, Vector3(0, 0, -0.45))
-	for z: float in [-4.5, -1.5, 1.5, 4.5]:
-		U.box(root, Vector3(0.1, 1.4, 1.1), Vector3(6.47, 2.9, z), U.mat(Color(0.2, 0.3, 0.45), 0.2, 0.3))
-	U.box(root, Vector3(0.1, 2.0, 1.4), Vector3(6.47, 2.3, 0), U.mat(Color(0.3, 0.17, 0.08)))
-	U.box(root, Vector3(0.12, 0.75, 4.6), Vector3(6.45, 4.0, 0), U.mat(Color(0.08, 0.2, 0.45)))
-	U.label(root, station["name"], Vector3(6.37, 4.0, 0), 0.016, Vector3(0, -PI / 2, 0))
+	if not main:
+		U.box(root, Vector3(5.0, 4.2, 14.0), Vector3(9.0, 2.1, 0), wall)
+		U.box(root, Vector3(3.6, 0.3, 15.0), Vector3(7.6, 4.85, 0), roof, Vector3(0, 0, 0.45))
+		U.box(root, Vector3(3.6, 0.3, 15.0), Vector3(10.4, 4.85, 0), roof, Vector3(0, 0, -0.45))
+		for z: float in [-4.5, -1.5, 1.5, 4.5]:
+			U.box(root, Vector3(0.1, 1.4, 1.1), Vector3(6.47, 2.9, z), U.mat(Color(0.2, 0.3, 0.45), 0.2, 0.3))
+		U.box(root, Vector3(0.1, 2.0, 1.4), Vector3(6.47, 2.3, 0), U.mat(Color(0.3, 0.17, 0.08)))
+		U.box(root, Vector3(0.12, 0.75, 4.6), Vector3(6.45, 4.0, 0), U.mat(Color(0.08, 0.2, 0.45)))
+		U.label(root, station["name"], Vector3(6.37, 4.0, 0), 0.016, Vector3(0, -PI / 2, 0))
 	# Peronun iki ucundaki tabelalar (yaklaşırken görünür)
-	for z: float in [-half + 3.0, half - 3.0]:
+	for z: float in [-PLATFORM_FRONT + 3.0, PLATFORM_BACK - 3.0]:
 		var sign_t := transform_at(center - z)
 		var sign_root := Node3D.new()
 		sign_root.transform = sign_t
@@ -386,7 +389,7 @@ func _make_station(station: Dictionary) -> void:
 		U.label(sign_root, station["name"], Vector3(4.6, 3.7, -0.06), 0.011, Vector3(0, PI, 0))
 	# Lambalar ve banklar
 	for i in 6:
-		var off := center - half + 8.0 + i * (PLATFORM_LENGTH - 16.0) / 5.0
+		var off := center - PLATFORM_BACK + 8.0 + i * (PLATFORM_FRONT + PLATFORM_BACK - 16.0) / 5.0
 		var p := Node3D.new()
 		p.transform = transform_at(off)
 		add_child(p)
@@ -396,7 +399,7 @@ func _make_station(station: Dictionary) -> void:
 			U.box(p, Vector3(0.5, 0.08, 2.0), Vector3(5.0, 1.75, 2.0), U.mat(Color(0.4, 0.25, 0.12)))
 			U.box(p, Vector3(0.4, 0.4, 0.1), Vector3(5.05, 1.5, 1.2), U.mat(Color(0.2, 0.2, 0.2)))
 			U.box(p, Vector3(0.4, 0.4, 0.1), Vector3(5.05, 1.5, 2.8), U.mat(Color(0.2, 0.2, 0.2)))
-		if i % 2 == 1:
+		if i % 2 == 1 or i == 0:
 			var lamp := OmniLight3D.new()
 			lamp.position = Vector3(5.3, 3.9, 0)
 			lamp.light_color = Color(1.0, 0.82, 0.55)
@@ -410,8 +413,9 @@ func _make_station(station: Dictionary) -> void:
 
 
 func _near_station(offset: float) -> bool:
-	for s in stations:
-		if absf(wrapf(offset - float(s["offset"]), -length / 2.0, length / 2.0)) < PLATFORM_LENGTH / 2.0 + 10.0:
+	for i in stations.size():
+		var d := wrapf(offset - float(stations[i]["offset"]), -length / 2.0, length / 2.0)
+		if d > -(PLATFORM_BACK if i > 0 else SIDING) - 10.0 and d < PLATFORM_FRONT + 10.0:
 			return true
 	return false
 

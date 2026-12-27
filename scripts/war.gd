@@ -27,7 +27,7 @@ const COLD_EVERY := 45.0
 const FINE_COLD := 3
 
 const SAYS := [["yat", "YERE YATIN!"], ["tutun", "SIKI TUTUNUN!"], ["kalk", "TEHLİKE GEÇTİ, YERİNİZE OTURUN"]]
-const LIGHT_CAR := {"kabin": 0, "fener": 0, "v1": 2, "v2": 3, "valiz": 4, "personel": 5, "depo": 6}
+const LIGHT_CAR := {"kabin": 0, "fener": 0, "v1": 2, "v2": 3, "valiz": 4, "personel": 5, "depo": 6, "v3": 7, "v4": 8}
 
 var active := true                # test için kapatılabilir
 var day
@@ -50,6 +50,8 @@ var _first := true
 var _rng := RandomNumberGenerator.new()
 var _guns: AudioStreamPlayer
 var _gun_level := 0.0
+var _shells: AudioStreamPlayer     # bombardımanın içindeyken dönen top sesi
+var _shell_level := 0.0
 var _voice: AudioStreamPlayer
 var _glass: Array = []
 var _bombs := {}
@@ -62,6 +64,7 @@ func setup(the_day) -> void:
 	track = day.track
 	_rng.randomize()
 	_guns = Sfx.player(self, Sfx.file("baskin", true), -80.0, "Savas")
+	_shells = Sfx.player(self, Sfx.file("top_atesi", true), -80.0, "Savas")
 	_voice = Sfx.player(self, Sfx.file("interkom_acik"), -7.0, "Savas")
 	_voice.pitch_scale = 0.92
 	for i in 3:
@@ -349,14 +352,16 @@ func _shot(seen: bool) -> void:
 	var at := Vector3(1.47 * side, Builder.FLOOR + _rng.randf_range(0.3, 2.0), _rng.randf_range(-half, half))
 	if i == 1:
 		at.y = Builder.FLOOR + _rng.randf_range(0.15, 0.9)
-	var wagon: bool = i >= 2 and i < 2 + train.WAGON_COUNT
+	var no: int = train.cars[i].get("no", 0)
+	var wagon := no > 0
+	var soft := 0.5 if train.has("zirh") else 1.0      # çelik levhalar
 	if i > 0:
 		if wagon and at.y > Builder.FLOOR + 0.85 and at.y < Builder.FLOOR + 1.85:
-			if _panes_hit < PANE_MAX and _rng.randf() < PANE_CHANCE and break_pane(i - 1, side):
+			if _panes_hit < PANE_MAX and _rng.randf() < PANE_CHANCE * soft and break_pane(no, side):
 				_panes_hit += 1
 			at.y = Builder.FLOOR + 0.6
 		train.add_hole(i, at)
-	if wagon and _hurt < HURT_MAX and _rng.randf() < HURT_CHANCE:
+	if wagon and _hurt < HURT_MAX and _rng.randf() < HURT_CHANCE * soft:
 		var list := _sitting(i)
 		if not list.is_empty():
 			_hurt += 1
@@ -382,7 +387,8 @@ func _raid_over() -> void:
 func _update_cold(delta: float) -> void:
 	if day.phase != "driving":
 		return
-	for no in range(1, train.WAGON_COUNT + 1):
+	for index: int in train.passenger_cars():
+		var no: int = train.cars[index]["no"]
 		var broken: int = train.broken_panes(no)
 		if broken == 0 or under_fire():
 			_cold[no] = minf(float(_cold.get(no, 0.0)), COLD_AFTER) if broken > 0 else 0.0
@@ -390,16 +396,16 @@ func _update_cold(delta: float) -> void:
 		var before := float(_cold.get(no, 0.0))
 		_cold[no] = before + delta
 		if before < COLD_AFTER * 0.5 and _cold[no] >= COLD_AFTER * 0.5:
-			var list := _sitting(1 + no)
+			var list := _sitting(index)
 			if not list.is_empty():
 				var who = list[_rng.randi() % list.size()]
 				day.say_to_all(who, "Üşüyorum, camı kapatın!")
 				day.player._say(who, "Üşüyorum, camı kapatın!")
 		if _cold[no] >= COLD_AFTER + COLD_EVERY:
 			_cold[no] = COLD_AFTER
-			var cold_people := _sitting(1 + no).size()
+			var cold_people := _sitting(index).size()
 			if cold_people > 0:
-				day.fine(FINE_COLD, "%d. vagonda %d yolcu üşüdü (kırık cam)" % [no, cold_people])
+				day.fine(FINE_COLD, "%s: %d yolcu üşüdü (kırık cam)" % [train.car_title(no), cold_people])
 
 
 # ---------------------------------------------------------------- her kare
@@ -432,6 +438,14 @@ func show_all(delta: float) -> void:
 			_guns.play(_rng.randf_range(0.0, 8.0))
 	elif _guns.playing:
 		_guns.stop()
+	# Düşen top saldırısının içine girince baştan başlar, çıkınca söner
+	_shell_level = move_toward(_shell_level, 1.0 if air_now() and day.phase == "driving" else 0.0, delta * (2.5 if air_now() else 0.5))
+	if _shell_level > 0.01:
+		_shells.volume_db = linear_to_db(_shell_level) - 3.0
+		if not _shells.playing:
+			_shells.play()
+	elif _shells.playing:
+		_shells.stop()
 	for n: Node3D in _flares:
 		n.visible = false
 	if state in ["fire", "alarm"] and _rng.randf() < (0.5 if state == "fire" else 0.12):

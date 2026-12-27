@@ -5,7 +5,7 @@ const U = preload("res://scripts/util.gd")
 const Goods = preload("res://scripts/goods.gd")
 const Sfx = preload("res://scripts/sfx.gd")
 
-const MAX_ORDERS := 3          # aynı anda en fazla sipariş
+const MAX_ORDERS := 3          # aynı anda en fazla sipariş (VIP ve bar birer tane artırır)
 const PATIENCE := 160.0        # yolcunun bekleme süresi (sn), 1. gün
 const PATIENCE_STEP := 3.5     # her gün bu kadar kısalır
 const FIRST_ORDER := 10.0
@@ -44,8 +44,8 @@ func update(delta: float, driving: bool = true, moving: bool = true) -> void:
 		return
 	_timer -= delta
 	if _timer <= 0.0:
-		_timer = randf_range(INTERVAL.x, INTERVAL.y)
-		if list.size() < MAX_ORDERS:
+		_timer = randf_range(INTERVAL.x, INTERVAL.y) * (1.0 - 0.15 * (train.passenger_cars().size() - train.WAGON_COUNT))
+		if list.size() < MAX_ORDERS + train.passenger_cars().size() - train.WAGON_COUNT:
 			create_order()
 
 
@@ -55,15 +55,18 @@ func create_order(item: String = "") -> Dictionary:
 		var person = seat["person"]
 		if person != null and person.status == "ok" and person.is_seated() and person.order.is_empty() and not person.duck_goal:
 			candidates.append(person)
+			if person.rich:      # zenginler daha sık ister
+				candidates.append(person)
 	if candidates.is_empty():
 		return {}
 	var chosen = candidates.pick_random()
 	if item == "":
-		item = Goods.SOLD.pick_random()
+		var menu: Array = (Goods.SOLD_RICH if chosen.rich else Goods.SOLD).filter(func(id): return train.unlocked(id))
+		item = menu.pick_random()
 	var text := "%s istiyorum!" % Goods.ITEMS[item]["name"]
 	var label := U.label(chosen.head, text, Vector3(0, 0.4, 0), 0.0024, Vector3.ZERO, Color(1.0, 0.86, 0.2))
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	var order := {"person": chosen, "item": item, "time": patience, "label": label}
+	var order := {"person": chosen, "item": item, "time": patience * (1.3 if train.has("koltuk") else 1.0), "label": label}
 	chosen.order = order
 	list.append(order)
 	_ding.play()
@@ -79,7 +82,7 @@ func cancel_for(person) -> void:
 
 ## Siparişi teslim eder: [kasaya giren, bahşiş]. Çabuk getirirsen bahşiş var.
 func deliver(order: Dictionary) -> Array:
-	var price: int = Goods.ITEMS[order["item"]]["price"]
+	var price := Goods.price(order["item"], order["person"].rich)
 	var tip := roundi(price * 0.5) if float(order["time"]) > patience * 0.5 else 0
 	sold += price
 	money += tip
@@ -98,7 +101,7 @@ func _remove(order: Dictionary) -> void:
 
 func describe(order: Dictionary) -> String:
 	var seat: Dictionary = order["person"].seat
-	return "%s (%d. vagon, %d. sıra)" % [Goods.ITEMS[order["item"]]["name"], seat["car_no"], seat["row"]]
+	return "%s (%s, %d. sıra)" % [Goods.ITEMS[order["item"]]["name"], train.car_title(seat["car_no"]), seat["row"]]
 
 
 func summary() -> String:

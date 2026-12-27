@@ -23,6 +23,7 @@ var look: Dictionary = {}
 var seat: Dictionary = {}     # ayrılan koltuk
 var order: Dictionary = {}    # bekleyen sipariş (boşsa yok)
 var papers: Dictionary = {}   # kimlik ve bilet
+var rich := false             # VIP yolcu (look["rich"])
 var status := "new"           # new, ok, rejected, arrested, wounded, down
 var healed_status := "ok"     # yarası sarılınca döneceği durum
 var evaluated := false        # bir durakta denetimden geçti mi
@@ -83,12 +84,16 @@ var _rifle: Node3D
 func setup(rng: RandomNumberGenerator, sitting: bool, the_look: Dictionary = {}) -> void:
 	look = the_look if not the_look.is_empty() else Papers.random_look(rng)
 	var female: bool = look["female"]
+	rich = look.get("rich", false)
 	var uniform: bool = look.get("uniform", false)
 	var skin := U.mat(SKIN[look["skin"]])
 	var khaki := Color(0.44, 0.42, 0.24)
 	var thief: bool = look.get("thief", false)
 	var shirt := U.mat(khaki if uniform else (Color(0.17, 0.16, 0.15) if thief else SHIRT[look["shirt"]]))
 	var pants := U.mat(khaki.darkened(0.25) if uniform else PANTS[look["pants"]])
+	if rich and not female:      # frak
+		shirt = U.mat(Color(0.03, 0.03, 0.04), 0.35)
+		pants = U.mat(Color(0.09, 0.09, 0.1))
 	var hair := U.mat(HAIR[look["hair"]])
 	var dark := U.mat(Color(0.05, 0.05, 0.06), 0.3)
 
@@ -138,6 +143,8 @@ func setup(rng: RandomNumberGenerator, sitting: bool, the_look: Dictionary = {})
 		for side: float in [-1.0, 1.0]:
 			U.mesh(head, ring, Vector3(0.047 * side, 0.008, -0.146), frame, Vector3(PI / 2.0, 0, 0))
 		U.box(head, Vector3(0.022, 0.007, 0.007), Vector3(0, 0.012, -0.146), frame)
+	if rich:
+		_dress_up(female)
 	if thief:      # kasket ve yüz mendili
 		U.cyl(head, 0.15, 0.06, Vector3(0, 0.135, 0), U.mat(Color(0.3, 0.27, 0.22)))
 		U.box(head, Vector3(0.16, 0.025, 0.09), Vector3(0, 0.11, -0.15), U.mat(Color(0.3, 0.27, 0.22)))
@@ -163,6 +170,30 @@ func setup(rng: RandomNumberGenerator, sitting: bool, the_look: Dictionary = {})
 	_sit = 1.0 if sitting else 0.0
 	_sit_goal = _sit
 	_pose(false)
+
+
+## Zenginler: frak ve silindir şapka ya da kürk ve tüylü şapka.
+func _dress_up(female: bool) -> void:
+	var black := U.mat(Color(0.03, 0.03, 0.04), 0.35)
+	var white := U.mat(Color(0.95, 0.94, 0.9), 0.6)
+	var gold := U.mat(Color(0.88, 0.68, 0.25), 0.3, 0.85)
+	if female:
+		var plum := U.mat([Color(0.35, 0.08, 0.2), Color(0.08, 0.22, 0.3), Color(0.3, 0.22, 0.08)][look["hair"] % 3], 0.6)
+		U.box(body, Vector3(0.42, 0.2, 0.3), Vector3(0, 0.45, 0), U.mat(Color(0.78, 0.7, 0.6), 1.0))      # kürk
+		U.cyl(head, 0.22, 0.02, Vector3(0, 0.12, 0), plum)
+		U.cyl(head, 0.13, 0.08, Vector3(0, 0.165, 0), plum)
+		U.box(head, Vector3(0.02, 0.2, 0.09), Vector3(0.12, 0.25, 0.04), white, Vector3(-0.3, 0, -0.35))
+		for i in 7:
+			var a := lerpf(-1.1, 1.1, i / 6.0)
+			U.sphere(body, 0.014, Vector3(sin(a) * 0.12, 0.44 - cos(a) * 0.05, -0.157), white)
+	else:
+		U.box(body, Vector3(0.38, 0.53, 0.235), Vector3(0, 0.265, 0.003), black)
+		U.box(body, Vector3(0.13, 0.3, 0.02), Vector3(0, 0.36, -0.115), white)
+		U.box(body, Vector3(0.09, 0.035, 0.03), Vector3(0, 0.5, -0.125), black)
+		U.cyl(body, 0.008, 0.16, Vector3(0.07, 0.24, -0.125), gold, Vector3(0, 0, 1.1), -1.0, 6)
+		U.cyl(head, 0.19, 0.016, Vector3(0, 0.115, 0), black)
+		U.cyl(head, 0.125, 0.2, Vector3(0, 0.215, 0), black, Vector3.ZERO, 0.135)
+		U.cyl(head, 0.128, 0.03, Vector3(0, 0.14, 0), U.mat(Color(0.4, 0.05, 0.08), 0.5))
 
 
 # ---------------------------------------------------------------- hareket

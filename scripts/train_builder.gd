@@ -12,6 +12,7 @@ const WAGON_LENGTH := 13.0
 const KITCHEN_LENGTH := 12.0
 const STORAGE_LENGTH := 10.0
 const LUGGAGE_LENGTH := 10.0
+const BAR_LENGTH := 11.0
 const DOOR_Z := 5.9         # yan biniş kapılarının vagon ortasına uzaklığı
 const DOOR_WIDTH := 0.92
 
@@ -315,6 +316,14 @@ static func _coupling(train, car: Node3D, half: float) -> void:
 	train.joints.append({"bolts": bolts})
 
 
+## Trenin en arkasındaki balkon: arkaya vagon gelince sökülür.
+static func _tail(train, car: Node3D, half: float) -> void:
+	var node := U.node(car)
+	var from: int = train.walk.size()
+	_balcony(train, node, half)
+	train.tail = {"node": node, "walk": train.walk.slice(from)}
+
+
 static func _balcony(train, car: Node3D, half: float) -> void:
 	var brass := U.mat(BRASS, 0.35, 0.85)
 	var wood := U.mat(WOOD, 0.6)
@@ -416,6 +425,7 @@ static func build_loco(train, car: Node3D) -> void:
 		train.rods.append({"coupling": coupling, "main": main, "side": side})
 
 	_build_cab(train, car)
+	_loco_kits(train, car)
 
 	# İsim levhası
 	for side: float in [-1.0, 1.0]:
@@ -433,6 +443,30 @@ static func build_loco(train, car: Node3D) -> void:
 	train.add_block(car, 0.6, 1.38, 4.02, 4.38)      # jeneratör
 	train.add_block(car, -1.38, -0.78, 3.47, 4.38)   # harita masası
 	train.add_block(car, -0.74, -0.42, 3.76, 4.04)   # sandalye
+
+
+## Cer Atölyesi'nde takılanlar: kızdırıcı, havalı fren pompası.
+static func _loco_kits(train, car: Node3D) -> void:
+	var copper := U.mat(Color(0.78, 0.4, 0.18), 0.25, 0.85)
+	var brass := U.mat(BRASS, 0.35, 0.85)
+	var iron := U.mat(IRON, 0.5, 0.5)
+	var along := Vector3(PI / 2, 0, 0)
+	var heater: Node3D = train.add_kit(U.node(car), "kazan")
+	U.box(heater, Vector3(1.1, 0.3, 0.62), Vector3(0, FLOOR + 2.1, -2.95), copper)      # kızdırıcı sandığı
+	for x: float in [-0.42, -0.21, 0.0, 0.21, 0.42]:
+		U.sphere(heater, 0.05, Vector3(x, FLOOR + 2.27, -2.95), brass)
+	for side: float in [-1.0, 1.0]:
+		U.cyl(heater, 0.07, 3.0, Vector3(0.86 * side, FLOOR + 1.82, -1.6), copper, along)
+		U.cyl(heater, 0.07, 1.1, Vector3(1.03 * side, FLOOR + 1.3, -3.1), copper)
+		U.box(heater, Vector3(0.02, 0.07, 5.6), Vector3(1.075 * side, FLOOR + 1.36, -1.2), U.mat(Color(0.75, 0.1, 0.06), 0.4))
+	var pump: Node3D = train.add_kit(U.node(car, Vector3(1.3, FLOOR, -1.75)), "fren")
+	for y: float in [0.24, 0.62]:
+		U.cyl(pump, 0.14, 0.3, Vector3(0, y, 0), iron)
+		U.cyl(pump, 0.155, 0.03, Vector3(0, y + 0.15, 0), brass)
+	U.cyl(pump, 0.03, 0.2, Vector3(0, 0.43, 0), U.mat(STEEL, 0.3, 0.8))
+	U.box(pump, Vector3(0.06, 0.5, 0.34), Vector3(-0.17, 0.45, 0), iron)
+	U.label(pump, "WESTINGHOUSE", Vector3(0.15, 0.24, 0), 0.0012, Vector3(0, PI / 2, 0), CREAM)
+	U.cyl(pump, 0.2, 1.7, Vector3(-0.45, -0.45, 1.6), iron, along)      # hava deposu, sacın altında
 
 
 static func _build_cab(train, car: Node3D) -> void:
@@ -658,17 +692,21 @@ static func _fuse_panel(train, car: Node3D) -> void:
 	U.label(panel, "SİGORTALAR", Vector3(0, 0.42, -0.025), 0.0017, Vector3(0, PI, 0), CREAM)
 	for i in train.FUSES.size():
 		var info: Array = train.FUSES[i]
-		var x: float = 0.28 - (i % 4) * 0.187
-		var y := 0.17 if i < 4 else -0.24
+		var x: float = 0.314 - (i % 5) * 0.157
+		var y := 0.17 if i < 5 else -0.24
 		var spot := Vector3(x, y, -0.03)
-		U.box(panel, Vector3(0.12, 0.2, 0.02), spot, U.mat(Color(0.85, 0.8, 0.68), 0.5))
-		var lever := U.node(panel, spot + Vector3(0, 0, -0.015))
+		var whole := panel
+		if info[0] in ["v3", "v4"]:
+			whole = U.node(panel)
+			train.fuse_nodes[info[0]] = whole
+		U.box(whole, Vector3(0.12, 0.2, 0.02), spot, U.mat(Color(0.85, 0.8, 0.68), 0.5))
+		var lever := U.node(whole, spot + Vector3(0, 0, -0.015))
 		U.box(lever, Vector3(0.035, 0.1, 0.04), Vector3(0, 0.04, -0.015), U.mat(Color(0.65, 0.08, 0.05), 0.4))
 		var led := U.glow(Color(0.2, 1.0, 0.3), 2.0)
-		U.sphere(panel, 0.017, spot + Vector3(0, 0.135, 0), led)
-		U.label(panel, info[1], spot + Vector3(0, -0.13, 0), 0.00105, Vector3(0, PI, 0))
+		U.sphere(whole, 0.017, spot + Vector3(0, 0.135, 0), led)
+		U.label(whole, info[1], spot + Vector3(0, -0.13, 0), 0.00095, Vector3(0, PI, 0))
 		train.fuse_parts[info[0]] = {"lever": lever, "led": led}
-		var entry := _interact(train, panel, spot, 0.1, "fuse")
+		var entry := _interact(train, panel, spot, 0.085, "fuse")
 		entry["fuse"] = info[0]
 	for x: float in [-0.3, 0.0, 0.3]:
 		U.cyl(panel, 0.015, 0.5, Vector3(x, 0.73, 0.04), U.mat(BLACK))
@@ -799,11 +837,13 @@ static func _fault_panel(train, car: Node3D) -> void:
 	U.box(panel, Vector3(2.03, 0.35, 0.02), Vector3(0, 0, 0.022), U.mat(Color(0.07, 0.08, 0.08), 0.5, 0.3))
 	for i in train.FAULTS.size():
 		var info: Array = train.FAULTS[i]
-		var at := Vector3(-0.886 + (i % 8) * 0.253, 0.115 if i < 8 else -0.06, 0.036)
+		var at := Vector3(-0.9 + (i % 9) * 0.225, 0.115 if i < 9 else -0.06, 0.036)
 		var lamp := U.glow(Color(1.0, 0.0, 0.0), 0.0)
-		U.cyl(panel, 0.036, 0.012, at, U.mat(STEEL, 0.4, 0.7), Vector3(PI / 2, 0, 0), -1.0, 18)
-		U.sphere(panel, 0.03, at + Vector3(0, 0, 0.004), lamp)
-		U.label(panel, info[1], at + Vector3(0, -0.062, 0.002), 0.00125 if info[1].length() > 7 else 0.0015, Vector3.ZERO, CREAM)
+		var spot := U.node(panel)
+		train.fault_nodes[info[0]] = spot
+		U.cyl(spot, 0.036, 0.012, at, U.mat(STEEL, 0.4, 0.7), Vector3(PI / 2, 0, 0), -1.0, 18)
+		U.sphere(spot, 0.03, at + Vector3(0, 0, 0.004), lamp)
+		U.label(spot, info[1], at + Vector3(0, -0.062, 0.002), 0.0011 if info[1].length() > 7 else 0.0014, Vector3.ZERO, CREAM)
 		train.fault_lamps[info[0]] = lamp
 
 
@@ -924,6 +964,10 @@ static func _cab_extras(train, car: Node3D) -> void:
 
 # ---------------------------------------------------------------- kömür vagonu
 
+static func iron_paint() -> StandardMaterial3D:
+	return U.mat(IRON, 0.5, 0.5)
+
+
 static func build_tender(train, car: Node3D) -> void:
 	var black := U.mat(BLACK, 0.45, 0.4)
 	var green := U.mat(Color(0.06, 0.16, 0.13), 0.45, 0.3)
@@ -946,6 +990,14 @@ static func build_tender(train, car: Node3D) -> void:
 	# Loko ile arasındaki geçiş sacı
 	U.box(car, Vector3(2.8, 0.06, 0.6), Vector3(0, FLOOR - 0.04, -half - 0.25), U.mat(IRON, 0.5, 0.5))
 
+	var walls: Node3D = train.add_kit(U.node(car), "tender")      # yüksek tahta bordalar
+	var plank := U.mat(Color(0.42, 0.27, 0.13), 0.9)
+	for k in 3:
+		U.box(walls, Vector3(0.05, 0.15, 3.9), Vector3(1.46, FLOOR + 1.43 + k * 0.17, 0), plank)
+		U.box(walls, Vector3(1.9, 0.15, 0.05), Vector3(0.5, FLOOR + 1.34 + k * 0.17, 1.95), plank)
+		U.box(walls, Vector3(0.05, 0.15, 2.6), Vector3(-0.45, FLOOR + 1.04 + k * 0.17, 0.62), plank)
+	for z: float in [-1.9, -0.6, 0.7, 1.9]:
+		U.box(walls, Vector3(0.07, 0.6, 0.07), Vector3(1.42, FLOOR + 1.6, z), iron_paint())
 	# Kömür yığını (miktar azaldıkça alçalır)
 	train.coal_pile = U.node(car, Vector3(0, FLOOR, 0))
 	var rng := RandomNumberGenerator.new()
@@ -991,16 +1043,20 @@ static func build_tender(train, car: Node3D) -> void:
 
 # ---------------------------------------------------------------- yolcu vagonu
 
-static func build_wagon(train, car: Node3D, color: Color, number: int, front_group: String, rear_group: String) -> void:
-	var outer := U.mat(color, 0.5, 0.2)
-	var inner := U.mat(CREAM)
+static func build_wagon(train, car: Node3D, color: Color, number: int, front_group: String, rear_group: String, rich: bool = false) -> void:
+	var outer := U.mat(color, 0.5, 0.2) if not rich else U.mat(color, 0.25, 0.3)
+	var inner := U.mat(CREAM) if not rich else U.mat(Color(0.36, 0.17, 0.09), 0.35)
 	var brass := U.mat(BRASS, 0.35, 0.85)
 	var wood := U.mat(WOOD, 0.6)
 	var half := WAGON_LENGTH / 2.0
 
 	U.box(car, Vector3(2.7, 0.35, WAGON_LENGTH - 0.2), Vector3(0, FLOOR - 0.28, 0), U.mat(BLACK))
 	U.box(car, Vector3(3.0, 0.1, WAGON_LENGTH), Vector3(0, FLOOR - 0.05, 0), U.mat(Color(0.55, 0.37, 0.2)))
-	U.box(car, Vector3(0.9, 0.012, WAGON_LENGTH), Vector3(0, FLOOR + 0.006, 0), U.mat(Color(0.45, 0.07, 0.1), 1.0))
+	U.box(car, Vector3(0.9 if not rich else 2.8, 0.012, WAGON_LENGTH), Vector3(0, FLOOR + 0.006, 0), U.mat(Color(0.45, 0.07, 0.1), 1.0))
+	var info: Dictionary = train.cars.filter(func(c): return c["node"] == car)[0]
+	info["no"] = number
+	info["doors"] = [-DOOR_Z, DOOR_Z]
+	info["rich"] = rich
 
 	# Yan duvarlar: ortada pencereli bölüm, iki uçta biniş kapıları
 	var edge := DOOR_Z - DOOR_WIDTH / 2.0
@@ -1028,7 +1084,10 @@ static func build_wagon(train, car: Node3D, color: Color, number: int, front_gro
 
 	_end_walls(car, half, outer)
 	_porch(train, car, half, -1.0)
-	_coupling(train, car, half)
+	if rich:      # yeni vagon hep en arkaya gelir
+		_tail(train, car, half)
+	else:
+		_coupling(train, car, half)
 	var door_paint := U.mat(color.darkened(0.15), 0.5, 0.2)
 	_end_door(train, car, -half + 0.11, door_paint, front_group, true)
 	_end_door(train, car, half - 0.11, door_paint, rear_group, true)
@@ -1041,18 +1100,37 @@ static func build_wagon(train, car: Node3D, color: Color, number: int, front_gro
 	for z: float in [-3.3, 3.3]:
 		_lamp(train, car, Vector3(0, FLOOR + 2.1, z), 0.95, 5.2, "v%d" % number)
 
-	# Koltuklar (sıra 1 en önde)
-	var fabric := U.mat(Color(0.13, 0.25, 0.45), 1.0)
-	for i in 8:
-		var z := -4.69 + i * 1.34
-		for side: float in [-1.0, 1.0]:
-			U.box(car, Vector3(0.92, 0.12, 0.5), Vector3(0.96 * side, FLOOR + 0.44, z), fabric)
-			U.box(car, Vector3(0.92, 0.75, 0.1), Vector3(0.96 * side, FLOOR + 0.84, z + 0.3), fabric)
-			U.box(car, Vector3(0.94, 0.07, 0.13), Vector3(0.96 * side, FLOOR + 1.24, z + 0.3), wood)
-			U.box(car, Vector3(0.07, 0.38, 0.44), Vector3(0.53 * side, FLOOR + 0.19, z), wood)
-			for x: float in [0.74, 1.18]:
-				train.seats.append({"car": car, "car_no": number, "row": i + 1,
-						"pos": Vector3(x * side, FLOOR, z + 0.08), "person": null})
+	if rich:
+		_rich_seats(train, car, number)
+	else:
+		# Koltuklar (sıra 1 en önde). Kumaşı "koltuk" yükseltmesiyle değişir.
+		for info2: Array in [["!koltuk", U.mat(Color(0.13, 0.25, 0.45), 1.0), 0.12], ["koltuk", U.mat(Color(0.5, 0.07, 0.13), 0.9), 0.16]]:
+			var cloth: Node3D = train.add_kit(U.node(car), info2[0])
+			for i in 8:
+				var z := -4.69 + i * 1.34
+				for side: float in [-1.0, 1.0]:
+					U.box(cloth, Vector3(0.92, info2[2], 0.5), Vector3(0.96 * side, FLOOR + 0.38 + info2[2] / 2.0, z), info2[1])
+					U.box(cloth, Vector3(0.92, 0.75, 0.1), Vector3(0.96 * side, FLOOR + 0.84, z + 0.3), info2[1])
+					if info2[0] == "koltuk":
+						for k in 6:
+							U.sphere(cloth, 0.018, Vector3((0.62 + 0.14 * k) * side, FLOOR + 0.92, z + 0.245), brass)
+						U.box(cloth, Vector3(0.4, 0.16, 0.03), Vector3(0.96 * side, FLOOR + 1.1, z + 0.24), U.mat(Color(0.93, 0.9, 0.82), 1.0))
+		for i in 8:
+			var z := -4.69 + i * 1.34
+			for side: float in [-1.0, 1.0]:
+				U.box(car, Vector3(0.94, 0.07, 0.13), Vector3(0.96 * side, FLOOR + 1.24, z + 0.3), wood)
+				U.box(car, Vector3(0.07, 0.38, 0.44), Vector3(0.53 * side, FLOOR + 0.19, z), wood)
+				for x: float in [0.74, 1.18]:
+					train.seats.append({"car": car, "car_no": number, "row": i + 1,
+							"pos": Vector3(x * side, FLOOR, z + 0.08), "person": null})
+	# Çelik levhalar (yükseltme)
+	var armor: Node3D = train.add_kit(U.node(car), "zirh")
+	for side: float in [-1.0, 1.0]:
+		for i in 4:
+			U.box(armor, Vector3(0.05, 0.86, 2.55), Vector3(1.55 * side, FLOOR + 0.3, -3.99 + i * 2.66), U.mat(Color(0.3, 0.32, 0.35), 0.45, 0.6))
+			for z: float in [-1.15, 0.0, 1.15]:
+				for y: float in [-0.05, 0.65]:
+					U.sphere(armor, 0.028, Vector3(1.58 * side, FLOOR + y, -3.99 + i * 2.66 + z), U.mat(STEEL, 0.4, 0.7))
 
 	# İmdat freni (vagonun iki başında)
 	var red := U.mat(Color(0.8, 0.08, 0.05), 0.4)
@@ -1064,17 +1142,197 @@ static func build_wagon(train, car: Node3D, color: Color, number: int, front_gro
 		U.label(car, "İMDAT FRENİ", at + Vector3(0.03, 0.17, 0), 0.0013, Vector3(0, PI / 2, 0), Color(1.0, 0.85, 0.3))
 		_interact(train, car, at + Vector3(0.04, 0, 0), 0.2, "emergency")
 
-	var pipe := U.mat(Color(0.72, 0.36, 0.17), 0.3, 0.8)
-	U.cyl(car, 0.05, 1.7, Vector3(-1.38, FLOOR + 0.85, 5.55), pipe)
-	U.cyl(car, 0.075, 0.08, Vector3(-1.38, FLOOR + 0.9, 5.55), brass)
 	_megaphone(train, car, half)
-	_spot(train, car, "boru%d" % number, Vector3(-1.34, FLOOR + 0.9, 5.55), 0.4)
+	if not rich:
+		var pipe := U.mat(Color(0.72, 0.36, 0.17), 0.3, 0.8)
+		U.cyl(car, 0.05, 1.7, Vector3(-1.38, FLOOR + 0.85, 5.55), pipe)
+		U.cyl(car, 0.075, 0.08, Vector3(-1.38, FLOOR + 0.9, 5.55), brass)
+		_spot(train, car, "boru%d" % number, Vector3(-1.34, FLOOR + 0.9, 5.55), 0.4)
 
 	for z: float in [-4.4, 4.4]:
 		_bogie(train, car, z)
 
 	train.add_walk(car, -1.42, 1.42, -half + 0.08, -5.4)
 	train.add_walk(car, -1.42, 1.42, 5.36, half - 0.08)
+	train.add_walk(car, -0.48, 0.48, -half, half)
+
+
+## Kadife berjer.
+static func _armchair(car: Node3D, at: Vector3, velvet: Material) -> void:
+	var gold := U.mat(BRASS, 0.35, 0.85)
+	U.box(car, Vector3(0.62, 0.2, 0.58), at + Vector3(0, 0.4, 0), velvet)
+	U.box(car, Vector3(0.62, 0.85, 0.13), at + Vector3(0, 0.85, 0.32), velvet, Vector3(0.08, 0, 0))
+	U.cyl(car, 0.31, 0.13, at + Vector3(0, 1.26, 0.35), velvet, Vector3(PI / 2 + 0.08, 0, 0), -1.0, 18)
+	for x: float in [-0.35, 0.35]:
+		U.box(car, Vector3(0.12, 0.42, 0.56), at + Vector3(x, 0.5, 0.02), velvet)
+		U.cyl(car, 0.075, 0.58, at + Vector3(x, 0.72, 0.02), velvet, Vector3(PI / 2, 0, 0), -1.0, 12)
+		U.cyl(car, 0.05, 0.02, at + Vector3(x, 0.72, -0.28), gold, Vector3(PI / 2, 0, 0), -1.0, 12)
+		for z: float in [-0.22, 0.28]:
+			U.cyl(car, 0.03, 0.3, at + Vector3(x * 0.8, 0.15, z), gold, Vector3.ZERO, 0.045, 8)
+
+
+static func _side_table(car: Node3D, at: Vector3) -> void:
+	var gold := U.mat(BRASS, 0.35, 0.85)
+	U.cyl(car, 0.2, 0.03, at + Vector3(0, 0.66, 0), U.mat(Color(0.93, 0.92, 0.9), 0.2))
+	U.cyl(car, 0.21, 0.015, at + Vector3(0, 0.645, 0), gold)
+	U.cyl(car, 0.025, 0.62, at + Vector3(0, 0.32, 0), gold)
+	U.cyl(car, 0.13, 0.02, at + Vector3(0, 0.02, 0), gold)
+	U.cyl(car, 0.035, 0.05, at + Vector3(0.07, 0.7, 0.03), gold)
+	U.sphere(car, 0.055, at + Vector3(0.07, 0.77, 0.03), U.glow(Color(1.0, 0.78, 0.42), 1.6))
+
+
+## VIP salonu: sekiz berjer, sehpalar, perdeler, avizeler.
+static func _rich_seats(train, car: Node3D, number: int) -> void:
+	var velvet := U.mat(Color(0.52, 0.06, 0.12), 0.95)
+	var gold := U.mat(BRASS, 0.35, 0.85)
+	var drape := U.mat(Color(0.42, 0.04, 0.09), 1.0)
+	for side: float in [-1.0, 1.0]:
+		for i in 9:      # perdeler
+			for dz: float in [-0.13, 0.13]:
+				U.box(car, Vector3(0.05, 1.02, 0.1), Vector3(1.39 * side, FLOOR + 1.36, -5.36 + i * 1.34 + dz), drape)
+				U.box(car, Vector3(0.06, 0.03, 0.11), Vector3(1.385 * side, FLOOR + 1.12, -5.36 + i * 1.34 + dz), gold)
+		U.cyl(car, 0.018, 10.8, Vector3(1.37 * side, FLOOR + 1.9, 0), gold, Vector3(PI / 2, 0, 0), -1.0, 8)
+		for i in 8:      # duvar panoları
+			U.box(car, Vector3(0.012, 0.6, 1.1), Vector3(1.425 * side, FLOOR + 0.42, -4.69 + i * 1.34), U.mat(Color(0.47, 0.24, 0.12), 0.3))
+		U.label(car, "VIP SALON", Vector3(1.56 * side, FLOOR + 0.28, 0), 0.013, Vector3(0, PI / 2 * side, 0), BRASS)
+		U.box(car, Vector3(0.02, 0.04, 10.8), Vector3(1.52 * side, FLOOR - 0.02, 0), gold)
+	for i in 4:
+		var z := -3.75 + i * 2.35
+		for side: float in [-1.0, 1.0]:
+			_armchair(car, Vector3(0.98 * side, FLOOR, z), velvet)
+			_side_table(car, Vector3(1.12 * side, FLOOR, z - 1.12))
+			train.seats.append({"car": car, "car_no": number, "row": i + 1, "pos": Vector3(0.98 * side, FLOOR, z), "person": null})
+	for z: float in [-3.3, 3.3]:
+		_chandelier(car, Vector3(0, FLOOR + 2.3, z))
+
+
+static func _chandelier(car: Node3D, at: Vector3) -> void:
+	var gold := U.mat(BRASS, 0.35, 0.85)
+	var crystal := U.glow(Color(1.0, 0.88, 0.62), 1.3)
+	U.cyl(car, 0.012, 0.16, at + Vector3(0, 0.08, 0), gold, Vector3.ZERO, -1.0, 6)
+	U.cyl(car, 0.2, 0.025, at, gold)
+	for i in 8:
+		var a := TAU * i / 8.0
+		U.sphere(car, 0.028, at + Vector3(cos(a) * 0.19, 0.035, sin(a) * 0.19), crystal)
+		U.cyl(car, 0.012, 0.06, at + Vector3(cos(a) * 0.15, -0.04, sin(a) * 0.15), crystal, Vector3.ZERO, 0.004, 6)
+
+
+# ---------------------------------------------------------------- bar vagonu
+
+## Şişe rafı: beş şişe ve altında adı, adedi.
+static func _bottles(train, car: Node3D, id: String, at: Vector3) -> void:
+	var node: Node3D = U.node(car)
+	var models: Array = []
+	for i in 5:
+		models.append(Goods.make(node, id, at + Vector3(0, 0, -0.3 + i * 0.15) if id != "s_limon" else at + Vector3(0, 0, -0.32 + i * 0.16)))
+	U.box(node, Vector3(0.012, 0.075, 0.72), at + Vector3(0.115, -0.045, 0), U.mat(Color(0.12, 0.08, 0.05), 0.5))
+	U.label(node, UI_NAME.get(id, ""), at + Vector3(0.123, -0.045, 0.12), 0.0014, Vector3(0, PI / 2, 0), CREAM)
+	var count := U.label(node, "", at + Vector3(0.123, -0.045, -0.24), 0.0018, Vector3(0, PI / 2, 0), CREAM)
+	train.shelf[id] = {"label": count, "models": models, "side": -1.0, "z": at.z, "pale": true}
+
+
+const UI_NAME := {"s_raki": "RAKI", "s_konyak": "KONYAK", "s_viski": "VİSKİ", "s_cin": "CİN", "s_vermut": "VERMUT", "s_sampanya": "ŞAMPANYA", "s_limon": "LİMON"}
+
+
+static func build_bar(train, car: Node3D, front_group: String, rear_group: String) -> void:
+	var outer := U.mat(Color(0.05, 0.09, 0.16), 0.25, 0.3)
+	var inner := U.mat(Color(0.32, 0.15, 0.08), 0.35)
+	var gold := U.mat(BRASS, 0.35, 0.85)
+	var velvet := U.mat(Color(0.08, 0.28, 0.2), 0.95)
+	var drape := U.mat(Color(0.07, 0.24, 0.17), 1.0)
+	var length := BAR_LENGTH
+	var half := length / 2.0
+	var door_z := 4.55
+	var edge := DOOR_WIDTH / 2.0
+	var info: Dictionary = train.cars.filter(func(c): return c["node"] == car)[0]
+	info["no"] = 4
+	info["doors"] = [door_z]
+	info["rich"] = true
+	U.box(car, Vector3(2.7, 0.35, length - 0.2), Vector3(0, FLOOR - 0.28, 0), U.mat(BLACK))
+	U.box(car, Vector3(3.0, 0.1, length), Vector3(0, FLOOR - 0.05, 0), U.mat(Color(0.3, 0.17, 0.09)))
+	for i in 18:      # damalı zemin
+		for k in 4:
+			if (i + k) % 2 == 0:
+				U.box(car, Vector3(0.6, 0.01, 0.6), Vector3(-0.9 + k * 0.6, FLOOR + 0.006, -5.1 + i * 0.6), U.mat(Color(0.85, 0.8, 0.7), 0.3))
+	for side: float in [-1.0, 1.0]:
+		for part: Vector2 in ([Vector2(-half, half)] if side < 0.0 else [Vector2(-half, door_z - edge), Vector2(door_z + edge, half)]):
+			var size := part.y - part.x
+			var mid := (part.x + part.y) / 2.0
+			U.box(car, Vector3(0.04, 1.3, size), Vector3(1.49 * side, FLOOR + 0.3, mid), outer)
+			U.box(car, Vector3(0.04, 0.95, size), Vector3(1.45 * side, FLOOR + 0.475, mid), inner)
+			_glass(car, Vector3(0.015, 1.0, size), Vector3(1.47 * side, FLOOR + 1.42, mid))
+			var posts := maxi(int(size / 1.6), 1)
+			for i in posts + 1:
+				var z := part.x + 0.08 + (size - 0.16) * i / posts
+				U.box(car, Vector3(0.08, 1.05, 0.16), Vector3(1.47 * side, FLOOR + 1.42, z), outer)
+				U.box(car, Vector3(0.05, 1.0, 0.24), Vector3(1.39 * side, FLOOR + 1.42, z), drape)
+		U.box(car, Vector3(0.04, 0.58, length), Vector3(1.49 * side, FLOOR + 2.18, 0), outer)
+		U.box(car, Vector3(0.04, 0.58, length), Vector3(1.45 * side, FLOOR + 2.18, 0), inner)
+		U.box(car, Vector3(0.02, 0.05, length), Vector3(1.52 * side, FLOOR + 0.9, 0), gold)
+		U.label(car, "BAR", Vector3(1.56 * side, FLOOR + 0.42, -0.6), 0.018, Vector3(0, PI / 2 * side, 0), BRASS)
+	_side_door(train, car, 1.0, door_z, U.mat(Color(0.08, 0.14, 0.24), 0.3, 0.3))
+	_end_walls(car, half, outer)
+	_porch(train, car, half, -1.0)
+	_tail(train, car, half)
+	var door_paint := U.mat(Color(0.04, 0.07, 0.13), 0.3, 0.3)
+	_end_door(train, car, -half + 0.11, door_paint, front_group, true)
+	_end_door(train, car, half - 0.11, door_paint, rear_group, true)
+	var roof := U.mat(Color(0.2, 0.2, 0.22))
+	U.box(car, Vector3(3.15, 0.1, length + 0.1), Vector3(0, FLOOR + 2.5, 0), roof)
+	U.box(car, Vector3(1.8, 0.2, length - 0.5), Vector3(0, FLOOR + 2.65, 0), roof)
+	U.box(car, Vector3(3.0, 0.02, length - 0.1), Vector3(0, FLOOR + 2.44, 0), inner)
+	for z: float in [-2.8, 2.8]:
+		_lamp(train, car, Vector3(0, FLOOR + 2.1, z), 0.95, 5.0, "v4")
+		_chandelier(car, Vector3(0, FLOOR + 2.24, z * 0.5))
+	# Tezgâh
+	var marble := U.mat(Color(0.9, 0.88, 0.85), 0.15, 0.05)
+	U.box(car, Vector3(0.42, 0.95, 4.9), Vector3(-0.94, FLOOR + 0.475, -1.6), inner)
+	U.box(car, Vector3(0.6, 0.06, 5.0), Vector3(-0.96, FLOOR + 0.98, -1.6), marble)
+	U.box(car, Vector3(0.02, 0.04, 5.0), Vector3(-0.655, FLOOR + 0.95, -1.6), gold)
+	U.cyl(car, 0.022, 4.8, Vector3(-0.66, FLOOR + 0.18, -1.6), gold, Vector3(PI / 2, 0, 0), -1.0, 8)
+	for i in 8:
+		U.box(car, Vector3(0.015, 0.62, 0.46), Vector3(-0.725, FLOOR + 0.52, -3.7 + i * 0.6), U.mat(Color(0.45, 0.22, 0.11), 0.3))
+	# Aynalı raf
+	U.box(car, Vector3(0.05, 1.15, 5.0), Vector3(-1.4, FLOOR + 1.62, -1.6), inner)
+	U.box(car, Vector3(0.012, 1.0, 4.8), Vector3(-1.37, FLOOR + 1.64, -1.6), U.mat(Color(0.55, 0.62, 0.68), 0.05, 0.9))
+	for y: float in [1.28, 1.72]:
+		U.box(car, Vector3(0.24, 0.025, 4.9), Vector3(-1.26, FLOOR + y - 0.012, -1.6), gold)
+	var order := ["s_raki", "s_konyak", "s_viski", "s_cin", "s_vermut", "s_sampanya", "s_limon"]
+	for i in order.size():
+		_bottles(train, car, order[i], Vector3(-1.24, FLOOR + (1.28 if i < 4 else 1.72), -3.5 + (i % 4) * 1.2 + (0.0 if i < 4 else 0.6)))
+	# Tezgâhın üstü: çalkalayıcı, buz kovası, kadehler
+	var steel := U.mat(Color(0.75, 0.76, 0.8), 0.15, 0.9)
+	U.cyl(car, 0.05, 0.16, Vector3(-0.86, FLOOR + 1.09, -1.2), steel, Vector3.ZERO, 0.04)
+	U.cyl(car, 0.038, 0.06, Vector3(-0.86, FLOOR + 1.2, -1.2), steel, Vector3.ZERO, 0.02)
+	U.cyl(car, 0.1, 0.16, Vector3(-0.9, FLOOR + 1.09, -2.2), steel, Vector3.ZERO, 0.12)
+	for i in 5:
+		U.box(car, Vector3(0.05, 0.05, 0.05), Vector3(-0.9 + 0.04 * (i % 3 - 1), FLOOR + 1.18, -2.2 + 0.05 * (i % 2)), U.mat(Color(0.85, 0.93, 0.98), 0.05), Vector3(i, i * 0.7, 0))
+	for i in 3:
+		Goods.make(car, ["k_martini", "k_kokteyl", "k_konyak"][i], Vector3(-0.9, FLOOR + 1.01, -3.6 + i * 0.22))
+	U.label(car, "BAR", Vector3(-0.71, FLOOR + 0.72, -1.4), 0.005, Vector3(0, PI / 2, 0), BRASS)
+	_interact(train, car, Vector3(-0.86, FLOOR + 1.1, -1.2), 0.55, "bar")
+	_interact(train, car, Vector3(-0.95, FLOOR + 1.35, -2.7), 0.6, "bar")
+	_interact(train, car, Vector3(-0.95, FLOOR + 1.35, 0.1), 0.6, "bar")
+	# Piyano
+	var ebony := U.mat(Color(0.03, 0.025, 0.03), 0.15, 0.2)
+	U.box(car, Vector3(0.4, 1.2, 1.45), Vector3(-1.2, FLOOR + 0.6, 2.55), ebony)
+	U.box(car, Vector3(0.24, 0.06, 1.4), Vector3(-0.92, FLOOR + 0.72, 2.55), ebony)
+	U.box(car, Vector3(0.17, 0.02, 1.26), Vector3(-0.91, FLOOR + 0.755, 2.55), U.mat(Color(0.95, 0.94, 0.9), 0.3))
+	for i in 17:
+		if not i % 7 in [2, 6]:
+			U.box(car, Vector3(0.1, 0.02, 0.03), Vector3(-0.95, FLOOR + 0.77, 1.97 + i * 0.072), ebony)
+	U.box(car, Vector3(0.02, 0.24, 0.34), Vector3(-0.99, FLOOR + 1.02, 2.55), U.mat(Color(0.95, 0.92, 0.82)), Vector3(0, 0, 0.2))
+	# Koltuklar
+	for i in 4:
+		var z := -3.6 + i * 2.1
+		_armchair(car, Vector3(0.98, FLOOR, z), velvet)
+		_side_table(car, Vector3(1.14, FLOOR, z - 1.05))
+		train.seats.append({"car": car, "car_no": 4, "row": i + 1, "pos": Vector3(0.98, FLOOR, z), "person": null})
+	_megaphone(train, car, half)
+	for z: float in [-3.5, 3.5]:
+		_bogie(train, car, z)
+	train.add_walk(car, -0.6, 0.55, -half + 0.08, half - 0.08)
+	train.add_walk(car, -1.4, 1.42, 4.1, half - 0.1)
 	train.add_walk(car, -0.48, 0.48, -half, half)
 
 
@@ -1211,7 +1469,9 @@ static func build_kitchen(train, car: Node3D, front_group: String, rear_group: S
 		U.box(car, Vector3(0.74, 0.48, 0.16), Vector3(-1.07, FLOOR + 0.95, -2.1 + dz), brick)
 	U.cyl(car, 0.08, 1.0, Vector3(-1.3, FLOOR + 1.95, -2.1), black)
 	U.label(car, "FIRIN", Vector3(-0.69, FLOOR + 1.34, -2.1), 0.0032, Vector3(0, PI / 2, 0))
-	_slot(train, car, "Fırın", ["simit"], Vector3(-0.98, FLOOR + 0.74, -2.1))
+	for k in 3:      # aynı anda üç tepsi
+		var bay := _slot(train, car, "Fırın", ["simit", "kuru"], Vector3(-0.98, FLOOR + 0.74, -2.34 + k * 0.24))
+		bay["small"] = true
 
 	# Tost makinesi tezgâhta
 	U.box(car, Vector3(0.72, 0.06, 1.2), Vector3(-1.07, FLOOR + 0.87, -0.8), wood)
@@ -1227,20 +1487,63 @@ static func build_kitchen(train, car: Node3D, front_group: String, rear_group: S
 	U.box(car, Vector3(0.58, 0.82, 3.3), Vector3(1.12, FLOOR + 0.42, -2.0), U.mat(Color(0.3, 0.42, 0.38)))
 	U.box(car, Vector3(0.42, 0.02, 0.6), Vector3(1.06, FLOOR + 0.905, -3.0), steel)
 	U.cyl(car, 0.016, 0.26, Vector3(1.32, FLOOR + 1.02, -3.0), brass)
-	# Izgara: köfte iki yüzü çevrilerek pişer
-	U.box(car, Vector3(0.5, 0.1, 0.86), Vector3(1.08, FLOOR + 0.94, -2.1), black)
-	U.box(car, Vector3(0.42, 0.012, 0.78), Vector3(1.08, FLOOR + 0.993, -2.1), U.glow(Color(1.0, 0.28, 0.05), 0.9))
+	# Izgara: köfte iki yüzü çevrilerek pişer (atölyeden alınır)
+	var plain: Node3D = train.add_kit(U.node(car), "!izgara")
+	for k in 3:
+		U.cyl(plain, 0.13 - k * 0.02, 0.012, Vector3(1.08, FLOOR + 0.91 + k * 0.012, -2.1), white)
+	U.cyl(plain, 0.1, 0.16, Vector3(1.1, FLOOR + 0.98, -1.1), U.mat(Color(0.75, 0.38, 0.18), 0.3, 0.8))
+	var grill: Node3D = train.add_kit(U.node(car), "izgara")
+	U.box(grill, Vector3(0.5, 0.1, 0.86), Vector3(1.08, FLOOR + 0.94, -2.1), black)
+	U.box(grill, Vector3(0.42, 0.012, 0.78), Vector3(1.08, FLOOR + 0.993, -2.1), U.glow(Color(1.0, 0.28, 0.05), 0.9))
 	for k in 9:
-		U.box(car, Vector3(0.44, 0.014, 0.018), Vector3(1.08, FLOOR + 1.005, -2.46 + k * 0.09), steel)
-	U.label(car, "IZGARA", Vector3(0.76, FLOOR + 0.72, -2.1), 0.0032, Vector3(0, -PI / 2, 0))
-	_slot(train, car, "Izgara (ön)", ["kofte"], Vector3(1.05, FLOOR + 1.012, -2.32))
-	_slot(train, car, "Izgara (arka)", ["kofte"], Vector3(1.05, FLOOR + 1.012, -1.88))
+		U.box(grill, Vector3(0.44, 0.014, 0.018), Vector3(1.08, FLOOR + 1.005, -2.46 + k * 0.09), steel)
+	U.label(grill, "IZGARA", Vector3(0.76, FLOOR + 0.72, -2.1), 0.0032, Vector3(0, -PI / 2, 0))
+	_slot(train, car, "Izgara (ön)", ["kofte"], Vector3(1.05, FLOOR + 1.012, -2.32), "izgara")
+	_slot(train, car, "Izgara (arka)", ["kofte"], Vector3(1.05, FLOOR + 1.012, -1.88), "izgara")
 	# Hazırlık tahtası: ekmek + köfte = hamburger
-	U.box(car, Vector3(0.42, 0.03, 0.56), Vector3(1.06, FLOOR + 0.915, -0.95), U.mat(Color(0.78, 0.6, 0.36), 0.8))
-	U.box(car, Vector3(0.02, 0.012, 0.22), Vector3(0.92, FLOOR + 0.937, -0.78), steel)
-	U.label(car, "HAZIRLIK", Vector3(0.76, FLOOR + 0.72, -0.95), 0.0032, Vector3(0, -PI / 2, 0))
-	var table := _slot(train, car, "Hazırlık tahtası", [], Vector3(1.05, FLOOR + 0.93, -1.0))
+	U.box(grill, Vector3(0.42, 0.03, 0.56), Vector3(1.06, FLOOR + 0.915, -0.95), U.mat(Color(0.78, 0.6, 0.36), 0.8))
+	U.box(grill, Vector3(0.02, 0.012, 0.22), Vector3(0.92, FLOOR + 0.937, -0.78), steel)
+	U.label(grill, "HAZIRLIK", Vector3(0.76, FLOOR + 0.72, -0.95), 0.0032, Vector3(0, -PI / 2, 0))
+	var table := _slot(train, car, "Hazırlık tahtası", [], Vector3(1.05, FLOOR + 0.93, -1.0), "izgara")
 	table["board"] = true
+
+	# Döner tezgâhı: dik şiş, arkasında köz
+	var cabinet := U.mat(Color(0.3, 0.42, 0.38))
+	var doner: Node3D = train.add_kit(U.node(car, Vector3(1.1, FLOOR, 0.55)), "doner")
+	U.box(doner, Vector3(0.62, 0.06, 0.94), Vector3(-0.02, 0.87, 0), steel)
+	U.box(doner, Vector3(0.56, 0.82, 0.88), Vector3(0.02, 0.42, 0), cabinet)
+	U.box(doner, Vector3(0.06, 0.7, 0.62), Vector3(0.27, 1.27, 0), black)
+	for k in 5:
+		U.box(doner, Vector3(0.02, 0.05, 0.54), Vector3(0.235, 1.02 + k * 0.125, 0), U.glow(Color(1.0, 0.3, 0.05), 1.3))
+	U.box(doner, Vector3(0.42, 0.04, 0.62), Vector3(0.08, 1.64, 0), steel)
+	U.cyl(doner, 0.17, 0.02, Vector3(-0.02, 0.92, 0), steel)
+	U.cyl(doner, 0.009, 0.72, Vector3(-0.02, 1.28, 0), steel, Vector3.ZERO, -1.0, 6)
+	U.box(doner, Vector3(0.02, 0.05, 0.42), Vector3(-0.24, 0.92, 0.0), steel, Vector3(0, 0, 0.2))      # bıçak
+	U.label(doner, "DÖNER", Vector3(-0.335, 0.6, 0), 0.0034, Vector3(0, -PI / 2, 0))
+	_slot(train, car, "Döner", ["doner"], Vector3(1.08, FLOOR + 0.93, 0.55), "doner")["spit"] = true
+
+	# Kebap mangalı ve tatlı tezgâhı: soldaki masanın yerine
+	var brazier: Node3D = train.add_kit(U.node(car, Vector3(-1.07, FLOOR, 0.85)), "kebap")
+	U.box(brazier, Vector3(0.62, 0.8, 1.0), Vector3(-0.02, 0.4, 0), brick)
+	U.box(brazier, Vector3(0.6, 0.12, 1.0), Vector3(-0.02, 0.86, 0), black)
+	U.box(brazier, Vector3(0.36, 0.02, 0.84), Vector3(0.0, 0.925, 0), U.glow(Color(1.0, 0.3, 0.05), 1.2))
+	for z: float in [-0.44, 0.0, 0.44]:
+		U.box(brazier, Vector3(0.56, 0.05, 0.03), Vector3(-0.02, 0.95, z), steel)
+	U.box(brazier, Vector3(0.5, 0.36, 1.0), Vector3(-0.1, 1.85, 0), copper_mat(), Vector3(0, 0, 0.25))      # davlumbaz
+	U.label(brazier, "KEBAP", Vector3(0.3, 0.6, 0), 0.0034, Vector3(0, PI / 2, 0))
+	_slot(train, car, "Kebap mangalı (ön)", ["kebap"], Vector3(-1.04, FLOOR + 0.965, 0.62), "kebap")
+	_slot(train, car, "Kebap mangalı (arka)", ["kebap"], Vector3(-1.04, FLOOR + 0.965, 1.08), "kebap")
+	var sweets: Node3D = train.add_kit(U.node(car, Vector3(-1.07, FLOOR, 2.42)), "tatli")
+	U.box(sweets, Vector3(0.62, 0.82, 1.5), Vector3(-0.02, 0.41, 0), U.mat(Color(0.75, 0.5, 0.52), 0.6))
+	U.box(sweets, Vector3(0.68, 0.06, 1.56), Vector3(0.0, 0.85, 0), U.mat(Color(0.93, 0.92, 0.9), 0.2))
+	U.cyl(sweets, 0.17, 0.03, Vector3(0.03, 0.89, -0.38), copper_mat())      # şerbet kazanı
+	U.cyl(sweets, 0.13, 0.2, Vector3(-0.18, 0.98, -0.1), copper_mat(), Vector3.ZERO, 0.15)
+	U.cyl(sweets, 0.125, 0.01, Vector3(-0.18, 1.07, -0.1), U.mat(Color(0.85, 0.55, 0.12), 0.1))
+	U.cyl(sweets, 0.15, 0.03, Vector3(0.03, 0.89, 0.42), black)
+	U.cyl(sweets, 0.12, 0.012, Vector3(0.03, 0.908, 0.42), U.glow(Color(1.0, 0.3, 0.05), 1.2))
+	U.label(sweets, "TATLI", Vector3(0.305, 0.6, 0), 0.0034, Vector3(0, PI / 2, 0))
+	_slot(train, car, "Şerbet tepsisi", ["baklava"], Vector3(-1.04, FLOOR + 0.91, 2.04), "tatli")
+	_slot(train, car, "Sütlaç ocağı", ["sutlac"], Vector3(-1.04, FLOOR + 0.92, 2.84), "tatli")
 
 	# Yangın tüpleri (ön kapının yanında)
 	U.box(car, Vector3(0.03, 0.62, 0.62), Vector3(1.42, FLOOR + 1.1, -4.75), white)
@@ -1261,13 +1564,15 @@ static func build_kitchen(train, car: Node3D, front_group: String, rear_group: S
 		for z: float in [3.42, 5.38]:
 			U.box(car, Vector3(0.06, 1.85, 0.06), Vector3(0.71 * side, FLOOR + 0.92, z), wood)
 	_fridge(train, car, Vector3(1.12, FLOOR, 1.95))
-	U.box(car, Vector3(0.7, 0.05, 1.1), Vector3(-1.07, FLOOR + 0.75, 1.6), wood)
-	U.box(car, Vector3(0.08, 0.72, 0.08), Vector3(-1.07, FLOOR + 0.36, 1.6), wood)
-	U.cyl(car, 0.12, 0.01, Vector3(-1.0, FLOOR + 0.785, 1.45), white)
-	U.cyl(car, 0.035, 0.09, Vector3(-1.1, FLOOR + 0.82, 1.85), U.mat(Color(0.62, 0.12, 0.03), 0.2))
+	_cupboard(train, car, Vector3(1.12, FLOOR, 1.95))
+	var dining: Node3D = train.add_kit(U.node(car), "!kebap,!tatli")
+	U.box(dining, Vector3(0.7, 0.05, 1.1), Vector3(-1.07, FLOOR + 0.75, 1.6), wood)
+	U.box(dining, Vector3(0.08, 0.72, 0.08), Vector3(-1.07, FLOOR + 0.36, 1.6), wood)
+	U.cyl(dining, 0.12, 0.01, Vector3(-1.0, FLOOR + 0.785, 1.45), white)
+	U.cyl(dining, 0.035, 0.09, Vector3(-1.1, FLOOR + 0.82, 1.85), U.mat(Color(0.62, 0.12, 0.03), 0.2))
 	for z: float in [0.75, 2.45]:
-		U.cyl(car, 0.17, 0.45, Vector3(-1.05, FLOOR + 0.225, z), wood)
-	U.box(car, Vector3(0.3, 0.55, 0.06), Vector3(1.25, FLOOR + 1.35, 0.4), U.mat(Color(0.2, 0.25, 0.4)), Vector3(0, 0.3, 0))
+		U.cyl(train.add_kit(U.node(car), "!kebap" if z < 1.0 else "!tatli"), 0.17, 0.45, Vector3(-1.05, FLOOR + 0.225, z), wood)
+	U.box(train.add_kit(U.node(car), "!doner"), Vector3(0.3, 0.55, 0.06), Vector3(1.25, FLOOR + 1.35, 0.4), U.mat(Color(0.2, 0.25, 0.4)), Vector3(0, 0.3, 0))
 
 	for z: float in [-3.9, 3.9]:
 		_bogie(train, car, z)
@@ -1276,36 +1581,70 @@ static func build_kitchen(train, car: Node3D, front_group: String, rear_group: S
 	train.add_walk(car, -0.48, 0.48, -half, half)
 
 
-## Elektrikli buzdolabı: üstte kaşar, altta köfte. Kapakları camlı.
+static func copper_mat() -> StandardMaterial3D:
+	return U.mat(Color(0.75, 0.38, 0.18), 0.3, 0.8)
+
+
+## Elektrikli buzdolabı: üç katlı, altı kasalık (atölyeden alınır).
 static func _fridge(train, car: Node3D, at: Vector3) -> void:
 	var white := U.mat(Color(0.9, 0.92, 0.92), 0.25, 0.1)
 	var steel := U.mat(STEEL, 0.3, 0.8)
-	var f := U.node(car, at)
-	U.box(f, Vector3(0.06, 1.9, 1.5), Vector3(0.29, 0.95, 0), white)
+	var f: Node3D = train.add_kit(U.node(car, at), "buzdolabi")
+	U.box(f, Vector3(0.06, 1.95, 1.5), Vector3(0.29, 0.975, 0), white)
 	for z: float in [-0.72, 0.72]:
-		U.box(f, Vector3(0.6, 1.9, 0.06), Vector3(0, 0.95, z), white)
-	for y: float in [0.05, 0.62, 1.2, 1.87]:
+		U.box(f, Vector3(0.6, 1.95, 0.06), Vector3(0, 0.975, z), white)
+	for y: float in [0.05, 0.62, 1.2, 1.92]:
 		U.box(f, Vector3(0.6, 0.06, 1.5), Vector3(0, y, 0), white)
-	U.cyl(f, 0.16, 0.3, Vector3(0, 2.03, 0.35), steel)
-	U.label(f, "BUZDOLABI", Vector3(-0.31, 1.62, -0.3), 0.0028, Vector3(0, -PI / 2, 0), Color(0.15, 0.3, 0.5)).outline_size = 0
-	for y: float in [0.34, 1.5]:      # alt motor kapağı, üst kapak
-		U.box(f, Vector3(0.03, 0.5, 1.38), Vector3(-0.29, y, 0), white)
-	for k in 2:
-		var id: String = ["ham_tost", "ham_kofte"][k]
-		var z := -0.35 + k * 0.7
-		var place := crate(f, id, Vector3(0.02, 0.68, z * 0.93), 1.0, 0.66)
+	U.box(f, Vector3(0.05, 0.3, 1.38), Vector3(-0.28, 1.74, 0), white)
+	U.cyl(f, 0.16, 0.3, Vector3(0, 2.08, 0.35), steel)
+	U.label(f, "BUZDOLABI", Vector3(-0.31, 1.74, -0.28), 0.0028, Vector3(0, -PI / 2, 0), Color(0.15, 0.3, 0.5)).outline_size = 0
+	var shelves := ["ham_sutlac", "havyar", "ham_tost", "ham_kofte", "ham_doner", "ham_kebap"]
+	for k in shelves.size():
+		var id: String = shelves[k]
+		var z := -0.35 + (k % 2) * 0.7
+		var y: float = [0.1, 0.68, 1.26][k / 2]
+		var own: Node3D = train.add_kit(U.node(f), "mal:" + id)
+		var place := crate(own, id, Vector3(0.02, y, z * 0.93), 1.0, 0.66)
 		place["z"] = at.z + z
-		train.shelf[id] = place
-		var entry := _interact(train, f, Vector3(-0.26, 0.88, z), 0.3, "item")
+		var entry := _interact(train, f, Vector3(-0.26, y + 0.2, z), 0.28, "item")
 		entry["item"] = id
-	train.fridge_label = U.label(f, "", Vector3(-0.33, 1.42, 0.35), 0.0034, Vector3(0, -PI / 2, 0), Color(0.5, 0.85, 1.0))
-	train.fridge_sign = U.label(f, "", Vector3(-0.35, 2.05, 0), 0.0045, Vector3.ZERO, Color(1.0, 0.4, 0.25))
+		if id == "ham_tost":
+			train.fridge_place = place
+			entry["needs"] = "buzdolabi"
+		else:
+			train.shelf[id] = place
+	train.fridge_label = U.label(f, "", Vector3(-0.33, 1.74, 0.42), 0.0034, Vector3(0, -PI / 2, 0), Color(0.5, 0.85, 1.0))
+	train.fridge_sign = U.label(f, "", Vector3(-0.35, 2.1, 0), 0.0045, Vector3.ZERO, Color(1.0, 0.4, 0.25))
 	train.fridge_sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 
 
-static func _slot(train, car: Node3D, name: String, accepts: Array, pos: Vector3) -> Dictionary:
-	var spot := {"name": name, "accepts": accepts, "pos": pos, "car": car}
-	var entry := _interact(train, car, pos + Vector3(0.05, 0.1, 0), 0.3, "slot")
+## Buzdolabı alınana kadar: önü telli küçük dolap, içinde yalnız ekmek ve kaşar.
+static func _cupboard(train, car: Node3D, at: Vector3) -> void:
+	var wood := U.mat(WOOD, 0.6)
+	var wire := U.mat(Color(0.5, 0.5, 0.45), 0.5, 0.6)
+	var f: Node3D = train.add_kit(U.node(car, at), "!buzdolabi")
+	U.box(f, Vector3(0.05, 1.3, 0.96), Vector3(0.27, 0.65, 0), wood)
+	for z: float in [-0.46, 0.46]:
+		U.box(f, Vector3(0.56, 1.3, 0.05), Vector3(0, 0.65, z), wood)
+	for y: float in [0.05, 0.62, 1.28]:
+		U.box(f, Vector3(0.58, 0.05, 0.98), Vector3(0, y, 0), wood)
+	for k in 8:
+		U.box(f, Vector3(0.006, 0.52, 0.006), Vector3(-0.27, 0.34, -0.4 + k * 0.115), wire)
+	for k in 5:
+		U.box(f, Vector3(0.006, 0.006, 0.88), Vector3(-0.27, 0.14 + k * 0.1, 0), wire)
+	U.label(f, "TEL DOLAP", Vector3(-0.3, 1.18, 0), 0.0024, Vector3(0, -PI / 2, 0), CREAM)
+	train.cupboard_place = crate(f, "ham_tost", Vector3(0.02, 0.68, 0), 1.0, 0.8)
+	train.cupboard_place["z"] = at.z
+	var entry := _interact(train, f, Vector3(-0.26, 0.88, 0), 0.34, "item")
+	entry["item"] = "ham_tost"
+	entry["without"] = "buzdolabi"
+
+
+static func _slot(train, car: Node3D, name: String, accepts: Array, pos: Vector3, needs: String = "") -> Dictionary:
+	var spot := {"name": name, "accepts": accepts, "pos": pos, "car": car, "needs": needs}
+	var entry := _interact(train, car, pos + Vector3(0.05, 0.1, 0), 0.3 if name != "Fırın" else 0.2, "slot")
+	if needs != "":
+		entry["needs"] = needs
 	entry["index"] = train.kitchen_slots.size()
 	train.kitchen_slots.append(spot)
 	return spot
@@ -1389,8 +1728,8 @@ static func build_storage(train, car: Node3D, front_group: String, rear_group: S
 		var side := 1.0 if column < 2 else -1.0
 		var z := -3.15 + (column % 2) * 2.3
 		var y: float = FLOOR + [1.48, 0.8, 0.12][i % 3]
-		if i >= 14:      # buzdolabındakiler personel vagonunda
-			continue
+		if i >= 14:      # gerisi personel vagonunda, barda ya da aşağıdaki ek kasalarda
+			break
 		if i >= 12:      # tezgâhın üstünde şarjör, sağdaki sehpada tahta
 			var left := i == 12
 			var where := Vector3(-1.08, FLOOR + 0.88, 2.27) if left else Vector3(1.1, FLOOR + 0.62, 2.1)
@@ -1408,10 +1747,19 @@ static func build_storage(train, car: Node3D, front_group: String, rear_group: S
 		var place := crate(car, id, Vector3(1.1 * side, y, z), side)
 		place["z"] = z
 		train.shelf[id] = place
+		var more: String = {6: "ham_kuru", 7: "puro", 10: "cikolata"}.get(i, "")      # sonradan açılan malların yeri
 		for dz: float in [-0.76, 0.76]:      # yanlardaki kapalı koliler
 			var tall := 0.3 + 0.1 * ((i + int(dz > 0.0)) % 3)
-			U.box(car, Vector3(0.44, tall, 0.42), Vector3(1.14 * side, y + tall / 2.0, z + dz), U.mat(Color(0.63, 0.48, 0.3), 1.0))
-			U.box(car, Vector3(0.45, 0.03, 0.08), Vector3(1.14 * side, y + tall * 0.6, z + dz), U.mat(Color(0.42, 0.3, 0.18), 1.0))
+			var box: Node3D = train.add_kit(U.node(car), "!mal:" + more) if more != "" and dz > 0.0 else car
+			U.box(box, Vector3(0.44, tall, 0.42), Vector3(1.14 * side, y + tall / 2.0, z + dz), U.mat(Color(0.63, 0.48, 0.3), 1.0))
+			U.box(box, Vector3(0.45, 0.03, 0.08), Vector3(1.14 * side, y + tall * 0.6, z + dz), U.mat(Color(0.42, 0.3, 0.18), 1.0))
+		if more != "":
+			var second: Node3D = train.add_kit(U.node(car), "mal:" + more)
+			var where := Vector3(1.1 * side, y, z + 0.78)
+			var extra := crate(second, more, where, side, 0.6)
+			extra["z"] = where.z
+			train.shelf[more] = extra
+			_interact(train, car, Vector3(0.84 * side, y + 0.17, z + 0.78), 0.28, "item")["item"] = more
 		var entry := _interact(train, car, Vector3(0.84 * side, y + 0.17, z), 0.34, "item")
 		entry["item"] = id
 	# Arka taraf: tezgâh, fıçılar, çuvallar
@@ -1429,7 +1777,7 @@ static func build_storage(train, car: Node3D, front_group: String, rear_group: S
 	_cash_box(train, car, Vector3(-1.08, FLOOR + 0.88, 3.05))
 
 	_megaphone(train, car, half)
-	_balcony(train, car, half)
+	_tail(train, car, half)
 	for z: float in [-3.0, 3.0]:
 		_bogie(train, car, z)
 

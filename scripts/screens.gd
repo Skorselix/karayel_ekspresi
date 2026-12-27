@@ -7,13 +7,14 @@ const Draw = preload("res://scripts/drawings.gd")
 
 const HOWTO := """W A S D: yürü   Shift: koş   E / sol tık: kullan   Tab: bütün ipuçları
 1: tabanca   2 3 4: yanındaki eşyalar   Q: bırak   Esc: ayarlar ve ses
-R / F: gaz   T / G: fren   H ya da düdük ipi: kalkış
+R / F: gaz   T / G: fren   H ya da düdük ipi (kabinde): kapıları kapat
 
 Ocağı %50–80 dolu tut. Basınç kırmızıysa vanayla boşalt.
 Kırmızı lamba yanınca o parçaya git, küçük tamir oyununu oyna.
 Evrakta iki bilgiye tıkla, uyuşuyor mu gör. Valizleri de ara.
 Yolculara yemek ve mal sat: para trenin kasasına girer.
 Duraklarda mal o kasadan alınır. Sefer kotasını doldur!
+Artan parayla Haydarpaşa'daki Cer Atölyesi'nden treni yükselt.
 Yol kapalıysa haritada sapmayı işaretle, makasta dur, in, kolu çevir.
 Pusuda bütün ışıkları söndür, mikrofondan “Yere yatın” de.
 Kırılan camları tahtayla kapat, yolcular üşümesin.
