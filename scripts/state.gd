@@ -1,0 +1,164 @@
+extends RefCounted
+## Oyunun kalıcı durumu: gün, kese, aile. Her günün başında kaydedilir.
+
+const Data = preload("res://scripts/data.gd")
+
+const SAVE_PATH := "user://kayit.cfg"
+
+const INFLATION := 0.05       # her gün pahalılık artışı
+const START_MONEY := 15
+
+const WISHES := {
+	"emine": [["Entarilik kumaş", 12], ["Sabun ve kına", 6]],
+	"elif": [["Okul defteri ve kalem", 6], ["Kışlık yün çorap", 7]],
+	"zehra": [["Bez bebek", 9], ["Horoz şekeri", 3]],
+	"hatice": [["Romatizma merhemi", 9], ["Tütün", 5]],
+}
+
+var day := 1
+var money := START_MONEY
+var family: Array = []
+var hunger := 0
+var cold := 0
+var rent_missed := 0
+var caught_total := 0
+var slipped_yesterday := 0
+var caught_yesterday := 0
+
+
+func _init() -> void:
+	new_game()
+
+
+func new_game() -> void:
+	day = 1
+	money = START_MONEY
+	hunger = 0
+	cold = 0
+	rent_missed = 0
+	caught_total = 0
+	slipped_yesterday = 0
+	caught_yesterday = 0
+	family = [
+		{"id": "emine", "name": "Emine", "role": "karın", "sick": 0},
+		{"id": "elif", "name": "Elif", "role": "büyük kızın", "sick": 0},
+		{"id": "zehra", "name": "Zehra", "role": "küçük kızın", "sick": 0},
+		{"id": "hatice", "name": "Hatice Hanım", "role": "kayınvaliden", "sick": 0},
+	]
+
+
+func save_game() -> void:
+	var cfg := ConfigFile.new()
+	for key in ["day", "money", "family", "hunger", "cold", "rent_missed", "caught_total",
+			"slipped_yesterday", "caught_yesterday"]:
+		cfg.set_value("oyun", key, get(key))
+	cfg.save(SAVE_PATH)
+
+
+func load_game() -> bool:
+	var cfg := ConfigFile.new()
+	if cfg.load(SAVE_PATH) != OK:
+		return false
+	for key in cfg.get_section_keys("oyun"):
+		set(key, cfg.get_value("oyun", key))
+	return true
+
+
+func saved_day() -> int:
+	var cfg := ConfigFile.new()
+	if cfg.load(SAVE_PATH) != OK:
+		return 0
+	return cfg.get_value("oyun", "day", 0)
+
+
+func erase_save() -> void:
+	if FileAccess.file_exists(SAVE_PATH):
+		DirAccess.remove_absolute(SAVE_PATH)
+
+
+## Maaş yalnız temel giderlere yeter: kira + erzak + yakacak + fatura.
+## İlaç, istekler ve cezalar satışlardan ve ikramiyelerden çıkar.
+func salary() -> int:
+	var total := 0
+	for item: Dictionary in expenses(Data.DAYS[clampi(day - 1, 0, Data.DAYS.size() - 1)]["date"][1]):
+		if item["kind"] in ["kira", "yiyecek", "yakacak", "fatura"]:
+			total += item["cost"]
+	return total
+
+
+## Bu akşamın masrafları. {id, label, cost, kind, member}
+func expenses(month: int) -> Array:
+	var k := 1.0 + INFLATION * (day - 1)
+	var winter := 1.4 if month in [12, 1, 2, 3] else 1.0
+	var list: Array = [
+		{"id": "kira", "label": "Kira", "cost": roundi(22 * k), "kind": "kira"},
+		{"id": "yiyecek", "label": "Ekmek ve erzak (5 kişilik)", "cost": roundi(24 * k), "kind": "yiyecek"},
+		{"id": "yakacak", "label": "Odun ve kömür", "cost": roundi(9 * k * winter), "kind": "yakacak"},
+		{"id": "fatura", "label": "Su parası ve gaz yağı", "cost": roundi(6 * k), "kind": "fatura"},
+	]
+	for person in family:
+		if person["sick"] > 0:
+			list.append({"id": "ilac_" + person["id"], "label": "İlaç: %s hasta (%d. gün)" % [person["name"], person["sick"]],
+					"cost": roundi(12 * k), "kind": "ilac", "member": person["id"]})
+	var who: Dictionary = family[(day - 1) % family.size()]
+	var wish: Array = WISHES[who["id"]][(day - 1) / family.size() % 2]
+	list.append({"id": "istek", "label": "%s (%s istedi)" % [wish[0], who["name"]],
+			"cost": roundi(wish[1] * k), "kind": "istek", "member": who["id"]})
+	return list
+
+
+## Ödenenlere göre aileyi günceller. {lines: Array, over: String}
+func sleep(list: Array, paid: Array, rng: RandomNumberGenerator) -> Dictionary:
+	var lines: Array = []
+	for item: Dictionary in list:
+		var ok := paid.has(item["id"])
+		if ok:
+			money -= item["cost"]
+		match item["kind"]:
+			"kira":
+				rent_missed = 0 if ok else rent_missed + 1
+				if not ok:
+					lines.append("Kira ödenmedi. Ev sahibi kapıya dayandı. (%d/3)" % rent_missed)
+			"yiyecek":
+				hunger = 0 if ok else hunger + 1
+				if not ok:
+					lines.append("Evde ekmek kalmadı. Çocuklar aç yattı.")
+			"yakacak":
+				cold = 0 if ok else cold + 1
+				if not ok:
+					lines.append("Soba yanmadı. Ev buz gibiydi.")
+			"fatura":
+				if not ok:
+					lines.append("Gaz yağı alınamadı; akşamı karanlıkta geçirdiniz.")
+			"ilac":
+				for person in family:
+					if person["id"] == item["member"]:
+						if ok:
+							person["sick"] = 0
+							lines.append("%s ilacını içti, iyileşiyor." % person["name"])
+						else:
+							person["sick"] += 1
+							lines.append("%s ilaçsız kaldı, hastalığı ağırlaşıyor." % person["name"])
+			"istek":
+				if ok:
+					lines.append("İstek alındı; evde yüzler güldü.")
+
+	# Yeni hastalık
+	var chance := 0.1 + (0.35 if cold > 0 else 0.0) + (0.25 if hunger > 0 else 0.0)
+	if rng.randf() < chance:
+		var healthy: Array = family.filter(func(p): return p["sick"] == 0)
+		if not healthy.is_empty():
+			var person: Dictionary = healthy[rng.randi() % healthy.size()]
+			person["sick"] = 1
+			lines.append("%s gece ateşlendi." % person["name"])
+
+	var over := ""
+	if hunger >= 3:
+		over = "Ailen üç gündür aç. Emine kızları ve annesini alıp köye döndü."
+	elif rent_missed >= 3:
+		over = "Ev sahibi eşyalarınızı sokağa koydu. Ailen dağıldı."
+	else:
+		for person in family:
+			if person["sick"] >= 4:
+				over = "%s ilaçsızlıktan ağırlaştı, hastaneye kaldırıldı. Artık çalışacak gücün kalmadı." % person["name"]
+	return {"lines": lines, "over": over}

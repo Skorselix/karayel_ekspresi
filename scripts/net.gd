@@ -1,0 +1,583 @@
+extends Node
+## Arkadaşlarla oynama (2–6 kişi). Asıl oyun oda sahibinin bilgisayarında döner; katılanlar
+## kendi karakterini yürütür, tuşlarını gönderir, trenin ve yolcuların durumunu alır.
+##
+## İnternetten bağlantı Cloudflare "Quick Tunnel" ile kurulur: hesap ve ücret gerekmez.
+## Oda sahibinin bilgisayarında "cloudflared" programı bulunmalıdır.
+
+const VERSION := 10               # herkes aynı sürümü kullanmalı
+const PORT := 7777
+const MAX_PLAYERS := 6
+const TICK := 0.05                # konumlar saniyede 20 kez
+const SLOW := 0.1                 # değişen her şey saniyede 10 kez
+const TUNNEL := ".trycloudflare.com"
+
+signal changed                    # oda ekranı yenilensin (kod geldi, biri katıldı...)
+signal joined                     # odaya girildi
+signal lost(reason: String)       # bağlantı koptu
+
+var main
+var active := false
+var hosting := false
+var nick := "Makinist"
+var code := ""                    # arkadaşlara verilecek kod
+var tunnel_state := ""            # "", "bekliyor", "hazir", "yok" (cloudflared kurulu değil), "hata"
+var friends := {}                 # ağ numarası -> ad
+
+var _pid := -1
+var _log := ""
+var _wait := 0.0
+var _tick := 0.0
+var _slow := 0.0
+var _taps := 0
+var _known := {}                  # arkadaş -> {parça adı: son gönderilenin özeti}
+var _ids := {}                    # yolcu düğümü -> numara
+var _people := {}                 # numara -> yolcu
+var _next := 1
+var _heard := {}                  # tek seferlik sesler: ad -> çalarken kaldığı yer
+var _join_time := 0.0
+
+
+func _ready() -> void:
+	var api := multiplayer as SceneMultiplayer
+	api.server_relay = false
+	api.peer_packet.connect(_on_packet)
+	multiplayer.peer_disconnected.connect(_on_left)
+	multiplayer.connected_to_server.connect(func(): send(1, "hello", [VERSION, nick]))
+	multiplayer.connection_failed.connect(func(): _drop("Odaya ulaşılamadı. Kodu ve oda sahibinin oyununun açık olduğunu kontrol et."))
+	multiplayer.server_disconnected.connect(func(): _drop("Oda kapandı ya da bağlantı koptu."))
+
+
+func _peer() -> WebSocketMultiplayerPeer:
+	var peer := WebSocketMultiplayerPeer.new()
+	peer.inbound_buffer_size = 1 << 20
+	peer.outbound_buffer_size = 1 << 20
+	peer.max_queued_packets = 4096
+	return peer
+
+
+# ---------------------------------------------------------------- oda kurma
+
+## use_tunnel false ise yalnız aynı ağdakiler (ya da test) bağlanır.
+func host(the_nick: String, use_tunnel: bool = true, port: int = PORT) -> String:
+	leave()
+	nick = _clean(the_nick)
+	var peer := _peer()
+	var error := peer.create_server(port)
+	if error != OK:
+		return "Oda kurulamadı: %d numaralı kapı dolu. Oyun iki kez mi açık?" % port
+	multiplayer.multiplayer_peer = peer
+	active = true
+	hosting = true
+	main.screens.live = true
+	if use_tunnel:
+		_open_tunnel(port)
+	return ""
+
+
+## Bu bilgisayarın ev ağındaki adresi (aynı Wi-Fi'dakiler için).
+static func local_address() -> String:
+	for address: String in IP.get_local_addresses():
+		if address.begins_with("192.168.") or address.begins_with("10."):
+			return address
+	for address: String in IP.get_local_addresses():
+		if address.begins_with("172.") and int(address.get_slice(".", 1)) in range(16, 32):
+			return address
+	return ""
+
+
+static func find_cloudflared() -> String:
+	var windows := OS.get_name() == "Windows"
+	var file := "cloudflared.exe" if windows else "cloudflared"
+	var home := OS.get_environment("USERPROFILE" if windows else "HOME")
+	var places := [ProjectSettings.globalize_path("res://"), OS.get_executable_path().get_base_dir(), home + "/Downloads",
+			"/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "C:/Program Files (x86)/cloudflared", "C:/Program Files/cloudflared"]
+	places.append_array(OS.get_environment("PATH").split(";" if windows else ":"))
+	for place: String in places:
+		if place != "" and FileAccess.file_exists(place.path_join(file)):
+			return place.path_join(file)
+	return ""
+
+
+func _open_tunnel(port: int) -> void:
+	var program := find_cloudflared()
+	if program == "":
+		tunnel_state = "yok"
+		return
+	_log = ProjectSettings.globalize_path("user://tunel.log")
+	if FileAccess.file_exists("user://tunel.log"):
+		DirAccess.remove_absolute(_log)
+	# Oyun editörden durdurulunca kapanmadan kalmış eski tünelimiz varsa kapat (yalnız bizim komutumuz)
+	if OS.get_name() != "Windows":
+		OS.execute("pkill", ["-f", "cloudflared tunnel --no-autoupdate --url http://127.0.0.1:%d" % port])
+	_pid = OS.create_process(program, ["tunnel", "--no-autoupdate", "--url", "http://127.0.0.1:%d" % port, "--logfile", _log])
+	tunnel_state = "bekliyor" if _pid > 0 else "hata"
+	_wait = 0.0
+
+
+## cloudflared adresini günlüğüne yazar; oradan okunur.
+func _watch_tunnel(delta: float) -> void:
+	if tunnel_state != "bekliyor":
+		return
+	var before := int(_wait * 2.0)
+	_wait += delta
+	if int(_wait * 2.0) == before:
+		return
+	var file := FileAccess.open("user://tunel.log", FileAccess.READ)
+	if file != null:
+		var found := find_code(file.get_as_text())
+		if found != "":
+			code = found
+			tunnel_state = "hazir"
+			changed.emit()
+			return
+	if _wait > 45.0 or not OS.is_process_running(_pid):
+		tunnel_state = "hata"
+		changed.emit()
+
+
+static func find_code(text: String) -> String:
+	var pattern := RegEx.create_from_string("https://([a-z0-9-]+)\\.trycloudflare\\.com")
+	for hit in pattern.search_all(text):
+		if hit.get_string(1) != "api":
+			return hit.get_string(1)
+	return ""
+
+
+# ---------------------------------------------------------------- odaya katılma
+
+## where: oda kodu, tam adres ya da ev ağındaki IP.
+static func address_of(where: String) -> String:
+	var text := where.strip_edges().to_lower().trim_prefix("https://").trim_prefix("wss://").trim_prefix("ws://").trim_prefix("http://").trim_suffix("/")
+	text = text.replace(" ", "")
+	if text == "":
+		return ""
+	if text.ends_with(TUNNEL):
+		return "wss://" + text
+	var ip := text.get_slice(":", 0)
+	if ip.is_valid_ip_address() or ip == "localhost":
+		return "ws://" + (text if text.contains(":") else "%s:%d" % [text, PORT])
+	return "wss://" + text + TUNNEL
+
+
+func join(where: String, the_nick: String) -> String:
+	leave()
+	nick = _clean(the_nick)
+	var address := address_of(where)
+	if address == "":
+		return "Önce oda kodunu yaz."
+	var peer := _peer()
+	if peer.create_client(address) != OK:
+		return "Kod geçersiz görünüyor."
+	multiplayer.multiplayer_peer = peer
+	active = true
+	hosting = false
+	_join_time = 20.0
+	main.screens.live = true
+	return ""
+
+
+func leave() -> void:
+	if _pid > 0:
+		OS.kill(_pid)
+	_pid = -1
+	if active and multiplayer.multiplayer_peer != null:
+		multiplayer.multiplayer_peer.close()
+	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
+	active = false
+	hosting = false
+	code = ""
+	tunnel_state = ""
+	friends.clear()
+	_known.clear()
+	if main != null:
+		main.screens.live = false
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_PREDELETE:
+		if _pid > 0:
+			OS.kill(_pid)
+			_pid = -1
+
+
+func _drop(reason: String) -> void:
+	if not active or hosting:
+		return
+	leave()
+	lost.emit(reason)
+
+
+static func _clean(text: String) -> String:
+	var name := text.strip_edges().left(14)
+	return name if name != "" else "Makinist"
+
+
+# ---------------------------------------------------------------- paketler
+
+func send(peer: int, what: String, data: Variant = null) -> void:
+	if not active or multiplayer.multiplayer_peer.get_connection_status() != MultiplayerPeer.CONNECTION_CONNECTED:
+		return
+	var bytes := var_to_bytes([what, data])
+	if bytes.size() > 600:      # büyük paketler sıkıştırılır: ilk bayt işaret
+		var small := bytes.compress(FileAccess.COMPRESSION_ZSTD)
+		var head := PackedByteArray([1, 0, 0, 0, 0])
+		head.encode_u32(1, bytes.size())
+		bytes = head + small
+	else:
+		bytes = PackedByteArray([0]) + bytes
+	(multiplayer as SceneMultiplayer).send_bytes(bytes, peer, MultiplayerPeer.TRANSFER_MODE_RELIABLE)
+
+
+## Oda sahibinden bir arkadaşa.
+func to(peer: int, what: String, data: Variant = null) -> void:
+	send(peer, what, data)
+
+
+func to_all(what: String, data: Variant = null) -> void:
+	for peer: int in friends:
+		send(peer, what, data)
+
+
+## Katılandan oda sahibine: yapılan iş.
+func act(what: String, data: Variant = null) -> void:
+	send(1, "act", [what, data])
+
+
+func _on_packet(peer: int, bytes: PackedByteArray) -> void:
+	if bytes.size() < 2:
+		return
+	var body := bytes.slice(1)
+	if bytes[0] == 1:
+		if bytes.size() < 6:
+			return
+		var size := bytes.decode_u32(1)
+		if size > 1 << 22:
+			return
+		body = bytes.slice(5).decompress(size, FileAccess.COMPRESSION_ZSTD)
+	var message: Variant = bytes_to_var(body)      # nesne çözülmez: dışarıdan kod gelemez
+	if not message is Array or message.size() != 2 or not message[0] is String:
+		return
+	if hosting:
+		_from_friend(peer, message[0], message[1])
+	elif peer == 1:
+		_from_host(message[0], message[1])
+
+
+# ---------------------------------------------------------------- oda sahibi
+
+func _from_friend(peer: int, what: String, data: Variant) -> void:
+	if what == "hello":
+		if not data is Array or data.size() != 2 or friends.has(peer):
+			return
+		if data[0] != VERSION:
+			send(peer, "no", "Sürümler farklı. Herkes oyunu kapatıp açsın ve çıkan güncellemeyi yapsın.")
+			return
+		if friends.size() >= MAX_PLAYERS - 1:
+			send(peer, "no", "Oda dolu (en çok %d kişi)." % MAX_PLAYERS)
+			return
+		var name := _clean(str(data[1]))
+		friends[peer] = name
+		_known[peer] = {}
+		send(peer, "welcome", [nick, main.state.day])
+		if main.day != null:
+			_bring_in(peer)
+		else:
+			send(peer, "wait", "Oda sahibi hazırlanıyor. Sefer başlayınca kendiliğinden trene bineceksin.")
+		changed.emit()
+		return
+	if not friends.has(peer) or main.day == null:
+		return
+	var player = _player(peer)
+	if player == null:
+		return
+	if what == "me" and data is Array and data.size() == 9:
+		player.take_packet(data)
+	elif what == "act" and data is Array and data.size() == 2:
+		_do(player, data[0], data[1])
+
+
+func _player(peer: int):
+	for p in main.day.players:
+		if p.id == peer:
+			return p
+	return null
+
+
+## Arkadaşın kendi ekranındaki düğmelerle yaptığı işler.
+func _do(player, what: String, data: Variant) -> void:
+	var day = main.day
+	day.actor = player
+	match what:
+		"switch":
+			if data is int and data >= 0 and data < day.track.side_on.size():
+				day.roads.toggle_switch(data)
+		"radio":
+			day.roads.answer()
+		"bulb":
+			day.change_bulb(player)
+		"decide":
+			var person = player.inspecting
+			if person != null and is_instance_valid(person) and data is bool:
+				day.close_papers(player)
+				day.decide_on(person, data)
+		"close_papers":
+			day.close_papers(player)
+	day.actor = null
+
+
+func _bring_in(peer: int) -> void:
+	_known[peer] = {}
+	send(peer, "day", main.state.day)
+	main.day.add_friend(peer, friends[peer])
+	main.day.announce("%s trene bindi!" % friends[peer], 4.0)
+
+
+func _on_left(peer: int) -> void:
+	if not hosting or not friends.has(peer):
+		return
+	var name: String = friends[peer]
+	friends.erase(peer)
+	_known.erase(peer)
+	if main.day != null:
+		main.day.remove_friend(peer)
+		main.day.announce("%s ayrıldı." % name, 4.0)
+	changed.emit()
+
+
+## Yeni gün başladı: herkes yeni trene.
+func on_day(day) -> void:
+	day.net = self
+	_ids.clear()
+	_people.clear()
+	_heard.clear()
+	if not active:
+		return
+	if hosting:
+		day.player.nick = nick
+		day.weather.flashed.connect(func(): to_all("strike"))
+		for peer: int in friends:
+			_bring_in(peer)
+
+
+func show_papers(player, person) -> void:
+	send(player.id, "papers", [_ids.get(person, 0), person.papers, person.status])
+
+
+func say(person, line: String) -> void:
+	if _ids.has(person):
+		to_all("say", [_ids[person], line])
+
+
+## Değişen parçaları bul ve yalnız onları gönder.
+func _changes(peer: int, parts: Dictionary) -> Dictionary:
+	var known: Dictionary = _known[peer]
+	var out := {}
+	for key: String in parts:
+		var print := hash(parts[key])
+		if not known.has(key) or known[key] != print:
+			known[key] = print
+			out[key] = parts[key]
+	return out
+
+
+func _host_tick(slow: bool) -> void:
+	var day = main.day
+	var fast: Array = day.train.net_fast()
+	var mates := {}
+	for p in day.players:
+		mates[p.id] = [p.nick, p.mate_state()]
+	var parts := {}
+	if slow:
+		parts = {"train": day.train.net_state(), "day": day.net_state(), "roads": day.roads.net_state(), "kitchen": day.kitchen.net_state()}
+		var alive := PackedInt32Array()
+		for person in get_tree().get_nodes_in_group("kisi"):
+			if not is_instance_valid(person) or person.is_queued_for_deletion() or not day.is_ancestor_of(person):
+				continue
+			if not _ids.has(person):
+				_ids[person] = _next
+				_next += 1
+			var id: int = _ids[person]
+			alive.append(id)
+			var parent := -1
+			for i in day.train.cars.size():
+				if day.train.cars[i]["node"] == person.get_parent():
+					parent = i
+			parts["l%d" % id] = person.look
+			parts["p%d" % id] = person.net_state(parent)
+		parts["alive"] = alive
+	for peer: int in friends:
+		var player = _player(peer)
+		if player == null:
+			continue
+		var mine := parts.duplicate() if slow else {}
+		mine["me"] = player.net_state()
+		if slow:
+			var texts: Dictionary = day.hud.state_for(day, player)
+			for key: String in texts:
+				mine["h" + key] = texts[key]
+		else:
+			mine["hprompt"] = player.prompt
+		var others := mates.duplicate()
+		others.erase(peer)
+		send(peer, "s", [fast, others, _changes(peer, mine)])
+
+
+## Bir kez çalan sesler (kürek, çekiç, zil, silah...) arkadaşlarda da çalsın.
+func _share_sounds() -> void:
+	var names := PackedStringArray()
+	var list := _sounds(main.day)
+	for p in main.day.players:
+		list["pistol%d" % p.id] = p._snd_shot
+	for key: String in list:
+		var p: AudioStreamPlayer = list[key]
+		var at := p.get_playback_position() if p.playing else -1.0
+		var before: float = _heard.get(key, -1.0)
+		if at >= 0.0 and (before < 0.0 or at < before - 0.01):
+			names.append("pistol" if key.begins_with("pistol") else key)
+		_heard[key] = at
+	if not names.is_empty():
+		to_all("snd", names)
+
+
+func _sounds(day) -> Dictionary:
+	return {"shovel": day.train._snd_shovel, "clack": day.train._snd_clack, "bell": day._bell, "ring": day._ring,
+			"ding": day.orders._ding, "ready": day.kitchen._ding, "alarm": day.kitchen._alarm, "crackle": day.kitchen._crackle,
+			"shot": day.events._alarm, "crash": day.train._snd_crash}
+
+
+# ---------------------------------------------------------------- katılan
+
+func _from_host(what: String, data: Variant) -> void:
+	var day = main.day
+	match what:
+		"welcome":
+			_join_time = 0.0
+			friends = {1: data[0]}
+			main.state.day = data[1]
+			joined.emit()
+		"no":
+			_drop(data)
+		"wait":
+			main.guest_wait(data)
+		"day":
+			main.state.day = data
+			main.start_guest_day()
+		"over":
+			main.guest_over(data)
+	if day == null or not day.guest:
+		return
+	match what:
+		"s":
+			_take_state(day, data)
+		"msg":
+			day.hud.show_message(data[0], data[1])
+		"fx":
+			day.show_fx(data)
+		"page":
+			day.show_page(data[0], data[1], data[2], data[3])
+		"strike":
+			day.weather.strike()
+		"snd":
+			var list := _sounds(day)
+			list["pistol"] = day.player._snd_shot
+			for key: String in data:
+				if list.has(key):
+					list[key].play()
+		"papers":
+			var person = _people.get(data[0])
+			if person != null and is_instance_valid(person):
+				person.papers = data[1]
+				person.status = data[2]
+				day.player.begin_inspect(person)
+				day.inspect.open(person, day.day_data)
+			else:
+				act("close_papers")
+		"say":
+			var person = _people.get(data[0])
+			if person != null and is_instance_valid(person):
+				day.player._say(person, data[1])
+
+
+func _take_state(day, data: Array) -> void:
+	day.train.net_fast_apply(data[0])
+	var others: Dictionary = data[1]
+	for id: int in others:
+		if not day.mates.has(id):
+			day.add_mate(id, others[id][0])
+		day.move_mate(id, others[id][1])
+	for id: int in day.mates.keys():
+		if not others.has(id):
+			day.drop_mate(id)
+	var parts: Dictionary = data[2]
+	if parts.has("train"):
+		day.train.net_apply(parts["train"])
+	if parts.has("day"):
+		day.net_apply(parts["day"])
+	if parts.has("roads"):
+		day.roads.net_apply(parts["roads"])
+	if parts.has("kitchen"):
+		day.kitchen.net_apply(parts["kitchen"])
+	if parts.has("me"):
+		day.player.net_apply(parts["me"])
+	for key: String in parts:
+		if key.begins_with("h"):
+			day.hud_state[key.substr(1)] = parts[key]
+		elif key.begins_with("l") :
+			var person := preload("res://scripts/passenger.gd").new()
+			day.crowd.add_child(person)
+			person.setup(RandomNumberGenerator.new(), false, parts[key])
+			_people[int(key.substr(1))] = person
+	for key: String in parts:
+		if key.begins_with("p") and _people.has(int(key.substr(1))):
+			var person = _people[int(key.substr(1))]
+			var state: Array = parts[key]
+			var home: Node = day.crowd if state[0] < 0 else day.train.cars[state[0]]["node"]
+			if person.get_parent() != home:
+				person.reparent(home)
+				if person.puppet:
+					person.position = state[1]
+			person.net_apply(state, day.train)
+	if parts.has("alive"):
+		for id: int in _people.keys():
+			if not parts["alive"].has(id):
+				var person = _people[id]
+				if day.player.inspecting == person:
+					day.inspect.close()
+				person.queue_free()
+				_people.erase(id)
+
+
+# ---------------------------------------------------------------- her kare
+
+func _process(delta: float) -> void:
+	if not active:
+		return
+	_watch_tunnel(delta)
+	if not hosting and _join_time > 0.0:
+		_join_time -= delta
+		if _join_time <= 0.0:
+			_drop("Odaya ulaşılamadı. Kodu ve oda sahibinin oyununun açık olduğunu kontrol et.")
+			return
+	var day = main.day
+	if day == null:
+		return
+	if hosting:
+		if friends.is_empty():
+			return
+		_share_sounds()
+	elif day.guest:
+		_taps |= day.player.guest_taps()
+	_tick += delta
+	_slow += delta
+	if _tick < TICK:
+		return
+	_tick = fmod(_tick, TICK)
+	if hosting:
+		var slow := _slow >= SLOW - 0.001
+		if slow:
+			_slow = 0.0
+		_host_tick(slow)
+	elif day.guest:
+		send(1, "me", day.player.guest_packet(_taps))
+		_taps = 0

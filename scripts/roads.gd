@@ -1,0 +1,442 @@
+extends Node3D
+## Yol olayları ve telsiz: kütük, heyelan, buzlanma, haydut, yıkık köprü.
+## Merkez telsizden haber verir; dinlemezsen olayla burun buruna gelirsin.
+
+const U = preload("res://scripts/util.gd")
+const Builder = preload("res://scripts/train_builder.gd")
+const Passenger = preload("res://scripts/passenger.gd")
+
+# --- Zorluk ayarları ---
+const CHANCE := 0.7              # bir ayakta yol olayı çıkma ihtimali (ilk ayakta hep çıkar)
+const CLEAR_TIME := 8.0          # kütük / taş temizleme, ray onarma (E basılı, sn)
+const SOFT_HIT := 3.0            # m/sn: bundan yavaşsa çarpma hasarsız
+const ICE_SPEED := 9.8           # m/sn (35 km/sa): buzda bunun üstü kaydırır
+const ICE_GRACE := 3.0
+const ROB_TIME := 16.0
+const FINE_ROB := 8
+const FINE_RESCUE := 10
+const SOUND := "res://sesler/telsiz.ogg"
+const SOUND_DB := -20.0
+
+const CALL := {
+	"kutuk": "{a} rayına fırtınadan kütük devrilmiş, yol kapalı.\n\n{p} bitmeden makası çevir: {b} sapmasına gir, {n} başında ana hatta dönersin.",
+	"haydut": "{a} civarında haydutlar yolu kesmiş, rayları söküyorlar.\n\nSakın girme! Makası çevir: {b} sapmasından dolaş, {n} başında ana hatta dönersin.",
+	"kopru": "Gece deprem oldu. {a} üstündeki köprü YIKIK!\n\nMakası {b} sapmasına çevir, oradaki köprü sağlam. {n} başında ana hatta dönersin.",
+	"buz": "{a} rayı baştan başa buz tutmuş. O blokta sapma yok.\n\nTabelayı görünce hızını 35 km/sa altına indir. Fren de zor tutar, erken davran.",
+	"heyelan": "{a} ortasında heyelan var, rayda taşlar duruyor. Dolaşacak yol yok.\n\nYavaş yaklaş ve taşların önünde dur. Burundaki geçitten kendin temizleyeceksin.",
+}
+const CHATTER := ["Hat açık görünüyor Karayel. Yolunuz açık olsun.",
+		"Önünüzdeki hat temiz. Fırtına batıdan geliyor, feneri açık tutun.",
+		"Merkezden Karayel'e: sefer tarifesinde değişiklik yok. İyi yolculuklar."]
+const TITLES := {"kutuk": "KÜTÜK", "haydut": "HAYDUT", "kopru": "KÖPRÜ YIKIK", "buz": "BUZ", "heyelan": "HEYELAN"}
+
+var active := true               # test için kapatılabilir
+var day
+var train
+var track
+var event := {}                  # {type, block, line, at, call, state, known}
+var calling := false             # telsiz çağrı bekliyor
+var clearing := 0.0
+var blocked := false             # tren engelin önünde duruyor
+
+var _call_text := ""
+var _chatter_in := -1.0
+var _rob_left := 0.0
+var _slip := 0.0
+var _obstacle: Node3D
+var _bandits: Array = []
+var _radio: AudioStreamPlayer
+var _first := true
+var _last_type := ""
+var _rng := RandomNumberGenerator.new()
+
+
+func setup(the_day) -> void:
+	day = the_day
+	train = day.train
+	track = day.track
+	_rng.randomize()
+	_radio = AudioStreamPlayer.new()
+	if ResourceLoader.exists(SOUND):
+		_radio.stream = load(SOUND)
+	_radio.volume_db = SOUND_DB
+	add_child(_radio)
+
+
+# ---------------------------------------------------------------- planlama
+
+func on_departure(leg: int) -> void:
+	finish()
+	hang_up()
+	_chatter_in = -1.0
+	if not active:
+		return
+	if (day.state.day == 1 and _first) or _rng.randf() < CHANCE:
+		var types: Array = CALL.keys()
+		if day.state.day == 1 and _first:
+			types = ["kutuk"]
+		types.erase(_last_type)
+		plan(leg, types[_rng.randi() % types.size()])
+	elif _rng.randf() < 0.6:
+		_chatter_in = _rng.randf_range(30.0, 90.0)
+	_first = false
+
+
+## Bir ayağa olay koyar. index: ayağın kaçıncı bloğu (verilmezse türe göre seçilir).
+func plan(leg: int, type: String, index: int = -1) -> void:
+	finish()
+	_last_type = type
+	if index < 0:
+		match type:
+			"kopru":
+				index = track.BRIDGE_BLOCK
+			"kutuk", "haydut":
+				index = track.SIDE_BLOCKS[_rng.randi() % track.SIDE_BLOCKS.size()]
+			_:
+				index = [3, 5][_rng.randi() % 2]
+	var block: int = leg * track.LEG_BLOCKS + index
+	var at := fposmod(track.block_start(block) + track.block_length / 2.0, track.length)
+	event = {"type": type, "block": block, "line": track.side_of(block), "at": at,
+			"call": leg * track.LEG_BLOCKS + maxi(0, index - 3), "state": "planned", "known": false}
+	_obstacle = U.node(self)
+	_obstacle.transform = track.line_transform(at, -1)
+	match type:
+		"kutuk":
+			_make_log()
+		"heyelan":
+			_make_rocks()
+		"haydut":
+			_make_gap()
+		"kopru":
+			track.break_bridge(block, true)
+		"buz":
+			_make_ice(block)
+
+
+func _make_log() -> void:
+	var bark := U.mat(Color(0.3, 0.19, 0.1), 1.0)
+	U.cyl(_obstacle, 0.42, 8.5, Vector3(0.6, 0.75, 0), bark, Vector3(0, 0.25, PI / 2), 0.3)
+	U.cyl(_obstacle, 0.33, 0.04, Vector3(-3.55, 0.75, 1.05), U.mat(Color(0.75, 0.56, 0.35)), Vector3(0, 0.25, PI / 2))
+	for i in 5:
+		U.cyl(_obstacle, 0.08, 1.7, Vector3(1.8 + i * 0.6, 1.2, 0.5 - i * 0.2), bark, Vector3(0.6 * (i % 3 - 1), 0, 0.5), 0.02, 6)
+		U.sphere(_obstacle, 0.75, Vector3(3.4 + i * 0.4, 1.2 + 0.2 * (i % 2), -0.6 + i * 0.2), U.mat(Color(0.12, 0.3, 0.15), 1.0))
+	U.bake(_obstacle, [], false)
+
+
+func _make_rocks() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 8
+	for i in 26:
+		var size := rng.randf_range(0.35, 1.1)
+		U.box(_obstacle, Vector3(size, size * 0.8, size), Vector3(rng.randf_range(-3.5, 1.6), size * 0.35 + rng.randf_range(0.0, 0.3), rng.randf_range(-2.2, 2.2)),
+				U.mat(Color(0.36, 0.34, 0.31).darkened(rng.randf() * 0.3), 1.0), Vector3(rng.randf() * 3.0, rng.randf() * 3.0, rng.randf() * 3.0))
+	U.bake(_obstacle, [], false)
+
+
+## Sökülmüş raylar ve barikat.
+func _make_gap() -> void:
+	U.box(_obstacle, Vector3(2.3, 0.3, 5.5), Vector3(0, 0.24, 0), U.mat(Color(0.33, 0.29, 0.24), 1.0))
+	var steel := U.mat(Color(0.42, 0.42, 0.45), 0.35, 0.8)
+	U.box(_obstacle, Vector3(0.1, 0.12, 5.0), Vector3(2.7, 0.2, 0.6), steel, Vector3(0, 0.5, 0))
+	U.box(_obstacle, Vector3(0.1, 0.12, 5.0), Vector3(-2.6, 0.2, -0.4), steel, Vector3(0, -0.7, 0))
+	U.box(_obstacle, Vector3(3.4, 0.2, 0.25), Vector3(0, 1.0, -2.0), U.mat(Color(0.4, 0.25, 0.13)))
+	for x: float in [-1.4, 1.4]:
+		U.box(_obstacle, Vector3(0.18, 1.2, 0.18), Vector3(x, 0.6, -2.0), U.mat(Color(0.4, 0.25, 0.13)), Vector3(0.2, 0, 0))
+	U.sphere(_obstacle, 0.13, Vector3(0, 1.25, -2.0), U.glow(Color(1.0, 0.2, 0.05), 3.0))
+	U.bake(_obstacle, [], false)
+
+
+func _make_ice(block: int) -> void:
+	var ice := U.mat(Color(0.75, 0.86, 0.95), 0.08, 0.1).duplicate()
+	var from: float = track.block_start(block)
+	for i in 6:
+		var a: float = from + track.block_length * i / 6.0
+		track._extrude([[Vector2(-2.2, 0.16), Vector2(2.2, 0.16)]], ice, a, a + track.block_length / 6.0, 12.0, 220.0, -1, self)
+
+
+## Olay bitti: engel kaldırılır, yol açılır.
+func finish() -> void:
+	if event.get("type", "") == "kopru":
+		track.break_bridge(event["block"], false)
+	event = {}
+	blocked = false
+	clearing = 0.0
+	_slip = 0.0
+	_rob_left = 0.0
+	if train != null:
+		train.grip = 1.0
+	for child in get_children():
+		if child is Node3D:
+			child.queue_free()
+	_obstacle = null
+	_bandits.clear()
+
+
+# ---------------------------------------------------------------- telsiz
+
+func _call(text: String) -> void:
+	_call_text = text
+	calling = true
+	_radio.play()
+
+
+func hang_up() -> void:
+	calling = false
+	_radio.stop()
+
+
+func answer() -> void:
+	if day.guest:
+		day.net.act("radio")
+		return
+	if not calling:
+		if not event.is_empty() and event["known"]:
+			day.notify("Son çağrı: %s — %s." % [track.block_name(event["block"]), TITLES[event["type"]]], 5.0)
+		else:
+			day.notify("Telsizde yalnız cızırtı var.")
+		return
+	hang_up()
+	if not event.is_empty():
+		event["known"] = true
+	day.page("radio", "TELSİZ — MERKEZ", _call_text, "Anlaşıldı, tamam")
+
+
+func _event_text() -> String:
+	var block: int = event["block"]
+	var line: int = event["line"]
+	return (CALL[event["type"]] as String).format({"a": track.block_name(block), "p": track.block_name(block - 1),
+			"n": track.block_name(block + 1), "b": track.side_name(line) if line >= 0 else ""})
+
+
+# ---------------------------------------------------------------- makas
+
+## Trenin altından geçtiği makas çevrilemez.
+func can_switch(line: int) -> bool:
+	var from: float = track.block_start(track.side_blocks[line]) - 4.0
+	var tail := fposmod(train.distance - from, track.length)
+	return tail > track.block_length + train.total_length + train.lag + 8.0
+
+
+func toggle_switch(line: int) -> bool:
+	if day.guest:
+		day.net.act("switch", line)
+		return true
+	if not can_switch(line):
+		day.notify("Tren makasın üstünde, çevrilmez!")
+		return false
+	track.set_switch(line, not track.side_on[line])
+	train._snd_clack.play()
+	return true
+
+
+# ---------------------------------------------------------------- her kare
+
+## Trenin burnundan noktaya kalan yol (eksi: geçildi).
+func _ahead(at: float) -> float:
+	return wrapf(at - train.distance, -track.length / 2.0, track.length / 2.0)
+
+
+func update(delta: float) -> void:
+	_radio.stream_paused = false
+	if calling and not _radio.playing:      # cevap verilene kadar cızırdar
+		_radio.play()
+	train.radio_lamp.visible = calling and fmod(Time.get_ticks_msec() / 1000.0, 0.6) < 0.35
+	if day.phase != "driving":
+		return
+	if _chatter_in > 0.0:
+		_chatter_in -= delta
+		if _chatter_in <= 0.0:
+			_call(CHATTER[_rng.randi() % CHATTER.size()])
+	if event.is_empty():
+		return
+	if event["state"] == "planned" and _ahead(track.block_start(event["call"])) <= 0.0:
+		event["state"] = "called"
+		_call(_event_text())
+	var d := _ahead(event["at"])
+	if calling and d < -5.0:
+		hang_up()
+	if event["type"] == "buz":
+		_update_ice(delta)
+		return
+	var bypass: bool = event["line"] >= 0 and track.side_on[event["line"]]
+	if bypass or d < -8.0:
+		blocked = false
+		if d < -track.block_length:
+			finish()
+		return
+	match event["type"]:
+		"kutuk", "heyelan":
+			_update_obstacle(d)
+		"haydut":
+			_update_bandits(d, delta)
+		"kopru":
+			_update_bridge(d)
+	if not event.is_empty():
+		var d2 := _ahead(event["at"])
+		blocked = event["type"] != "kopru" and d2 < 7.0 and absf(train.speed) < 0.4 and _rob_left <= 0.0 \
+				and (event["type"] != "haydut" or event["state"] == "robbed")
+
+
+## Tren engelin içinden geçemez.
+func _hold(at: float) -> void:
+	train.distance = fposmod(at, track.length)
+	train.speed = 0.0
+	train.regulator = 0.0
+
+
+func _update_obstacle(d: float) -> void:
+	if d > 1.6 or train.speed <= 0.0:
+		return
+	var hit := absf(train.speed)
+	_hold(event["at"] - 1.6)
+	if hit < SOFT_HIT:
+		train.jolt(0.2)      # hafif dokunuş
+		day.notify("%s önünde durdun. Burundaki geçitten E basılı tutup temizle." % ("Kütüğün" if event["type"] == "kutuk" else "Taşların"), 6.0)
+		return
+	day.faults.crash(2 + clampi(int(hit / 5.0), 0, 3))
+	day.fx_all("flash")
+	day.notify("ÇARPIŞMA! %s tosladın, tren ağır hasarlı. Hasarlı yerleri tamir et." % ("Kütüğe" if event["type"] == "kutuk" else "Taşlara"), 9.0)
+	finish()
+
+
+func clear_track(delta: float) -> void:
+	if not blocked:
+		return
+	clearing += delta
+	if clearing >= CLEAR_TIME:
+		day.announce("Raylar onarıldı, yol açık." if event["type"] == "haydut" else "Yol temizlendi, devam!", 4.0)
+		finish()
+
+
+func clear_prompt() -> String:
+	var what: String = {"kutuk": "kütüğü yoldan çek", "heyelan": "taşları temizle", "haydut": "rayı onar"}.get(event.get("type", ""), "")
+	return "[E] BASILI TUT: %s  %%%d" % [what, roundi(clearing / CLEAR_TIME * 100.0)]
+
+
+func _update_bandits(d: float, delta: float) -> void:
+	if event["state"] == "robbed":
+		if d <= 1.6 and train.speed > 0.0:
+			_hold(event["at"] - 1.6)
+		return
+	if _rob_left > 0.0:
+		_hold(train.distance)
+		_rob_left -= delta
+		if _rob_left <= 0.0:
+			_robbed()
+		return
+	if d < 130.0:                     # makinist sökük rayı görüp frene asılır
+		train.regulator = 0.0
+		train.brake = 1.0
+		if d <= 1.6:
+			_hold(event["at"] - 1.6)
+		if absf(train.speed) < 0.2:
+			_start_robbery()
+
+
+func _start_robbery() -> void:
+	_rob_left = ROB_TIME
+	day.notify("HAYDUTLAR! Yolu kesmişler, depoyu soyuyorlar...", ROB_TIME)
+	day.events._alarm.play()
+	var middle: float = float(train.cars[train.STORAGE]["start"]) + 6.0
+	for i in 3:
+		var p := Passenger.new()
+		add_child(p)
+		p.setup(_rng, false, {"female": false, "hair": 0, "mustache": true, "beard": i != 1, "glasses": false,
+				"skin": 2, "shirt": 0, "pants": 2, "thief": true, "rifle": i == 0})
+		var from: Vector3 = train.walker_transform(12.0 + i, middle + i * 1.5, -0.3).origin
+		var to: Vector3 = train.walker_transform(2.4, middle + i * 1.5, -0.3).origin
+		p.position = from
+		p.walk([to], 2.6, func(): p.show_loot(true); p.walk([from], 2.0, Callable(), 4.0))
+		_bandits.append(p)
+
+
+func _robbed() -> void:
+	event["state"] = "robbed"
+	var lost := 0
+	for id: String in train.count:
+		lost += train.take_stock(id, ceili(train.count[id] * 0.5))
+	day.fine(FINE_ROB, "Haydutlar treni soydu")
+	day.notify("Haydutlar %d parça mal ve %d kr götürdü. Sökük raya yanaş, burundan onar." % [lost, FINE_ROB], 9.0)
+	for p in _bandits:
+		if is_instance_valid(p):
+			p.queue_free()
+	_bandits.clear()
+
+
+func _update_bridge(d: float) -> void:
+	var edge: float = d - track.BRIDGE_HALF
+	if edge > 3.0 or train.speed <= 0.0:
+		return
+	var hit := absf(train.speed)
+	if hit < SOFT_HIT:
+		_hold(event["at"] - track.BRIDGE_HALF - 3.0)
+		event["known"] = true
+		day.notify("Köprü yok! Geri git, makastan önce dur ve haritadan %s sapmasını aç." % track.side_name(event["line"]), 7.0)
+		return
+	# Tren uçuruma sarkar; yardım treni makasın gerisine çeker
+	var line: int = event["line"]
+	day.faults.crash(4)
+	day.fx_all("flash")
+	day.fine(FINE_RESCUE, "Yıkık köprüde yardım treni çağrıldı")
+	day.time_left -= 60.0
+	_hold(track.block_start(event["block"]) - 45.0)
+	event["known"] = true
+	track.set_switch(line, true)
+	hang_up()
+	day.page("crash", "KÖPRÜ YIKIKTI!",
+			"Lokomotifin burnu boşluğa sarktı. Yardım treni sizi makasın gerisine çekti ve %s sapmasını açtı.\n\nTren ağır hasarlı. Bir dakika kaybettin.\n\nTelsiz bunun haberini vermişti." % track.side_name(line),
+			"Tamir edip devam", Callable(), true)
+
+
+func _update_ice(delta: float) -> void:
+	var from := -_ahead(track.block_start(event["block"]))
+	if from < 0.0:
+		return
+	if from > track.block_length + train.total_length:
+		finish()
+		return
+	train.grip = 0.55
+	if from > track.block_length or absf(train.speed) < ICE_SPEED:
+		_slip = move_toward(_slip, 0.0, delta)
+		return
+	if _slip >= 0.0 and _slip < 0.001:
+		day.notify("BUZ! 35 km/sa altına in!", 3.0)
+	_slip += delta
+	if _slip > ICE_GRACE:
+		_slip = -8.0
+		train.speed *= 0.4
+		day.faults.crash(2)
+		day.fx_all("flash")
+		day.notify("Tekerlekler buzda kaydı, tren sarsıldı! Hasarlı yerleri tamir et.", 7.0)
+
+
+# ---------------------------------------------------------------- internet
+
+func net_state() -> Dictionary:
+	return {"event": event, "calling": calling, "text": _call_text, "blocked": blocked, "sides": track.side_on.duplicate()}
+
+
+## Katılan oyuncuda: engeli kurar, telsizi çalar, makasları çevirir.
+func net_apply(state: Dictionary) -> void:
+	for line in state["sides"].size():
+		if track.side_on[line] != state["sides"][line]:
+			track.set_switch(line, state["sides"][line])
+	var now: Dictionary = state["event"]
+	if now.is_empty():
+		if not event.is_empty():
+			finish()
+	else:
+		if event.get("type", "") != now["type"] or event.get("block", -1) != now["block"]:
+			plan(now["block"] / track.LEG_BLOCKS, now["type"], now["block"] % track.LEG_BLOCKS)
+		event = now
+	blocked = state["blocked"]
+	if state["calling"] and not calling:
+		_call(state["text"])
+	elif not state["calling"] and calling:
+		hang_up()
+
+
+func net_update() -> void:
+	if calling and not _radio.playing:
+		_radio.play()
+	train.radio_lamp.visible = calling and fmod(Time.get_ticks_msec() / 1000.0, 0.6) < 0.35

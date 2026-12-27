@@ -1,0 +1,110 @@
+extends Node
+## Yolcu siparişleri: kim ne istiyor, ne kadar bekleyecek, ne kadar ödeyecek.
+
+const U = preload("res://scripts/util.gd")
+const Goods = preload("res://scripts/goods.gd")
+const Sfx = preload("res://scripts/sfx.gd")
+
+const MAX_ORDERS := 3          # aynı anda en fazla sipariş
+const PATIENCE := 160.0        # yolcunun bekleme süresi (sn), 1. gün
+const PATIENCE_STEP := 3.5     # her gün bu kadar kısalır
+const FIRST_ORDER := 10.0
+const INTERVAL := Vector2(20.0, 36.0)
+
+signal message(text: String)
+signal expired(item: String)
+
+var train
+var list: Array = []           # {person, item, time, label}
+var money := 0
+var delivered := 0
+var patience := PATIENCE
+
+var _timer := FIRST_ORDER
+var _ding: AudioStreamPlayer
+
+
+func setup(the_train) -> void:
+	train = the_train
+	_ding = Sfx.player(self, Sfx.bell(), -16.0)
+	_ding.pitch_scale = 1.6
+
+
+## driving: tren yolda mı (durakta sabır işlemez), moving: ilerliyor mu (dururken yeni sipariş gelmez).
+func update(delta: float, driving: bool = true, moving: bool = true) -> void:
+	if not driving:
+		return
+	for order: Dictionary in list.duplicate():
+		order["time"] -= delta
+		if order["time"] <= 0.0:
+			_remove(order)
+			expired.emit(order["item"])
+	if not moving:
+		return
+	_timer -= delta
+	if _timer <= 0.0:
+		_timer = randf_range(INTERVAL.x, INTERVAL.y)
+		if list.size() < MAX_ORDERS:
+			create_order()
+
+
+func create_order(item: String = "") -> Dictionary:
+	var candidates: Array = []
+	for seat in train.seats:
+		var person = seat["person"]
+		if person != null and person.status == "ok" and person.is_seated() and person.order.is_empty():
+			candidates.append(person)
+	if candidates.is_empty():
+		return {}
+	var chosen = candidates.pick_random()
+	if item == "":
+		item = Goods.SOLD.pick_random()
+	var text := "%s istiyorum!" % Goods.ITEMS[item]["name"]
+	var label := U.label(chosen.head, text, Vector3(0, 0.4, 0), 0.0024, Vector3.ZERO, Color(1.0, 0.86, 0.2))
+	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	var order := {"person": chosen, "item": item, "time": patience, "label": label}
+	chosen.order = order
+	list.append(order)
+	_ding.play()
+	message.emit("Yeni sipariş: %s" % describe(order))
+	return order
+
+
+## Yolcu trenden iniyorsa ya da vurulduysa siparişi iptal olur.
+func cancel_for(person) -> void:
+	if not person.order.is_empty():
+		_remove(person.order)
+
+
+## Siparişi teslim eder, kazanılan parayı döndürür (çabuk getirirsen bahşiş var).
+func deliver(order: Dictionary) -> int:
+	var price: int = Goods.ITEMS[order["item"]]["price"]
+	if float(order["time"]) > patience * 0.5:
+		price = roundi(price * 1.5)
+	money += price
+	delivered += 1
+	_remove(order)
+	return price
+
+
+func _remove(order: Dictionary) -> void:
+	list.erase(order)
+	var label: Label3D = order["label"]
+	if is_instance_valid(label):
+		label.queue_free()
+	order["person"].order = {}
+
+
+func describe(order: Dictionary) -> String:
+	var seat: Dictionary = order["person"].seat
+	return "%s (%d. vagon, %d. sıra)" % [Goods.ITEMS[order["item"]]["name"], seat["car_no"], seat["row"]]
+
+
+func summary() -> String:
+	if list.is_empty():
+		return ""
+	var text := "SİPARİŞLER"
+	for order in list:
+		var t := int(order["time"])
+		text += "\n%s  %d:%02d" % [describe(order), t / 60, t % 60]
+	return text

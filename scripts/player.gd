@@ -1,0 +1,1318 @@
+extends Node3D
+## Birinci şahıs oyuncu. Konumu trene göre tutulur (x, öne uzaklık s),
+## böylece tren hızla giderken ve virajlarda titremeden / düşmeden yürünür.
+
+const U = preload("res://scripts/util.gd")
+const Builder = preload("res://scripts/train_builder.gd")
+const Goods = preload("res://scripts/goods.gd")
+const Sfx = preload("res://scripts/sfx.gd")
+const Pad = preload("res://scripts/pad.gd")
+
+const TRAY_SIZE := 3
+const AMMO := 6             # bir şarjördeki mermi
+const START_CLIPS := 1       # güne kaç yedek şarjörle başlanır
+const RELOAD_TIME := 1.1
+const AID_TIME := 3.0        # bayılan arkadaşı ayıltma (basılı, sn)
+const BAG := 4              # yanında kaç çeşit eşya taşınır (tabanca dahil; şarjörler tabancayla durur)
+
+const EYE := 1.65
+const HEAL := 55.0          # ilk yardım çantasının verdiği can
+const HEAL_TIME := 2.5
+const PLATFORM := 0.95      # peronun ray üstünden yüksekliği
+const SEATED := 1.2         # otururken göz yüksekliği
+const BODY := 0.2           # gövde yarı genişliği
+const REACH := 2.3
+const WALK_SPEED := 2.8
+const RUN_SPEED := 4.8
+const SENSITIVITY := 0.0025
+const FOV := 75.0
+const CLOSE_FOV := 42.0
+
+signal message(text: String)
+
+var day                      # day.gd
+var train
+var orders
+var tray: Array[String] = []
+var camera: Camera3D
+var pos := Vector2(0.3, 8.45)   # x, s (trenin burnundan geriye doğru)
+var yaw := 0.62
+var pitch := -0.14
+var outside := false
+var holding_coal := false
+var armed := false           # tabanca elde mi
+var ammo := AMMO
+var lantern := true          # belindeki cılız gaz lambası (L)
+# --- İnternetten oynarken ---
+var pad := Pad.new()         # tuşlar (kendi klavyen ya da arkadaşından gelen paket)
+var remote := false          # oda sahibinin bilgisayarında bir arkadaşın kopyası
+var guest := false           # odaya katılmış oyuncunun kendi bilgisayarı
+var id := 1                  # ağdaki numarası (oda sahibi 1)
+var nick := ""
+var forced := 0              # oda sahibi konumu değiştirdi (oturma, raylardan geçme)
+var down := false            # baygın: bir arkadaşı ilk yardım yapana kadar kalkamaz
+var held := ""               # elde tutulan cep eşyası (1..5; tabanca için "armed")
+var reloading := 0.0
+var aiding := 0.0            # arkadaşa ilk yardım süresi
+var counts := [0, 0, 0]      # çekiç, kürek, ateş: arkadaşta da oynatılsın diye sayılır
+var show_hammer := false
+var tube_left := 0.0         # eldeki yangın tüpünde kalan sn
+
+var hp := 100.0
+var bleeding := false
+var moving := false
+var healing := 0.0
+var pocket := {"civata": 0, "ampul": 0, "parca": 0, "ilkyardim": 0, "sarjor": START_CLIPS}
+var seat: Dictionary = {}    # oturulan koltuk (boş: ayakta)
+var haul: Array = []         # depodan taşınan koli ya da kömür çuvalı
+var tube := false            # yangın tüpü elde mi
+var inspecting = null        # evrakına bakılan yolcu
+var prompt := ""
+var target: Dictionary = {}
+var click_blocked := false
+
+var _orbit := Vector2(0.9, 0.22)
+var _orbit_distance := 34.0
+var _tray_node: Node3D
+var _shovel: Node3D
+var _shovel_coal: Node3D
+var _pistol: Node3D
+var _flash: Node3D
+var _flash_time := 0.0
+var _cooldown := 0.0
+var _throw := 0.0
+var _bob := 0.0
+var _bubble: Label3D
+var _bubble_time := 0.0
+var _snd_shot: AudioStreamPlayer
+var _tube: Node3D
+var _spray: CPUParticles3D
+var _snd_spray: AudioStreamPlayer
+var _spraying := false
+var _lamp: OmniLight3D
+var _haul_node: Node3D
+var _hammer: Node3D
+var _held_node: Node3D
+var _held_shown := ""
+var _swing := 0.0
+var _order: Array = []
+var _doing := {}             # basılı tutularak yapılan işler (bırakınca sayaç sıfırlanır)
+
+
+func setup(the_train) -> void:
+	train = the_train
+	camera = Camera3D.new()
+	camera.near = 0.06
+	camera.far = 420.0
+	camera.fov = FOV
+	add_child(camera)
+	camera.current = not remote
+	camera.visible = not remote      # eldeki eşyalar yalnız sahibinin ekranında
+	_make_shovel()
+	_make_pistol()
+	_make_tube()
+	_lamp = OmniLight3D.new()
+	_lamp.light_color = Color(1.0, 0.72, 0.4)
+	_lamp.light_energy = 0.4
+	_lamp.omni_range = 4.0
+	_lamp.position = Vector3(-0.3, -0.3, -0.2)
+	camera.add_child(_lamp)
+	_tray_node = U.node(camera, Vector3(-0.27, -0.26, -0.58))
+	_haul_node = U.node(camera, Vector3(0, -0.42, -0.62))
+	_held_node = U.node(camera, Vector3(0.2, -0.22, -0.46))
+	_make_hammer()
+	_snd_shot = Sfx.player(self, Sfx.noise_burst(0.7, 9.0, 0.6, 1.0), 0.0)
+	_update_camera()
+
+
+func _make_shovel() -> void:
+	_shovel = U.node(camera, Vector3(0.27, -0.3, -0.55))
+	U.cyl(_shovel, 0.018, 0.55, Vector3(0.0, -0.075, 0.195), U.mat(Color(0.45, 0.28, 0.14)), Vector3(PI / 2 + 0.27, 0, 0))
+	U.box(_shovel, Vector3(0.2, 0.015, 0.22), Vector3(0, 0, -0.18), U.mat(Color(0.4, 0.41, 0.44), 0.4, 0.8))
+	_shovel_coal = U.node(_shovel, Vector3(0, 0.035, -0.18))
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 4
+	for i in 14:
+		U.box(_shovel_coal, Vector3.ONE * rng.randf_range(0.04, 0.065),
+				Vector3(rng.randf_range(-0.07, 0.07), rng.randf_range(0.0, 0.04), rng.randf_range(-0.08, 0.08)),
+				U.mat(Color(0.025, 0.025, 0.028), 0.55, 0.0), Vector3(rng.randf(), rng.randf(), rng.randf()))
+	_shovel.visible = false
+
+
+func _make_pistol() -> void:
+	_pistol = U.node(camera, Vector3(0.17, -0.15, -0.42))
+	var steel := U.mat(Color(0.16, 0.17, 0.19), 0.3, 0.85)
+	var wood := U.mat(Color(0.36, 0.19, 0.07), 0.5)
+	var along := Vector3(PI / 2, 0, 0)
+	U.cyl(_pistol, 0.014, 0.17, Vector3(0, 0.012, -0.11), steel, along)
+	U.box(_pistol, Vector3(0.008, 0.012, 0.01), Vector3(0, 0.03, -0.19), steel)
+	U.cyl(_pistol, 0.028, 0.06, Vector3(0, 0.0, -0.005), steel, along, -1.0, 12)
+	U.box(_pistol, Vector3(0.03, 0.045, 0.09), Vector3(0, -0.004, 0.035), steel)
+	U.box(_pistol, Vector3(0.032, 0.11, 0.045), Vector3(0, -0.07, 0.075), wood, Vector3(-0.35, 0, 0))
+	U.box(_pistol, Vector3(0.008, 0.008, 0.05), Vector3(0, -0.045, 0.025), steel)
+	_flash = U.node(_pistol, Vector3(0, 0.012, -0.22))
+	var ball := U.sphere(_flash, 0.028, Vector3.ZERO, U.glow(Color(1.0, 0.75, 0.25), 4.0))
+	ball.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var light := OmniLight3D.new()
+	light.light_color = Color(1.0, 0.7, 0.3)
+	light.light_energy = 2.0
+	light.omni_range = 4.0
+	_flash.add_child(light)
+	_flash.visible = false
+	_pistol.visible = false
+
+
+func _make_tube() -> void:
+	_tube = Builder.tube(camera, Vector3(0.24, -0.52, -0.5))
+	_tube.rotation = Vector3(-0.15, 0.2, 0)
+	U.bake(_tube, [], false)
+	_tube.visible = false
+	_spray = train._particles(camera, Vector3(0.12, -0.12, -0.45), 60, 0.55, Color(1, 1, 1, 0.55), 0.07)
+	_spray.local_coords = true
+	_spray.direction = Vector3(-0.04, 0.03, -1)
+	_spray.spread = 9.0
+	_spray.gravity = Vector3.ZERO
+	_spray.initial_velocity_min = 5.0
+	_spray.initial_velocity_max = 7.0
+	_snd_spray = Sfx.player(self, Sfx.noise_burst(0.35, 3.0, 0.8, 0.5), -8.0)
+
+
+func _make_hammer() -> void:
+	_hammer = U.node(camera, Vector3(0.24, -0.24, -0.45))
+	U.cyl(_hammer, 0.014, 0.34, Vector3(0, 0, 0), U.mat(Color(0.45, 0.28, 0.14)))
+	U.box(_hammer, Vector3(0.05, 0.055, 0.15), Vector3(0, 0.17, -0.02), U.mat(Color(0.4, 0.41, 0.44), 0.4, 0.8))
+	U.bake(_hammer, [], false)
+	_hammer.visible = false
+
+
+func swing() -> void:
+	_swing = 0.28
+	counts[0] += 1
+
+
+## Taşınan yükü değiştirir ve elde gösterir.
+func set_haul(load_list: Array) -> void:
+	haul = load_list
+	for child in _haul_node.get_children():
+		child.queue_free()
+	if haul.has("komur"):
+		var sack := U.sphere(_haul_node, 0.2, Vector3.ZERO, U.mat(Color(0.3, 0.26, 0.2), 1.0))
+		sack.scale = Vector3(1.4, 0.8, 0.9)
+		return
+	for i in haul.size():
+		var y := i * 0.13
+		U.box(_haul_node, Vector3(0.42, 0.12, 0.26), Vector3(0, y, 0), U.mat(Color(0.63, 0.48, 0.3), 1.0))
+		U.label(_haul_node, Goods.ITEMS[haul[i]]["name"], Vector3(0, y, 0.135), 0.0011)
+
+
+## Peronda mı (ya da kapı eşiğinde mi)?
+func on_platform() -> bool:
+	return pos.x > 1.3 and pos.y > 9.2
+
+
+## Taşınan eşyalar, alınış sırasıyla (tabanca hariç: o hep 1. gözde).
+func bag() -> Array:
+	_order = _order.filter(func(id): return pocket[id] > 0)
+	for id: String in ["ilkyardim", "civata", "parca", "ampul"]:
+		if pocket[id] > 0 and not _order.has(id):
+			_order.append(id)
+	return _order
+
+
+## Bu eşya için yer var mı?
+func can_carry(id: String) -> bool:
+	return id == "sarjor" or pocket[id] > 0 or bag().size() < BAG - 1
+
+
+## Eşyanın tuş numarası (yoksa 0).
+func slot_key(id: String) -> int:
+	var at := bag().find(id)
+	return at + 2 if at >= 0 else 0
+
+
+## 1: tabanca, 2–4: taşınan eşyalar. Aynı tuş yeniden basılınca bırakılır.
+func take_slot(index: int) -> void:
+	if tube:
+		message.emit("Önce yangın tüpünü bırak (Q).")
+		return
+	if index == 0:
+		toggle_pistol()
+		return
+	if index > bag().size():
+		if index < BAG:
+			message.emit("Bu göz boş. Depodan ya da peron deposundan eşya al.")
+		return
+	var what: String = bag()[index - 1]
+	if held == what:
+		held = ""
+		return
+	armed = false
+	held = what
+	click_blocked = not remote
+	if what == "ilkyardim":
+		message.emit("İlk yardım elinde.  SAĞ TIK basılı: kendine   SOL TIK basılı: arkadaşına / yaralıya")
+
+
+## Şarjör değiştirir (tabanca eldeyken R, ya da mermi bitince kendiliğinden).
+func reload() -> void:
+	if reloading > 0.0 or ammo >= AMMO:
+		return
+	if pocket["sarjor"] <= 0:
+		message.emit("Şarjör kalmadı! Depodan ya da peron deposundan al.")
+		return
+	reloading = RELOAD_TIME
+	train._snd_clack.play()
+	message.emit("Şarjör değişiyor...")
+
+
+func _update_reload(delta: float) -> void:
+	if reloading <= 0.0:
+		return
+	if not armed:      # silahı indirirse yarım kalır
+		reloading = 0.0
+		return
+	reloading -= delta
+	if reloading <= 0.0:
+		reloading = 0.0
+		pocket["sarjor"] -= 1
+		ammo = AMMO
+		train._snd_clack.play()
+
+
+## Yerde yatan oyuncunun gövdesi (ayaktaysa göğsü) dünyada nerede?
+func chest() -> Vector3:
+	var xf: Transform3D = train.walker_transform(pos.x, pos.y, ground_at(pos)) * Transform3D(Basis(Vector3.UP, yaw), Vector3.ZERO)
+	return xf * (Vector3(0, 0.2, 0.8) if down else Vector3(0, 1.1, 0))
+
+
+## İlk yardım isteyen arkadaş (baygın, kanayan ya da canı eksik).
+func needs_aid() -> bool:
+	return down or bleeding or hp < 95.0
+
+
+func release_click() -> void:
+	click_blocked = true
+
+
+func take_tube() -> void:
+	tube = true
+	armed = false
+	held = ""
+	click_blocked = true
+
+
+func drop_tube() -> void:
+	tube = false
+	_spraying = false
+	day.kitchen.return_tube(self)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if remote or Input.mouse_mode != Input.MOUSE_MODE_CAPTURED or day.ui_open():
+		return
+	if event is InputEventMouseMotion:
+		look(event.relative)
+	elif event is InputEventMouseButton and event.pressed and outside:
+		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
+			zoom(-2.0)
+		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			zoom(2.0)
+	elif event is InputEventPanGesture and outside:
+		zoom(event.delta.y)   # Mac trackpad
+
+
+func look(relative: Vector2) -> void:
+	if outside:
+		_orbit.x = wrapf(_orbit.x - relative.x * SENSITIVITY, -PI, PI)
+		_orbit.y = clampf(_orbit.y + relative.y * SENSITIVITY, 0.03, 1.3)
+	else:
+		yaw = wrapf(yaw - relative.x * SENSITIVITY, -PI, PI)
+		pitch = clampf(pitch - relative.y * SENSITIVITY, -1.45, 1.45)
+
+
+func zoom(amount: float) -> void:
+	_orbit_distance = clampf(_orbit_distance + amount, 8.0, 90.0)
+
+
+func can_stand(p: Vector2) -> bool:
+	var body := Rect2(p - Vector2(BODY, BODY), Vector2(BODY, BODY) * 2.0)
+	for block in train.blocks:
+		if block.intersects(body):
+			return false
+	for door in train.doors:
+		if float(door["amount"]) < 0.6 and (door["rect"] as Rect2).intersects(body):
+			return false
+	for corner: Vector2 in [Vector2(-BODY, -BODY), Vector2(BODY, -BODY), Vector2(-BODY, BODY), Vector2(BODY, BODY)]:
+		var c := p + corner
+		var inside := false
+		for i in train.joints.size():      # vagon araları: koptuysa köprü yok
+			var r: Rect2 = train.joints[i]["bridge"]
+			if c.x >= r.position.x and c.x <= r.end.x and c.y >= r.position.y and c.y <= r.end.y and not train.gap_open(i):
+				inside = true
+				break
+		for r in train.walk:
+			if c.x >= r.position.x and c.x <= r.end.x and c.y >= r.position.y and c.y <= r.end.y:
+				inside = true
+				break
+		if not inside:
+			for r in train.platform_walk:
+				if c.x >= r.position.x and c.x <= r.end.x and c.y >= r.position.y and c.y <= r.end.y:
+					inside = true
+					break
+		if not inside:
+			return false
+	return true
+
+
+## Duvara çarpınca kayarak ilerler.
+func try_move(step: Vector2) -> void:
+	if can_stand(Vector2(pos.x + step.x, pos.y)):
+		pos.x += step.x
+	if can_stand(Vector2(pos.x, pos.y + step.y)):
+		pos.y += step.y
+
+
+func at_controls() -> bool:
+	return outside or (pos.y < float(train.cars[2]["start"]) - 0.3 and not on_platform())
+
+
+## Önünde bir ekran açık mı (evrak, harita, ampul)?
+func busy() -> bool:
+	return pad.ui if remote else day.ui_open()
+
+
+func update(delta: float) -> void:
+	if guest:
+		_update_guest(delta)
+		return
+	moving = moving and remote
+	var was_busy: bool = busy()
+	if down:
+		pad.begin()
+	elif remote:
+		pad.begin()
+		if not seat.is_empty() and pos != seat["pos"]:
+			seat = {}
+		if inspecting != null and not is_instance_valid(inspecting):
+			inspecting = null
+	elif inspecting != null:
+		_handle_inspection()
+	elif was_busy:
+		_handle_overlay()
+	else:
+		_walk(delta)
+	_update_camera()
+	_find_target()
+	# Evrakın kapatıldığı karede aynı tuş yeniden açmasın
+	if not busy() and not was_busy and not down:
+		_handle_controls(delta)
+		_update_reload(delta)
+	if held != "" and pocket[held] <= 0:      # sonuncusu kullanıldı
+		held = ""
+	_update_prompt()
+	var kind: String = target.get("kind", "")
+	show_hammer = not armed and not tube and haul.is_empty() and not holding_coal \
+			and (((kind == "bolt" and pocket["civata"] > 0) or kind == "joint") or held == "civata")
+	_update_hands(delta)
+
+
+## Eldeki eşyalar ve kısa hareketler.
+func _update_hands(delta: float) -> void:
+	if guest and reloading > 0.0:
+		reloading = maxf(reloading - delta, 0.01)
+	_throw = maxf(_throw - delta, 0.0)
+	_cooldown = maxf(_cooldown - delta, 0.0)
+	_swing = maxf(_swing - delta, 0.0)
+	_flash_time -= delta
+	if not remote:
+		var free_hands: bool = not outside and not busy() and not down
+		if _held_shown != held:
+			_held_shown = held
+			for child in _held_node.get_children():
+				child.queue_free()
+			if held != "":
+				var model := Goods.make(_held_node, held, Vector3.ZERO)
+				model.rotation.y = -0.5 if held != "ilkyardim" else 1.2
+				model.scale = Vector3.ONE * (0.9 if held != "civata" else 0.7)
+		_held_node.visible = free_hands and held != ""
+		_held_node.position = Vector3(0.2, -0.24, -0.46)
+		if healing > 0.0 or aiding > 0.0:      # sararken elde oynar
+			_held_node.position += Vector3(-0.1, 0.05 + 0.02 * sin(Time.get_ticks_msec() * 0.012), 0.0)
+		elif held == "civata":
+			_held_node.position = Vector3(-0.16, -0.24, -0.46)
+		_haul_node.visible = free_hands and not haul.is_empty() and not armed and held == ""
+		_hammer.visible = free_hands and (show_hammer or _swing > 0.0)
+		_hammer.rotation.x = -0.5 - 1.1 * sin(PI * _swing / 0.28)
+		_pistol.visible = free_hands and armed
+		_tube.visible = free_hands and tube
+		_spray.emitting = _spraying and free_hands
+		_shovel.visible = free_hands and not armed and not tube and held == "" and (holding_coal or _throw > 0.0)
+		_tray_node.visible = free_hands and not tube and haul.is_empty() and held == "" and not _hammer.visible and not tray.is_empty()
+		_shovel_coal.visible = holding_coal
+		_shovel.position = Vector3(0.27, -0.3, -0.55 - 0.4 * sin(PI * _throw / 0.35))
+		var kick := maxf(_cooldown - 0.2, 0.0)
+		_pistol.position = Vector3(0.17, -0.15 + kick * 0.12, -0.42 + kick * 0.3)
+		_pistol.rotation.x = kick * 1.2 - (0.9 * sin(PI * clampf(reloading / RELOAD_TIME, 0.0, 1.0)))
+		_flash.visible = _flash_time > 0.0
+
+	if _bubble != null:
+		_bubble_time -= delta
+		if _bubble_time <= 0.0 or not is_instance_valid(_bubble):
+			if is_instance_valid(_bubble):
+				_bubble.queue_free()
+			_bubble = null
+
+
+# ---------------------------------------------------------------- odaya katılmış oyuncu
+
+## Yürüme ve bakış bu bilgisayarda; E, kollar, ateş gibi her iş oda sahibine gider.
+func _update_guest(delta: float) -> void:
+	moving = false
+	if down:
+		pass
+	elif inspecting != null:
+		_handle_inspection()
+	elif day.ui_open():
+		_handle_overlay()
+	else:
+		_walk(delta)
+		if Input.is_action_just_pressed("view"):
+			outside = not outside
+		if Input.is_action_just_pressed("lantern"):
+			lantern = not lantern
+			_lamp.visible = lantern
+		if Input.is_action_just_pressed("posters"):
+			day.hud.toggle_posters(day)
+	_update_camera()
+	_update_hands(delta)
+
+
+## Oda sahibine: neredeyim, nereye bakıyorum, hangi tuşlar basılı.
+func guest_packet(taps: int) -> Array:
+	var held := 0
+	var ui: bool = day.ui_open() or day.screens.is_open
+	var playing := not ui and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not click_blocked
+	for i in Pad.KEYS.size():
+		var key: String = Pad.KEYS[i]
+		if (playing or (not ui and not key in ["primary", "secondary"])) and Input.is_action_pressed(key):
+			held |= 1 << i
+	return [forced, pos, snappedf(yaw, 0.001), snappedf(pitch, 0.001), moving, outside, ui, held, taps]
+
+
+## Bu karede basılan tuşlar (paket gönderilene kadar biriktirilir).
+func guest_taps() -> int:
+	if click_blocked and not Input.is_action_pressed("primary"):
+		click_blocked = false
+	if day.ui_open() or day.screens.is_open:
+		return 0
+	var mouse := Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not click_blocked
+	var taps := 0
+	for i in Pad.KEYS.size():
+		var key: String = Pad.KEYS[i]
+		if Input.is_action_just_pressed(key) and (mouse or not key in ["primary", "secondary"]):
+			taps |= 1 << i
+	return taps
+
+
+## Oda sahibinde: arkadaşın paketini uygular.
+func take_packet(p: Array) -> void:
+	if p[0] == forced and not down:      # konumu biz değiştirdiysek yenisini beklemeden alma
+		var to: Vector2 = p[1]
+		if to.is_finite():
+			pos = to
+	yaw = p[2]
+	pitch = p[3]
+	moving = p[4]
+	outside = p[5]
+	pad.ui = p[6]
+	pad.feed(p[7], p[8])
+
+
+## Oda sahibinden arkadaşa: elinde ne var, canı kaç, nereye oturdu.
+func net_state() -> Dictionary:
+	return {"held": held, "reload": reloading > 0.0, "heal": healing > 0.0, "aid": aiding > 0.0, "armed": armed, "tube": tube, "tray": tray.duplicate(), "haul": haul.duplicate(), "coal": holding_coal,
+			"hammer": show_hammer, "spray": _spraying, "counts": counts.duplicate(), "down": down,
+			"forced": forced, "pos": pos if forced > 0 else Vector2.ZERO, "yaw": yaw if forced > 0 else 0.0,
+			"seat": {} if seat.is_empty() else {"pos": seat["pos"], "stand": seat["stand"], "yaw": seat["yaw"]}}
+
+
+func net_apply(state: Dictionary) -> void:
+	armed = state["armed"]
+	tube = state["tube"]
+	if tray != state["tray"]:
+		tray.assign(state["tray"])
+		_refresh_tray()
+	if haul != state["haul"]:
+		set_haul(state["haul"].duplicate())
+	holding_coal = state["coal"]
+	show_hammer = state["hammer"]
+	_spraying = state["spray"]
+	down = state["down"]
+	held = state["held"]
+	healing = 1.0 if state["heal"] else 0.0
+	aiding = 1.0 if state["aid"] else 0.0
+	if state["reload"] and reloading <= 0.0:
+		reloading = RELOAD_TIME
+	elif not state["reload"]:
+		reloading = 0.0
+	var now: Array = state["counts"]
+	if now[0] != counts[0]:
+		_swing = 0.28
+	if now[1] != counts[1]:
+		_throw = 0.35
+	if now[2] != counts[2]:
+		_cooldown = 0.4
+		_flash_time = 0.06
+	counts = now
+	if state["forced"] != forced:
+		forced = state["forced"]
+		pos = state["pos"]
+		seat = state["seat"]
+		if not seat.is_empty():
+			pitch = -0.12 if seat["yaw"] == 0.0 else -0.5
+		yaw = seat["yaw"] if not seat.is_empty() else state["yaw"]
+
+
+## Zeminin (x, s) noktasındaki yüksekliği: peron vagondan biraz alçaktır.
+static func ground_at(p: Vector2) -> float:
+	return lerpf(Builder.FLOOR, PLATFORM, clampf((p.x - 1.4) / 0.5, 0.0, 1.0)) if p.y > 9.2 else Builder.FLOOR
+
+
+## Arkadaşların ekranında bu oyuncu: [x, s, bakış, yürüyor, oturuyor, baygın, elinde]
+func mate_state() -> Array:
+	var what := "silah" if armed else (("yardim" if held == "ilkyardim" else "") if held != "" else ("tup" if tube else ("komur" if haul.has("komur") else ("koli" if not haul.is_empty() else ("tepsi" if not tray.is_empty() else "")))))
+	return [snappedf(pos.x, 0.01), snappedf(pos.y, 0.01), snappedf(yaw, 0.02), moving, not seat.is_empty(), down, what]
+
+
+func _walk(delta: float) -> void:
+	if outside:
+		return
+	if train.split >= 0 and train.gap_open(train.split):      # köprüdeyken koptuysa sağlam zemine çekil
+		var joint: Dictionary = train.joints[train.split]
+		if pos.y > float(joint["from"]) + 0.6 and pos.y < float(joint["to"]) - 0.6:
+			pos.y = float(joint["from"]) + 0.5 if pos.y < (float(joint["from"]) + float(joint["to"])) / 2.0 else float(joint["to"]) - 0.5
+			pos.x = clampf(pos.x, -0.3, 0.3)
+	var input := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
+	if not seat.is_empty() and pos != seat["pos"]:
+		seat = {}
+	if input == Vector2.ZERO:
+		return
+	if not seat.is_empty():      # yürümeye kalkınca kalkar
+		stand_up()
+	moving = true
+	var speed := RUN_SPEED if Input.is_action_pressed("run") else WALK_SPEED
+	var dir := Vector3(input.x, 0, input.y).rotated(Vector3.UP, yaw)
+	try_move(Vector2(dir.x, dir.z) * speed * delta)
+	_bob += delta * speed * 3.2
+
+
+func sit(place: Dictionary) -> void:
+	if day != null and day.players.any(func(p): return p != self and not p.seat.is_empty() and p.seat["pos"] == place["pos"]):
+		message.emit("Orada arkadaşın oturuyor.")
+		return
+	seat = place
+	forced += 1
+	pos = place["pos"]
+	yaw = place["yaw"]
+	pitch = -0.12 if yaw == 0.0 else -0.5
+
+
+func stand_up() -> void:
+	pos = seat["stand"]
+	seat = {}
+
+
+## Kopan vagonla lokomotif arasını raylardan yürüyerek geçer.
+func cross_gap() -> void:
+	if absf(train.speed) > 0.2 or absf(train.tail_speed) > 0.2:
+		message.emit("Önce iki taraf da dursun.")
+		return
+	var joint: Dictionary = train.joints[train.split]
+	var to_front: bool = pos.y > (float(joint["from"]) + float(joint["to"])) / 2.0
+	pos = Vector2(0.0, float(joint["from"]) + 0.45 if to_front else float(joint["to"]) - 0.45)
+	yaw = 0.0 if to_front else PI
+	day.time_left -= minf(train.lag / 3.0, 30.0)
+	forced += 1
+	day.fx("blackout", self)
+	message.emit("Raylardan yürüyüp %s geçtin." % ("öne" if to_front else "arkadaki vagonlara"))
+
+
+func _update_camera() -> void:
+	if inspecting != null and is_instance_valid(inspecting) and not remote:
+		# Yakın plan: yolcunun yüzü karşıdan
+		var head: Vector3 = inspecting.head.global_position
+		var front: Vector3 = -inspecting.global_basis.z
+		camera.look_at_from_position(head + front * 1.0 + Vector3(0, 0.0, 0), head + Vector3(0, -0.095, 0), Vector3.UP)
+		camera.fov = CLOSE_FOV
+		return
+	camera.fov = FOV
+	if outside and not remote:
+		var mid: Transform3D = train.walker_transform(0.0, train.total_length / 2.0, 2.0)
+		var offset := Basis.from_euler(Vector3(-_orbit.y, _orbit.x, 0)) * Vector3(0, 0, _orbit_distance)
+		var from := mid.origin + mid.basis * offset
+		from.y = maxf(from.y, 0.8)
+		camera.look_at_from_position(from, mid.origin, Vector3.UP)
+		return
+	var bob := sin(_bob) * 0.025
+	var ground := ground_at(pos)
+	var jolt: float = train.shake * train.shake_force * 0.05
+	if jolt > 0.0:
+		bob += randf_range(-jolt, jolt)
+	var xf: Transform3D = train.walker_transform(pos.x + randf_range(-jolt, jolt), pos.y, ground + (0.45 if down else (EYE if seat.is_empty() else SEATED)) + bob)
+	camera.global_transform = xf * Transform3D(Basis.from_euler(Vector3(pitch, yaw, 0)), Vector3.ZERO)
+
+
+func begin_inspect(person) -> void:
+	inspecting = person
+	_update_camera()
+
+
+func end_inspect() -> void:
+	inspecting = null
+	click_blocked = true
+	_update_camera()
+
+
+func _handle_inspection() -> void:
+	if not is_instance_valid(inspecting):
+		day.inspect.close()
+	elif Input.is_action_just_pressed("approve"):
+		day.decide(true)
+	elif Input.is_action_just_pressed("reject"):
+		day.decide(false)
+	elif Input.is_action_just_pressed("posters"):
+		day.hud.toggle_posters(day)
+	elif Input.is_action_just_pressed("ask1"):
+		day.inspect.ask(0)
+	elif Input.is_action_just_pressed("ask2"):
+		day.inspect.ask(1)
+	elif Input.is_action_just_pressed("ask3"):
+		day.inspect.ask(2)
+	elif Input.is_action_just_pressed("interact") or Input.is_action_just_pressed("ui_cancel"):
+		day.inspect.close()
+
+
+## Harita ya da ampul ekranı açıkken tuşlar.
+func _handle_overlay() -> void:
+	var leave := Input.is_action_just_pressed("interact") or Input.is_action_just_pressed("ui_cancel")
+	if day.map_ui.is_open:
+		if Input.is_action_just_pressed("approve"):
+			day.map_ui.press(0)
+		elif Input.is_action_just_pressed("reject"):
+			day.map_ui.press(1)
+		elif Input.is_action_just_pressed("ask1") and day.roads.calling:
+			day.map_ui._answer()
+		elif leave:
+			day.map_ui.close()
+	elif leave:
+		day.bulb_ui.close()
+
+
+## Şu an anlamı olmayan şeyler seçilmez.
+func _ignored(it: Dictionary) -> bool:
+	if it.has("platform") != on_platform():
+		return true
+	match it["kind"]:
+		"clear":
+			return not day.roads.blocked
+		"bolt":
+			return not train.bolts[it["index"]]["out"]
+		"fix":
+			return not train.broken[it["what"]]
+		"joint":
+			return train.joints[it["joint"]]["bolts"][it["bolt"]]["state"] == 0
+		"cross":
+			return not train.gap_open(it["joint"]) or it["front"] != (pos.y < float(train.joints[it["joint"]]["from"]) + 1.2)
+		"seat":
+			return not seat.is_empty()
+	return false
+
+
+func _find_target() -> void:
+	target = {}
+	if outside or busy() or down:
+		return
+	var origin := camera.global_position
+	var dir := -camera.global_basis.z
+	var best := INF
+	for it in train.interactables:
+		var node: Node3D = it["node"]
+		var p := node.global_position
+		var t := (p - origin).dot(dir)
+		if t < 0.1 or t > REACH:
+			continue
+		var miss := (origin + dir * t).distance_to(p)
+		if miss > float(it["radius"]) or _ignored(it) or (not it.has("platform") and _behind_closed_door(it, p)):
+			continue
+		var score := miss / float(it["radius"]) + t * 0.2
+		if score < best:
+			best = score
+			target = it
+	# Baygın ya da yaralı arkadaş
+	for p in day.players:
+		if p == self or not (p.down or (held == "ilkyardim" and p.needs_aid())):
+			continue
+		var at: Vector3 = p.chest()
+		var t := (at - origin).dot(dir)
+		if t < 0.1 or t > REACH + 0.4 or (origin + dir * t).distance_to(at) > 0.75:
+			continue
+		target = {"kind": "friend", "friend": p}
+
+
+## Kapalı bir kapının arkasındaki şeyler seçilemez.
+func _behind_closed_door(it: Dictionary, point: Vector3) -> bool:
+	var group: String = it["door"]["group"] if it.get("kind", "") == "door" else ""
+	return blocked_by_door(point, group)
+
+
+func blocked_by_door(point: Vector3, except_group: String = "") -> bool:
+	var s: float = train.s_of(point)
+	for door in train.doors:
+		if float(door["amount"]) > 0.5 or door["group"] == except_group:
+			continue
+		if (pos.y - float(door["s"])) * (s - float(door["s"])) < 0.0:
+			return true
+	return false
+
+
+func _use_door(door: Dictionary) -> void:
+	if door["open"]:
+		var body := Rect2(pos - Vector2(BODY, BODY), Vector2(BODY, BODY) * 2.0)
+		for other in train.doors:
+			if other["group"] == door["group"] and (other["rect"] as Rect2).intersects(body):
+				message.emit("Önce kapının önünden çekil.")
+				return
+	train.set_door_group(door["group"], not door["open"])
+
+
+## id: raftaki mal. Eller doluysa koliler rafa yerleşir, boşsa mal alınır.
+func _take_item(id: String) -> void:
+	if not haul.is_empty():
+		_store_haul()
+		return
+	var name: String = Goods.ITEMS[id]["name"]
+	if train.count[id] <= 0:
+		message.emit("%s bitti! Durakta ikmal yap." % name)
+		return
+	if Goods.POCKET.has(id):
+		if not can_carry(id):
+			message.emit("Üstünde yer yok: tabanca dahil %d çeşit taşıyabilirsin. Birini eline alıp Q ile bırak." % BAG)
+			return
+		var room: int = Goods.POCKET[id] - pocket[id]
+		if room <= 0:
+			message.emit("Cebinde yeterince var: %d %s." % [pocket[id], Goods.ITEMS[id]["low"]])
+			return
+		var got: int = train.take_stock(id, room)
+		pocket[id] += got
+		message.emit("%d %s cebinde." % [got, Goods.ITEMS[id]["low"]])
+		return
+	if tray.size() >= TRAY_SIZE:
+		message.emit("Tepsi dolu. Teslim et ya da Q ile bırak.")
+		return
+	train.take_stock(id)
+	tray.append(id)
+	_refresh_tray()
+	if id.begins_with("ham_"):
+		message.emit("%s alındı. Personel vagonunda pişir." % name)
+
+
+## Taşınan kolileri rafa boşaltır.
+func _store_haul() -> void:
+	if haul.has("komur"):
+		message.emit("Kömür çuvalı kömür vagonuna gider.")
+		return
+	var names := PackedStringArray()
+	for id: String in haul:
+		train.add_stock(id, 99)
+		names.append(Goods.ITEMS[id]["name"])
+	set_haul([])
+	message.emit("Raflar doldu: " + ", ".join(names))
+
+
+func drop_item() -> void:
+	if held != "":      # eldeki eşya depoya döner, yeri açılır
+		message.emit("%s bırakıldı, depoya döndü." % Goods.ITEMS[held]["name"])
+		train.add_stock(held, pocket[held])
+		pocket[held] = 0
+		held = ""
+		return
+	if not haul.is_empty():
+		set_haul([])
+		message.emit("Yük bırakıldı.")
+		return
+	if not tray.is_empty():
+		var id: String = tray.pop_back()
+		_refresh_tray()
+		if train.count.has(id):
+			train.add_stock(id, 1)
+			message.emit("%s depoya geri kondu." % Goods.ITEMS[id]["name"])
+		else:
+			message.emit("%s bırakıldı." % Goods.ITEMS[id]["name"])
+
+
+func _refresh_tray() -> void:
+	for child in _tray_node.get_children():
+		child.queue_free()
+	if tray.is_empty():
+		return
+	U.box(_tray_node, Vector3(0.36, 0.012, 0.19), Vector3.ZERO, U.mat(Color(0.75, 0.76, 0.8), 0.3, 0.8))
+	for i in tray.size():
+		var item := Goods.make(_tray_node, tray[i], Vector3(-0.115 + i * 0.115, 0.007, 0))
+		item.scale = Vector3.ONE * 0.6
+
+
+func tray_text() -> String:
+	var lines := PackedStringArray()
+	if haul.has("komur"):
+		lines.append("Sırtında: kömür çuvalı   (Q: bırak)")
+	elif not haul.is_empty():
+		lines.append("Taşıyor: %s   (Q: bırak)" % ", ".join(haul.map(func(id): return Goods.ITEMS[id]["low"])))
+	elif not tray.is_empty():
+		lines.append("Tepside: %s   (Q: bırak)" % ", ".join(tray.map(func(id): return Goods.ITEMS[id]["name"])))
+	return "\n".join(lines)
+
+
+## Ekranın altındaki kutular: [ad, adet, elde mi, dolu mu]
+func slots_state() -> Array:
+	var list: Array = [["Tabanca", "%d + %d şarjör" % [ammo, pocket["sarjor"]] if reloading <= 0.0 else "doluyor...", armed, true]]
+	for id: String in bag():
+		list.append([{"ilkyardim": "İlk yardım", "civata": "Cıvata", "parca": "Yedek parça", "ampul": "Ampul"}[id], "×%d" % pocket[id], held == id, true])
+	while list.size() < BAG:
+		list.append(["", "boş", false, false])
+	return list.slice(0, BAG)
+
+
+func _use_passenger(person) -> void:
+	if person == day.events.thief:
+		day.events.confront(armed)
+		return
+	if person.status in ["down", "wounded"] or person.armed_now or person == day.events.held:
+		return
+	if person.status == "arrested":
+		message.emit("Kelepçeli. Jandarmayı bekliyor.")
+		return
+	if not person.is_seated():
+		message.emit("Önce yerine otursun.")
+		return
+	if armed:
+		day.events.threaten(person)
+		return
+	if not person.order.is_empty():
+		var id: String = person.order["item"]
+		if not tray.has(id):
+			_say(person, "Bir %s rica ediyorum." % Goods.ITEMS[id]["low"])
+			return
+		tray.erase(id)
+		_refresh_tray()
+		var pay: int = orders.deliver(person.order)
+		_say(person, "Teşekkür ederim!")
+		message.emit("%s teslim edildi: +%d kr" % [Goods.ITEMS[id]["name"], pay])
+		return
+	day.open_inspect(person, self)
+
+
+func toggle_pistol() -> void:
+	if tube:
+		message.emit("Önce yangın tüpünü bırak (Q).")
+		return
+	armed = not armed
+	held = ""
+	click_blocked = false
+
+
+## Ateş eder (tabanca elde olmalı).
+func fire() -> void:
+	if not armed or _cooldown > 0.0 or inspecting != null or outside:
+		return
+	if reloading > 0.0:
+		return
+	if ammo <= 0:
+		reload()
+		return
+	ammo -= 1
+	_cooldown = 0.4
+	_flash_time = 0.06
+	counts[2] += 1
+	_snd_shot.play()
+	day.shoot(camera.global_position, -camera.global_basis.z, self)
+
+
+## E tuşu / sol tık ile yapılan tek seferlik eylem.
+func use_target() -> void:
+	if target.is_empty():
+		return
+	match target["kind"]:
+		"firebox":
+			if not train.door_open:
+				train.door_open = true
+			elif holding_coal:
+				train.throw_coal()
+				holding_coal = false
+				_throw = 0.35
+				counts[1] += 1
+			else:
+				train.door_open = false
+		"coal":
+			if haul.has("komur"):
+				train.tender = minf(train.tender + day.depot.SACK, train.TENDER_CAPACITY)
+				train._snd_shovel.play()
+				set_haul([])
+				message.emit("Çuval boşaltıldı. Tenderde %d kg kömür var." % roundi(train.tender))
+			elif holding_coal:
+				message.emit("Kürek dolu. Ocağa götür.")
+			elif train.take_coal():
+				holding_coal = true
+			else:
+				message.emit("Kömür bitti! Durakta ikmal yap.")
+		"reverser":
+			if train.toggle_reverser():
+				message.emit("Yön: " + ("İLERİ" if train.direction > 0 else "GERİ"))
+			else:
+				message.emit("Yön değiştirmek için tren tamamen durmalı.")
+		"door":
+			_use_door(target["door"])
+		"item":
+			_take_item(target["item"])
+		"passenger":
+			_use_passenger(target["person"])
+		"slot":
+			day.kitchen.use(day.kitchen.slots[target["index"]], self)
+		"fuse":
+			var id: String = target["fuse"]
+			train.set_fuse(id, not train.fuses[id])
+		"printer":
+			day.take_posters()
+		"map":
+			day.fx("map", self)
+		"radio":
+			day.roads.answer()
+		"bolt":
+			day.faults.hammer(target["index"], self)
+		"joint":
+			day.faults.hit_joint(target["joint"], target["bolt"], self)
+		"cross":
+			cross_gap()
+		"seat":
+			sit(target)
+		"fix":
+			if target["what"] == "fener":
+				if pocket["ampul"] > 0:
+					day.fx("bulb", self)
+				else:
+					message.emit("Fener ampulü lazım: depoda, sağ alt rafta.")
+		"supply":
+			day.depot.take_crate(target["item"], self)
+		"sack":
+			day.depot.take_sack(self)
+		"porter":
+			day.depot.hire(_station_index())
+		"tube":
+			day.kitchen.use_mount(self)
+		"intercom":
+			day.answer_intercom()
+		"newspaper":
+			day.read_news()
+		"exit":
+			day.use_exit()
+		"emergency":
+			train.emergency_brake()
+			message.emit("İmdat freni çekildi! Gaz kesildi.")
+
+
+func _station_index() -> int:
+	return 0 if not day._started else day.ROUTE[day.leg]
+
+
+func _say(person, line: String) -> void:
+	day.say_to_all(person, line)
+	if is_instance_valid(_bubble):
+		_bubble.queue_free()
+	_bubble = U.label(person.head, line, Vector3(0, 0.56, 0), 0.0021)
+	_bubble.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	_bubble.no_depth_test = true
+	_bubble.width = 420.0
+	_bubble.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_bubble_time = 3.0
+
+
+## Y basılı: cepteki ilk yardım çantasıyla kendi yaranı sar.
+func _heal(delta: float) -> void:
+	var kit := held == "ilkyardim" and pad.captured() and pad.pressed("secondary")
+	if not (kit or pad.pressed("heal")):
+		healing = 0.0
+		return
+	if hp >= 99.5 and not bleeding:
+		if pad.tapped("secondary") or pad.tapped("heal"):
+			message.emit("Canın tam, çantayı boşa harcama.")
+		healing = 0.0
+		return
+	if pocket["ilkyardim"] <= 0:
+		if pad.tapped("heal"):
+			message.emit("Cebinde ilk yardım çantası yok. Depodan al.")
+		return
+	healing += delta
+	if healing >= HEAL_TIME:
+		healing = 0.0
+		pocket["ilkyardim"] -= 1
+		bleeding = false
+		hp = minf(hp + HEAL, 100.0)
+		message.emit("Yaran sarıldı, kanama durdu.")
+
+
+## Baygın arkadaşı ayıltır, yaralısını sarar.
+func _aid(friend, delta: float) -> void:
+	if pocket["ilkyardim"] <= 0:
+		if aiding == 0.0:
+			message.emit("Cebinde ilk yardım çantası yok. Depodan ya da peron deposundan al.")
+		aiding = 0.001
+		return
+	aiding += delta
+	if aiding < AID_TIME:
+		return
+	aiding = 0.0
+	pocket["ilkyardim"] -= 1
+	day.revive(friend, self)
+
+
+func _handle_controls(delta: float) -> void:
+	var mouse := pad.captured()
+	if click_blocked and not pad.pressed("primary"):
+		click_blocked = false
+	var kit := held == "ilkyardim"
+	var left := mouse and not click_blocked and not armed and not tube and not kit
+	var kind: String = target.get("kind", "")
+
+	if not remote and Input.is_action_just_pressed("lantern"):
+		lantern = not lantern
+		_lamp.visible = lantern
+	if not remote and Input.is_action_just_pressed("posters"):
+		day.hud.toggle_posters(day)
+	var holding := pad.pressed("interact")
+	for i in BAG:
+		if pad.tapped("slot%d" % (i + 1)):
+			take_slot(i)
+	# İlk yardım: elde çantayla sol tık ya da E basılı
+	var caring := holding or (kit and mouse and not click_blocked and pad.pressed("primary"))
+	if kind == "friend" and caring and is_instance_valid(target["friend"]) and target["friend"].needs_aid():
+		_aid(target["friend"], delta)
+	else:
+		aiding = 0.0
+	if kind == "valve" and (holding or (left and pad.pressed("primary"))):
+		train.venting = true
+	if kind == "fix" and holding:
+		day.faults.repair(target["what"], delta, self)
+		_doing["fix"] = true
+	elif _doing.erase("fix"):
+		day.faults.repairing = 0.0
+	if kind == "clear" and holding:
+		day.roads.clear_track(delta)
+		_doing["clear"] = true
+	elif _doing.erase("clear"):
+		day.roads.clearing = 0.0
+	if kind == "slot" and holding:
+		day.kitchen.repair(day.kitchen.slots[target["index"]], delta, self)
+	if kind == "passenger" and caring and target["person"].status == "wounded":
+		day.events.treat(target["person"], delta, self)
+		_doing["treat"] = true
+	elif _doing.erase("treat"):
+		day.events.treating = 0.0
+	_heal(delta)
+	if not remote and Input.is_action_just_pressed("view"):
+		outside = not outside
+	if pad.tapped("drop"):
+		if tube:
+			drop_tube()
+			message.emit("Tüp yerine asıldı.")
+		else:
+			drop_item()
+	_spraying = tube and mouse and not click_blocked and not outside and pad.pressed("primary") and tube_left > 0.0
+	if _spraying:
+		day.kitchen.spray(delta, camera, self)
+		if not _snd_spray.playing:
+			_snd_spray.play()
+	# Teslim olanı kelepçele: E basılı
+	if day.events.held != null:
+		if pad.pressed("interact") and kind == "passenger" and target["person"] == day.events.held:
+			day.events.cuff(delta)
+			_doing["cuff"] = true
+		elif _doing.erase("cuff"):
+			day.events.cuffing = 0.0
+	if pad.tapped("pistol"):
+		toggle_pistol()
+	if armed and mouse and not click_blocked and pad.tapped("primary"):
+		fire()
+	if pad.tapped("interact") or (left and pad.tapped("primary")):
+		use_target()
+		if inspecting != null:
+			return
+
+	var up := 0.0
+	var brake := 0.0
+	if kind == "regulator":
+		if left and pad.pressed("primary"):
+			up += 1.0
+		if mouse and not kit and pad.pressed("secondary"):
+			up -= 1.0
+	elif kind == "brake":
+		if left and pad.pressed("primary"):
+			brake += 1.0
+		if mouse and not kit and pad.pressed("secondary"):
+			brake -= 1.0
+
+	var keys := pad.axis("reg_down", "reg_up")
+	if armed:      # tabanca eldeyken R şarjör değiştirir
+		if pad.tapped("reg_up"):
+			reload()
+		keys = minf(keys, 0.0)
+	var brake_keys := pad.axis("brake_down", "brake_up")
+	var horn := pad.pressed("whistle")
+	if day.phase == "ready" and at_controls() and (pad.tapped("whistle") or (pad.tapped("reg_up") and not armed) \
+			or (kind == "whistle" and pad.tapped("interact"))):
+		day.depart()
+	if at_controls():
+		up += keys
+		brake += brake_keys
+	else:
+		horn = false
+		if keys != 0.0 or brake_keys != 0.0 or pad.pressed("whistle"):
+			message.emit("Kumandalar için lokomotife dön.")
+	train.regulator = clampf(train.regulator + clampf(up, -1.0, 1.0) * 0.5 * delta, 0.0, 1.0)
+	train.brake = clampf(train.brake + clampf(brake, -1.0, 1.0) * 0.8 * delta, 0.0, 1.0)
+	if horn or (kind == "whistle" and (pad.pressed("interact") or (left and pad.pressed("primary")))):
+		train.whistling = true
+
+
+func kit_in_hand() -> bool:
+	return held == "ilkyardim"
+
+
+func _update_prompt() -> void:
+	prompt = ""
+	if target.is_empty():
+		return
+	match target["kind"]:
+		"firebox":
+			if not train.door_open:
+				prompt = "[E] Ocak kapağını aç"
+			elif holding_coal:
+				prompt = "[E] Kömürü ocağa at"
+			else:
+				prompt = "[E] Kapağı kapat"
+		"coal":
+			if haul.has("komur"):
+				prompt = "[E] Çuvalı boşalt"
+			elif train.tender <= 0.0:
+				prompt = "Kömür bitti!"
+			else:
+				prompt = "Kürek dolu: ocağa götür" if holding_coal else "[E] Küreğe kömür al   (%d kg kaldı)" % roundi(train.tender)
+		"regulator":
+			prompt = "GAZ %%%d\nSol tık / R: aç     Sağ tık / F: kapat" % roundi(train.regulator * 100.0)
+		"brake":
+			prompt = "FREN %%%d\nSol tık / T: sık     Sağ tık / G: bırak" % roundi(train.brake * 100.0)
+		"reverser":
+			prompt = "[E] Yönü değiştir (şu an: %s)" % ("İLERİ" if train.direction > 0 else "GERİ")
+		"whistle":
+			prompt = "[E] Düdüğü çal: KALKIŞ" if day.phase == "ready" else "[E] basılı tut: düdük"
+		"door":
+			prompt = "[E] Kapıyı kapat" if target["door"]["open"] else "[E] Kapıyı aç"
+		"item":
+			var id: String = target["item"]
+			var name: String = Goods.ITEMS[id]["name"]
+			if not haul.is_empty():
+				prompt = "[E] Kolileri rafa koy"
+			else:
+				prompt = "%s: raf boş" % name if train.count[id] <= 0 else "[E] %s al   (%d tane var)" % [name, train.count[id]]
+		"map":
+			prompt = "[E] Haritaya bak, makas çevir"
+		"radio":
+			prompt = "[E] Telsize cevap ver" if day.roads.calling else "Telsiz"
+		"bolt":
+			var bolt: Dictionary = train.bolts[target["index"]]
+			prompt = "[E] Cıvatayı çak   (%d/%d)" % [bolt["hits"], day.faults.BOLT_HITS] if pocket["civata"] > 0 else "Cıvata atmış: depodan cıvata al"
+		"joint":
+			var part: Dictionary = train.joints[target["joint"]]["bolts"][target["bolt"]]
+			if part["state"] == 1:
+				prompt = "[E] Gevşek cıvatayı sık   (%d/%d)" % [part["hits"], day.faults.JOINT_TIGHTEN]
+			elif train.gap_open(target["joint"]):
+				prompt = "Önce vagonlara yanaş"
+			else:
+				prompt = "[E] Yeni cıvata tak   (%d/%d)" % [part["hits"], day.faults.BOLT_HITS] if pocket["civata"] > 0 else "Cıvata düşmüş: depodan cıvata al"
+		"cross":
+			prompt = "[E] Raylardan yürü, %s geç" % ("arkadaki vagonlara" if target["front"] else "öne")
+		"seat":
+			prompt = "[E] Otur   (kalkmak için yürü)"
+		"clear":
+			prompt = day.roads.clear_prompt()
+		"supply":
+			prompt = "[E] %s kolisi al" % Goods.ITEMS[target["item"]]["name"]
+		"sack":
+			prompt = "[E] Kömür çuvalı sırtla (%d kg)" % roundi(day.depot.SACK)
+		"porter":
+			var price: int = day.depot.fee()
+			if day.depot.busy:
+				prompt = "Hamallar çalışıyor"
+			else:
+				prompt = "[E] Hamallara yüklet: %d kr (kömür ve depo dolsun)" % price if price > 0 else "Tren dolu, iş yok"
+		"friend":
+			var p = target["friend"]
+			var name: String = p.nick if p.nick != "" else "Arkadaşın"
+			if aiding > 0.0 and pocket["ilkyardim"] > 0:
+				prompt = "%s: ilk yardım yapılıyor  %%%d" % [name, roundi(aiding / AID_TIME * 100.0)]
+			elif pocket["ilkyardim"] > 0:
+				prompt = "%s %s\n%s" % [name, "BAYGIN" if p.down else "yaralı", "SOL TIK basılı tut: ilk yardım" if kit_in_hand() else "%d: çantayı eline al, sonra SOL TIK basılı" % slot_key("ilkyardim")]
+			else:
+				prompt = "%s BAYGIN: depodan ilk yardım çantası getir" % name
+		"passenger":
+			prompt = _passenger_prompt(target["person"])
+		"slot":
+			prompt = day.kitchen.prompt(day.kitchen.slots[target["index"]], tray)
+		"fuse":
+			for info: Array in train.FUSES:
+				if info[0] == target["fuse"]:
+					prompt = "[E] %s: %s\n%s" % [info[1], "KAPAT" if train.fuses[info[0]] else "AÇ", info[2]]
+		"printer":
+			prompt = "[E] İlanları al" if not day.printed.is_empty() else "İlan yazıcısı"
+		"valve":
+			prompt = "[E] basılı tut: buhar boşalt   (%.1f bar)" % train.pressure
+		"fix":
+			var what: String = target["what"]
+			if what == "fener":
+				prompt = "[E] Ampulü değiştir" if pocket["ampul"] > 0 else "Ampul patlamış: depodan fener ampulü al"
+			else:
+				prompt = "%s hasarlı\n[E] BASILI TUT: %s  %%%d" % [day.faults.NAMES[what], "tamir et" if pocket["parca"] > 0 else "parçasız tamir (uzun sürer)",
+						roundi(day.faults.repairing / day.faults.repair_time(self) * 100.0)]
+		"tube":
+			prompt = "[E] Tüpü as" if tube else ("[E] Yangın tüpünü al" if day.kitchen.tubes > 0 else "Tüp kalmadı")
+		"intercom":
+			prompt = "[E] İnterkomu aç" if not day.messages.is_empty() else "İnterkom (Umum Müdürlük)"
+		"newspaper":
+			prompt = "[E] Gazeteyi oku"
+		"exit":
+			prompt = "[E] Trenden in, eve git" if day.phase == "done" else "İniş kapısı (sefer bitince)"
+		"emergency":
+			prompt = "[E] İmdat freni"
+
+
+func _passenger_prompt(person) -> String:
+	if person == day.events.thief:
+		if day.events.thief_state in ["surrender", "down"]:
+			return "Hırsız yakalandı"
+		return "[E] Hırsızı yakala!"
+	if person.status == "wounded":
+		return ("SOL TIK" if kit_in_hand() else "[E]") + " BASILI TUT: yarasını sar  %%%d" % roundi(day.events.treating / day.events.TREAT_TIME * 100.0) if pocket["ilkyardim"] > 0 else "Yaralı: depodan ilk yardım çantası al"
+	if person.status == "down":
+		return "Ölmüş"
+	if person.status == "arrested":
+		return "Kelepçeli"
+	if person == day.events.held:
+		return "[E] BASILI TUT: kelepçele  %%%d" % roundi(day.events.cuffing / day.events.CUFF_TIME * 100.0)
+	if person.armed_now or not person.is_seated():
+		return ""
+	if armed:
+		return "[E] “Eller yukarı!”"
+	if not person.order.is_empty():
+		var name: String = Goods.ITEMS[person.order["item"]]["name"]
+		return "[E] %s ver" % name if tray.has(person.order["item"]) else ("%s istiyor (personel vagonunda pişir)" if Goods.ITEMS[person.order["item"]].has("cook") else "%s istiyor (depo vagonunda)") % name
+	if person.status == "new":
+		return "[E] Hoş geldiniz de, evrak iste"
+	return "[E] Evraka tekrar bak"

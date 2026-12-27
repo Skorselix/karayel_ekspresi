@@ -1,0 +1,88 @@
+# main dalına her yüklemede Windows ve Mac sürümlerini hazırlar, "Releases" altında yayınlar.
+# Arkadaşların oyunu açılışta bunu görür ve güncellenir. Commit mesajı, oyunda "yenilikler" yazısı olarak çıkar.
+name: Yayınla
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", ".gitignore"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: yayin
+  cancel-in-progress: false
+
+env:
+  GODOT: 4.8-stable
+  GODOT_SHA: df6cc1aa1dab73ae61bfe9607a4cbcd8e9d8312f1c2792bc7234c2c3bb3b8893
+  SABLON_SHA: b8469c093e25fab3b78c8e3e12474cd962550116ba363eac7bb83adc9c730c78
+
+jobs:
+  yayin:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - id: onbellek
+        uses: actions/cache@v6
+        with:
+          path: ~/godot
+          key: godot-${{ env.GODOT }}
+
+      - name: Godot'u indir
+        if: steps.onbellek.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          adres=https://github.com/godotengine/godot/releases/download/$GODOT
+          mkdir -p ~/godot/sablon && cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o godot.zip "$adres/Godot_v${GODOT}_linux.x86_64.zip"
+          curl -fsSL --retry 3 -o sablon.tpz "$adres/Godot_v${GODOT}_export_templates.tpz"
+          echo "$GODOT_SHA  godot.zip" | sha256sum -c
+          echo "$SABLON_SHA  sablon.tpz" | sha256sum -c
+          unzip -qo godot.zip && mv "Godot_v${GODOT}_linux.x86_64" ~/godot/godot
+          unzip -qjo sablon.tpz templates/version.txt templates/macos.zip templates/windows_release_x86_64.exe -d ~/godot/sablon
+          rm godot.zip sablon.tpz
+
+      - name: Sürüm numarası ve yenilikler
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          son=$(gh release list --limit 100 --json tagName --jq '[.[].tagName | select(test("^v[0-9]+$")) | .[1:] | tonumber] | max // 0')
+          surum=$(( son + 1 )); ilk=$(tr -dc 0-9 < surum.txt)
+          if [ "$ilk" -gt "$surum" ]; then surum=$ilk; fi
+          echo "$surum" > surum.txt
+          echo "SURUM=$surum" >> "$GITHUB_ENV"
+          git log -1 --format=%B | sed -E '/^(Co-Authored-By|Signed-off-by|Claude-Session):/Id' > "$RUNNER_TEMP/yenilikler.txt"
+
+      - name: Oyunu hazırla
+        run: |
+          set -euo pipefail
+          sablon=~/.local/share/godot/export_templates/${GODOT/-/.}
+          mkdir -p "$(dirname "$sablon")" yapim && ln -sfn ~/godot/sablon "$sablon"
+          touch yapim/.gdignore
+          g() { ~/godot/godot --headless --path . "$@" 2>&1 | tee -a "$RUNNER_TEMP/gunluk.txt"; }
+          g --import
+          timeout 180 ~/godot/godot --headless --path . --fixed-fps 20 -s .github/deneme.gd 2>&1 | tee "$RUNNER_TEMP/deneme.txt"
+          grep -q "^OK " "$RUNNER_TEMP/deneme.txt"
+          if grep -q "SCRIPT ERROR" "$RUNNER_TEMP/deneme.txt" "$RUNNER_TEMP/gunluk.txt"; then echo "Oyunda hata var, yayınlanmadı."; exit 1; fi
+          g --export-release Windows yapim/KarayelEkspresi.exe
+          g --export-release Mac yapim/KarayelEkspresi-Mac.zip
+          g --export-pack Windows yapim/oyun.pck
+          (cd yapim && zip -q KarayelEkspresi-Windows.zip KarayelEkspresi.exe)
+          test -s yapim/KarayelEkspresi-Mac.zip && test -s yapim/oyun.pck
+          jq -n --argjson surum "$SURUM" --arg motor "$(~/godot/godot --version | sed -E 's/^([0-9]+\.[0-9]+)\.([0-9]+).*/\1.\2/; t; s/^([0-9]+\.[0-9]+).*/\1.0/')" \
+            --arg sha256 "$(sha256sum yapim/oyun.pck | cut -d' ' -f1)" --argjson boyut "$(stat -c %s yapim/oyun.pck)" \
+            --rawfile notlar "$RUNNER_TEMP/yenilikler.txt" '$ARGS.named' > yapim/surum.json
+          cat yapim/surum.json
+
+      - name: Yayınla
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v$SURUM" --target "$GITHUB_SHA" --latest --title "Karayel Ekspresi $SURUM" --notes-file "$RUNNER_TEMP/yenilikler.txt" \
+            yapim/KarayelEkspresi-Windows.zip yapim/KarayelEkspresi-Mac.zip yapim/oyun.pck yapim/surum.json

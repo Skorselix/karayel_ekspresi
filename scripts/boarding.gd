@@ -1,0 +1,361 @@
+extends Node3D
+## Duraklar: peronda bekleyenler, trenden inip giden ya da jandarmaya teslim
+## edilenler, binip oturanlar.
+
+const Passenger = preload("res://scripts/passenger.gd")
+const Papers = preload("res://scripts/papers.gd")
+const Builder = preload("res://scripts/train_builder.gd")
+
+const PLATFORM_Y := 1.3          # peron yüksekliği (yerden)
+const QUEUE_GAP := 0.9           # aynı kapıdan geçenler arası süre (sn)
+const ROUTE := [1, 2, 0]         # sırayla uğranan duraklar; 0 = Haydarpaşa (hem ilk hem son)
+const JANDARMA_SPOT := Vector3(4.7, PLATFORM_Y, -7.0)   # durak ortasına göre
+
+signal finished(alighted: int, boarded: int)
+
+var track
+var train
+var orders
+var day_data: Dictionary
+var guards: Dictionary = {}      # durak numarası -> iki jandarma
+var waiting: Dictionary = {}     # durak numarası -> bekleyen yolcular
+var active := false
+var _moving := {}                # inip binen kişi -> "in" / "bin" (vurulursa sayaç şaşmasın)
+var _fallen: Array = []          # peronda vurulup düşenler
+var arrested := 0                # son durakta jandarmaya verilen
+
+var _station := 0
+var _alighting := 0              # henüz trenden inmemiş
+var _boarding := 0               # henüz kapıdan girmemiş
+var _alighted := 0
+var _boarded := 0
+var _close_timer := 0.0
+var _rng := RandomNumberGenerator.new()
+
+
+func setup(the_track, the_train, the_day_data: Dictionary, people: bool = true) -> void:
+	track = the_track
+	train = the_train
+	day_data = the_day_data
+	_rng.randomize()
+	if people:
+		for i in track.stations.size():
+			_make_jandarma(i)
+
+
+## Her durakta otomatik tüfekli iki jandarma bekler.
+func _make_jandarma(index: int) -> void:
+	var xf: Transform3D = track.transform_at(track.stations[index]["offset"])
+	guards[index] = []
+	for i in 2:
+		var person := Passenger.new()
+		add_child(person)
+		person.setup(_rng, false, {"female": false, "hair": i, "mustache": i == 0, "beard": false,
+				"glasses": false, "skin": 1 - i, "shirt": 0, "pants": 0, "uniform": true, "rifle": true})
+		person.set_meta("post", xf * (JANDARMA_SPOT + Vector3(0, 0, i * 1.1)))
+		person.set_meta("facing", xf.basis.get_euler().y + PI / 2.0)
+		person.position = person.get_meta("post")
+		person.rotation.y = person.get_meta("facing")
+		person.set_marker("JANDARMA", Color(0.75, 0.88, 1.0))
+		guards[index].append(person)
+
+
+## Jandarma trene biner, tutuklunun yanına gider, onu önüne katıp indirir.
+func _fetch(guard, seat: Dictionary, door: Dictionary, partner) -> void:
+	_alighting += 1
+	var car: Node3D = seat["car"]
+	var floor_y := Builder.FLOOR
+	var z: float = door["z"]
+	var front: float = seat["pos"].z - 0.52
+	var outside := Vector3(2.55, PLATFORM_Y - track.RAIL_TOP, z)
+	var beside := front + (0.75 if z > front else -0.75)      # kapı tarafında durur
+	guard.reparent(car)
+	guard.walk([outside, Vector3(1.45, floor_y, z), Vector3(0, floor_y, z), Vector3(0, floor_y, beside)],
+			3.0, _escort.bind(guard, seat, door, partner), 1.0)
+	if partner != null:
+		partner.walk([car.transform * (outside + Vector3(0.5, 0, 0.7))], 3.0, Callable(), 1.6)      # kapıda bekler
+
+
+func _escort(guard, seat: Dictionary, door: Dictionary, partner) -> void:
+	var floor_y := Builder.FLOOR
+	var z: float = door["z"]
+	var outside := Vector3(2.55, PLATFORM_Y - track.RAIL_TOP, z)
+	door["time"] = 0.0
+	_alight(seat, door)
+	guard.walk([Vector3(0, floor_y, z), Vector3(1.45, floor_y, z), outside], 1.5, _guard_out.bind(guard), 1.6)
+	if partner != null:
+		partner.walk([partner.get_meta("post")], 1.5, func(): partner.rotation = Vector3(0, partner.get_meta("facing"), 0), 4.5)
+
+
+func _guard_out(guard) -> void:
+	if guard.get_meta("fetching", false):
+		guard.set_meta("fetching", false)
+		_alighting -= 1
+	guard.reparent(self)
+	guard.walk([guard.get_meta("post")], 1.6, func(): guard.rotation = Vector3(0, guard.get_meta("facing"), 0))
+
+
+## Bir duraktan binenlerin gidebileceği duraklar (hattın devamındakiler).
+func destinations(index: int) -> Array:
+	return ROUTE.slice(0, 2) if index == 0 else ROUTE.slice(ROUTE.find(index) + 1)
+
+
+## wanted: bu duraktan binecek aranan. all_wanted: eşkali kimseyle karışmasın diye hepsi.
+func spawn_waiting(index: int, count: int, wanted: Dictionary = {}, all_wanted: Array = []) -> void:
+	var list: Array = waiting.get(index, [])
+	var center: float = track.stations[index]["offset"]
+	var dests := destinations(index)
+	var names: Array = dests.map(func(i): return track.stations[i]["name"])
+	var special := _rng.randi_range(0, count - 1) if not wanted.is_empty() else -1
+	for n in count:
+		# Kapıların denk geleceği yerlerin civarında beklerler
+		var along: float = [-13.0, -1.0, 1.0, 13.0][_rng.randi() % 4] + _rng.randf_range(-3.0, 3.0)
+		var xf: Transform3D = track.transform_at(center + along)
+		var look := Papers.random_look(_rng)
+		var who: Dictionary = wanted if n == special else {}
+		if not who.is_empty():
+			look = who["look"].duplicate()
+		else:      # masum biri arananla aynı eşkalde olmasın
+			while all_wanted.any(func(w): return Papers.mug(w["look"]) == Papers.mug(look)):
+				look = Papers.random_look(_rng)
+		var person := Passenger.new()
+		add_child(person)
+		person.setup(_rng, false, look)
+		person.papers = Papers.make(_rng, look, day_data, track.stations[index]["name"], names, who)
+		if not who.is_empty():
+			person.papers["wanted"] = who
+		var to := names.find(person.papers["to"])
+		person.dest = dests[to] if to >= 0 else dests[_rng.randi() % dests.size()]
+		person.position = xf * Vector3(_rng.randf_range(2.8, 4.4), PLATFORM_Y, 0)
+		person.rotation.y = xf.basis.get_euler().y + PI / 2.0 + _rng.randf_range(-0.4, 0.4)
+		list.append(person)
+	waiting[index] = list
+
+
+## Tren perondayken ve durduğunda çağrılır. leg: kaçıncı ayak (ilk kalkışta -1).
+func start(index: int, leg: int) -> void:
+	active = true
+	_station = index
+	_alighting = 0
+	_boarding = 0
+	_alighted = 0
+	_boarded = 0
+	arrested = 0
+	_close_timer = 0.0
+	train.set_platform_doors(true)
+
+	var doors: Array = []
+	for i in range(2, 2 + train.WAGON_COUNT):
+		var car: Node3D = train.cars[i]["node"]
+		for z: float in [-Builder.DOOR_Z, Builder.DOOR_Z]:
+			doors.append({"car": car, "z": z, "time": 1.0})
+
+	# 1) İnecekler: durağı gelenler ve indirilmesine karar verilenler
+	var free_guards: Array = guards[index].duplicate()
+	var prisoners := 0
+	for seat in train.seats:
+		if seat["person"] != null and seat["person"].status == "arrested":
+			prisoners += 1
+	var final := leg == ROUTE.size() - 1
+	for seat in train.seats:
+		var person = seat["person"]
+		if person == null:
+			continue
+		var out: bool = person.status in ["rejected", "arrested", "down", "wounded"]
+		if leg >= 0 and (final or ROUTE.find(person.dest) <= leg):
+			out = true
+		if not out:
+			continue
+		if orders != null:
+			orders.cancel_for(person)
+		if person.status in ["down", "wounded"]:      # sedyeyle alınır
+			seat["person"] = null
+			train.remove_talk(person)
+			person.queue_free()
+			arrested += 1
+			continue
+		if person.status == "arrested" and not free_guards.is_empty():
+			var guard = free_guards.pop_front()
+			guard.set_meta("fetching", true)
+			var partner = null
+			if prisoners == 1 and not free_guards.is_empty():
+				partner = free_guards.pop_front()
+			_fetch(guard, seat, _nearest_door(doors, seat["car"], Vector3(0, 0, seat["pos"].z)), partner)
+			continue
+		_alight(seat, _nearest_door(doors, seat["car"], Vector3(0, 0, seat["pos"].z)))
+
+	# 2) Binecekler
+	var queue: Array = waiting.get(index, [])
+	var left_behind: Array = []
+	for guard in guards[index]:
+		guard.visible = true
+		guard.set_process(true)
+	for person in queue:
+		person.visible = true
+		person.set_process(true)
+		var door := {}
+		var seat := {}
+		var best := INF
+		for d in doors:
+			var car: Node3D = d["car"]
+			var dist: float = person.position.distance_to(car.transform * Vector3(1.5, Builder.FLOOR, d["z"]))
+			if dist < best:
+				var free: Array = train.free_seats(car)
+				if not free.is_empty():
+					best = dist
+					door = d
+					seat = free[_rng.randi() % free.size()]
+		if door.is_empty():
+			left_behind.append(person)
+		else:
+			_board(person, seat, door)
+	waiting[index] = left_behind
+
+
+## Uzaktaki duraklarda bekleyenler ne çizilir ne hesaplanır (hız için).
+func cull(train_pos: Vector3) -> void:
+	for index: int in waiting:
+		var near: bool = track.pos_at(track.stations[index]["offset"]).distance_to(train_pos) < 420.0
+		for person in waiting[index] + guards[index]:
+			if person.visible != near:
+				person.visible = near
+				person.set_process(near)
+
+
+func update(delta: float) -> void:
+	if not active or _alighting > 0 or _boarding > 0:
+		return
+	_close_timer += delta
+	if _close_timer > 1.0:      # kapılar açık kalır, makinist kalkışa karar verir
+		active = false
+		finished.emit(_alighted, _boarded)
+
+
+func _nearest_door(doors: Array, car: Node3D, at: Vector3) -> Dictionary:
+	var best := {}
+	for d in doors:
+		if d["car"] == car and (best.is_empty() or absf(d["z"] - at.z) < absf(best["z"] - at.z)):
+			best = d
+	return best
+
+
+func _alight(seat: Dictionary, door: Dictionary) -> void:
+	var person = seat["person"]
+	_moving[person] = "in"
+	seat["person"] = null
+	train.remove_talk(person)
+	person.facing_player = false
+	var floor_y := Builder.FLOOR
+	var x: float = seat["pos"].x
+	var front: float = seat["pos"].z - 0.52     # koltuğun önündeki boşluk
+	var z: float = door["z"]
+	_alighting += 1
+	door["time"] += QUEUE_GAP
+	person.walk([
+		Vector3(x, floor_y, front), Vector3(0, floor_y, front), Vector3(0, floor_y, z),
+		Vector3(1.45, floor_y, z), Vector3(2.55, PLATFORM_Y - track.RAIL_TOP, z),
+	], 1.8, _on_platform.bind(person), door["time"])
+
+
+## Trenden indi: artık dünyaya bağlı. İstasyona ya da jandarmaya yürür.
+func _on_platform(person) -> void:
+	_moving.erase(person)
+	_alighting -= 1
+	_alighted += 1
+	person.reparent(self)
+	var xf: Transform3D = track.transform_at(track.stations[_station]["offset"])
+	var here: Vector3 = xf.affine_inverse() * person.position
+	if person.status in ["rejected", "arrested"]:
+		arrested += 1
+		person.walk([
+			xf * Vector3(4.2, PLATFORM_Y, here.z),
+			xf * (JANDARMA_SPOT + Vector3(-0.2, 0, 2.0 + 0.5 * (arrested % 3))),
+		], 1.3, person.queue_free)
+		return
+	var door_z := _rng.randf_range(-0.4, 0.4)
+	person.walk([
+		xf * Vector3(4.3, PLATFORM_Y, here.z),
+		xf * Vector3(4.3, PLATFORM_Y, door_z),
+		xf * Vector3(6.4, PLATFORM_Y, door_z),
+	], _rng.randf_range(1.3, 1.8), person.queue_free)
+
+
+func _board(person, seat: Dictionary, door: Dictionary) -> void:
+	seat["person"] = person          # koltuğu ayır
+	_moving[person] = "bin"
+	person.seat = seat
+	person.reparent(door["car"])
+	var floor_y := Builder.FLOOR
+	var z: float = door["z"]
+	var outside := Vector3(2.55, PLATFORM_Y - track.RAIL_TOP, z)
+	var speed := clampf(person.position.distance_to(outside) / 6.0, 1.8, 3.4)
+	_boarding += 1
+	door["time"] += QUEUE_GAP
+	person.walk([outside, Vector3(1.45, floor_y, z), Vector3(0, floor_y, z)],
+			speed, _inside.bind(person, seat), door["time"])
+
+
+func _inside(person, seat: Dictionary) -> void:
+	_moving.erase(person)
+	_boarding -= 1
+	_boarded += 1
+	train.add_talk(person)
+	person.set_marker("?", Color(1, 1, 1))
+	var floor_y := Builder.FLOOR
+	var pos: Vector3 = seat["pos"]
+	var front := pos.z - 0.52
+	person.walk([Vector3(0, floor_y, front), Vector3(pos.x, floor_y, front), pos], 1.8, person.sit_down)
+
+
+# ---------------------------------------------------------------- peronda silah
+
+## Tren duraktayken vurulabilecek, koltukta olmayan yolcular.
+func shootable() -> Array:
+	if not train.platform_doors_open:
+		return []
+	var list: Array = waiting.get(_station, []).duplicate()
+	for person in _moving:
+		if is_instance_valid(person) and not list.has(person):
+			list.append(person)
+	return list.filter(func(p): return is_instance_valid(p) and p.visible and not p.status in ["down", "wounded", "arrested"])
+
+
+## Yolda ya da peronda vurulan yolcunun iniş/biniş kaydı kapatılır.
+func on_shot(person) -> void:
+	var was: String = _moving.get(person, "")
+	_moving.erase(person)
+	if was == "in":
+		_alighting -= 1
+	elif was == "bin":
+		_boarding -= 1
+		if person.seat.get("person") == person:
+			person.seat["person"] = null
+	for index: int in waiting:
+		waiting[index].erase(person)
+	if was != "" or not person.get_parent() in train.cars.map(func(c): return c["node"]):
+		_fallen.append(person)
+
+
+## Kalkarken yerde kalanları jandarma kaldırır.
+func clear_fallen() -> void:
+	for person in _fallen:
+		if is_instance_valid(person):
+			person.queue_free()
+	_fallen.clear()
+
+
+## Duraktaki jandarma saldırgana ateş eder. Kimse yoksa false.
+func guard_fire(target) -> bool:
+	var best = null
+	for guard in guards.get(_station, []):
+		if guard.get_meta("fetching", false):
+			continue
+		if best == null or guard.global_position.distance_to(target.global_position) < best.global_position.distance_to(target.global_position):
+			best = guard
+	if best == null:
+		return false
+	var to: Vector3 = target.global_position - best.global_position
+	if not best.is_walking():
+		best.rotation.y = atan2(-to.x, -to.z)
+	best.muzzle()
+	return true

@@ -1,0 +1,216 @@
+extends RefCounted
+## Savaş dünyası: milletler, günler, manşetler, emirler.
+## Metinleri ve zorluğu buradan değiştirebilirsin.
+
+const MONTHS := ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran",
+		"Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"]
+
+const NATION_ORDER := ["osm", "alm", "avu", "bul", "ing", "fra", "rus"]
+
+const NATIONS := {
+	"osm": {"name": "Osmanlı",
+		"cities": ["İstanbul", "İzmir", "Konya", "Bursa", "Halep", "Şam", "Trabzon", "Adana", "Edirne", "Ankara"],
+		"male": ["Mehmet", "Ahmet", "Mustafa", "Hasan", "Hüseyin", "Ali", "İbrahim", "Osman", "Kamil", "Rıza", "Salih", "Yusuf"],
+		"female": ["Fatma", "Ayşe", "Zeynep", "Naciye", "Müzeyyen", "Saadet", "Nimet", "Leman", "Şükriye", "Nazife"]},
+	"alm": {"name": "Almanya",
+		"cities": ["Berlin", "Hamburg", "Münih", "Köln", "Dresden"],
+		"male": ["Karl", "Otto", "Hans", "Friedrich", "Wilhelm", "Ernst"],
+		"female": ["Anna", "Greta", "Frieda", "Martha", "Elsa"],
+		"last": ["Weber", "Schmidt", "Becker", "Wagner", "Hoffmann", "Krüger"]},
+	"avu": {"name": "Avusturya-Macaristan",
+		"cities": ["Viyana", "Budapeşte", "Prag", "Trieste", "Graz"],
+		"male": ["Josef", "Ferenc", "Anton", "László", "Viktor"],
+		"female": ["Maria", "Katalin", "Theresia", "Ilona", "Rosa"],
+		"last": ["Novak", "Horváth", "Gruber", "Kovács", "Steiner"]},
+	"bul": {"name": "Bulgaristan",
+		"cities": ["Sofya", "Filibe", "Varna", "Rusçuk", "Burgaz"],
+		"male": ["Georgi", "İvan", "Dimitar", "Nikola", "Petar"],
+		"female": ["Maria", "Yordanka", "Elena", "Rositsa", "Penka"],
+		"last": ["Petrov", "Ivanov", "Dimitrov", "Stoyanov", "Kolev"], "female_suffix": "a"},
+	"ing": {"name": "İngiltere",
+		"cities": ["Londra", "Liverpool", "Manchester", "Bristol", "Leeds"],
+		"male": ["John", "William", "George", "Arthur", "Thomas"],
+		"female": ["Mary", "Florence", "Edith", "Alice", "Dorothy"],
+		"last": ["Harris", "Walker", "Turner", "Bennett", "Clarke"]},
+	"fra": {"name": "Fransa",
+		"cities": ["Paris", "Marsilya", "Lyon", "Bordeaux", "Lille"],
+		"male": ["Jean", "Pierre", "Louis", "Henri", "Marcel"],
+		"female": ["Marie", "Jeanne", "Louise", "Camille", "Odette"],
+		"last": ["Martin", "Bernard", "Dubois", "Laurent", "Moreau"]},
+	"rus": {"name": "Rusya",
+		"cities": ["Petrograd", "Moskova", "Odessa", "Kiev", "Kazan"],
+		"male": ["İvan", "Sergey", "Nikolay", "Aleksey", "Pavel"],
+		"female": ["Olga", "Tatyana", "Anna", "Vera", "Nina"],
+		"last": ["Volkov", "Sokolov", "Orlov", "Morozov", "Popov"], "female_suffix": "a"},
+}
+
+const LINE := ["Haydarpaşa", "İzmit", "Eskişehir"]
+
+const RULES := {
+	"expired": "Kimliğin süresi geçmiş olmayacak.",
+	"name": "Biletteki ad kimlikteki adla aynı olacak.",
+	"date": "Bilet bugünün tarihini taşıyacak.",
+	"photo": "Fotoğraf yolcuyla tutacak (saç rengi, bıyık, sakal, gözlük).",
+	"station": "Biletteki iniş durağı bu hatta olacak (Haydarpaşa, İzmit, Eskişehir).",
+	"seal": "Mühür, o devletin resmi mührü olacak.",
+	"city": "Memleket, tabiiyetle tutacak.",
+	"spy": "Evrakı temiz olsa da SORGULA: sözü biletle, yaşıyla, memleketiyle, mesleğiyle ya da gazeteyle çelişen casustur.",
+	"wanted": "Arananlar (B: fotoğraf) sahte adla gezebilir: 1 tabanca, E \"Eller yukarı!\", E basılı: kelepçe.",
+}
+
+const PROBLEM_TEXT := {
+	"expired": "kimliğin süresi geçmişti",
+	"name": "biletteki ad kimlikle tutmuyordu",
+	"date": "bilet bugünün değildi",
+	"photo": "fotoğraf kendisine ait değildi",
+	"station": "bilet bu hatta ait değildi",
+	"seal": "mührü sahteydi",
+	"city": "memleketi tabiiyetiyle tutmuyordu",
+	"enemy": "düşman devlet tebaasıydı",
+	"spy": "casustu",
+	"wanted": "aranan şahıstı",
+}
+
+const DAYS := [
+	{
+		"date": [6, 11, 1914], "boarders": 5, "thief": 0.0,
+		"banned": ["ing", "fra", "rus"],
+		"problems": ["expired", "name", "date", "enemy", "spy", "wanted"],
+		"headline": "İNGİLTERE VE FRANSA DA HARP İLAN ETTİ!",
+		"story": "Rusya'nın ardından İngiltere ve Fransa da Devlet-i Aliyye'ye harp ilan etti. Demiryolları askeri idareye bağlandı. Bütün yolcuların evrakı trende kontrol edilecek.",
+		"front": {"osm": "Harbe girdi; Kafkas ve Irak cepheleri açılıyor.", "alm": "Garpta siper harbi başladı.",
+				"avu": "Sırbistan ve Galiçya'da çarpışıyor.", "bul": "Tarafsız.", "ing": "Irak sahiline asker çıkarıyor.",
+				"fra": "Marne'dan sonra siperde.", "rus": "Kafkas hududunda taarruzda."},
+		"small": ["Haydarpaşa'da askeri sevkiyat sürüyor.", "Fırıncılar: \"Un pahalandı, ekmek de pahalanacak.\""],
+		"briefing": "Makinist, burası Umum Müdürlük. Harp hali ilan edildi.\n\nBundan böyle trene binen HERKES, yerine oturduktan sonra senin kontrolünden geçecek: kimlik ve bilet. Sorunlu olanı İNDİR, sıradaki durakta jandarma alır. Kontrol etmediğin her yolcu için ceza kesilir.\n\nBugün Rusya, İngiltere ve Fransa tebaası trende kalmayacak. Evrakı temiz olan da casus olabilir: herkese en az bir soru sor, sözü tutmayanı indir. Kurallar cep defterinde (C).",
+		"midday": "Makinist, İzmit'ten bildiriyorlar: işini sıkı tut. Vaktinde varmazsan maaşından keseriz.",
+	},
+	{
+		"date": [8, 1, 1915], "boarders": 5, "thief": 0.6,
+		"banned": ["ing", "fra", "rus"],
+		"problems": ["expired", "name", "date", "enemy", "photo", "station", "spy", "wanted"],
+		"headline": "KAFKASLARDA ŞİDDETLİ KIŞ MUHAREBELERİ",
+		"story": "Sarıkamış cihetinde ordumuz ağır kış şartlarında çarpışmaktadır. Sansür sebebiyle tafsilat verilememektedir. Payitahtta kömür sıkıntısı başladı.",
+		"front": {"osm": "Kafkaslarda ağır kış; havadis sansürlü.", "alm": "Garpta siperler kımıldamıyor.",
+				"avu": "Karpatlar'da kış muharebesi.", "bul": "Tarafsız; iki taraf da kapısını çalıyor.", "ing": "Mısır'da yığınak yapıyor.",
+				"fra": "Şampanya'da taarruzda.", "rus": "Kafkas cephesinde tutunuyor."},
+		"small": ["Demiryollarında hırsızlık arttı; depolara dikkat!", "Başkasının vesikasıyla gezen iki şahıs yakalandı."],
+		"briefing": "Makinist! Sahte evrak çoğaldı. Fotoğrafa iyi bak: saç, bıyık, sakal, gözlük tutacak. Biletteki iniş durağı bizim hatta değilse o da indirilecek.",
+		"midday": "Hatta hırsız türemiş. Depo vagonunu gözle. Beylik tabancan belinde (X); ama sakın suçsuza doğrultma.",
+	},
+	{
+		"date": [19, 3, 1915], "boarders": 6, "thief": 0.6,
+		"banned": ["ing", "fra", "rus"],
+		"problems": ["expired", "name", "date", "enemy", "photo", "station", "seal", "city", "spy", "wanted"],
+		"headline": "ÇANAKKALE GEÇİLMEZ!",
+		"story": "Dün Boğaz'a saldıran İtilaf donanması üç zırhlısını batırarak geri çekildi. Payitaht bayram yeri. Halk sokaklarda.",
+		"front": {"osm": "Çanakkale'de büyük deniz zaferi.", "alm": "Denizaltı harbini başlattı.",
+				"avu": "Przemyśl kalesi kuşatma altında.", "bul": "Tarafsız.", "ing": "Boğaz'da zırhlı kaybetti.",
+				"fra": "Bouvet zırhlısı battı.", "rus": "Galiçya'da ilerliyor."},
+		"small": ["Sahte mühürlü vesikalar ele geçirildi. Mühürlere dikkat!", "Casusların silahlı gezdiği söyleniyor."],
+		"briefing": "Makinist, casuslar sahte mühür kullanıyor. Her devletin mührü cep defterinde çizili; karşılaştır. Memleketi tabiiyetiyle tutmayan da sahtedir.",
+		"midday": "",
+	},
+	{
+		"date": [15, 10, 1915], "boarders": 6, "thief": 0.6,
+		"banned": ["ing", "fra", "rus"],
+		"problems": ["expired", "name", "date", "enemy", "photo", "station", "seal", "city", "spy", "wanted"],
+		"headline": "BULGARİSTAN SAFIMIZDA!",
+		"story": "Bulgaristan Sırbistan'a harp ilan etti. Berlin ile Payitaht arasındaki demiryolu yakında açılacak. Cephane bekleniyor.",
+		"front": {"osm": "Çanakkale'de siperler tutuluyor.", "alm": "Sırbistan'a taarruz ediyor.",
+				"avu": "Belgrad'ı aldı.", "bul": "Harbe girdi, İttifak safında.", "ing": "Selanik'e asker çıkarıyor.",
+				"fra": "Selanik'te.", "rus": "Büyük ricatten sonra toparlanıyor."},
+		"small": ["Gıda fiyatları yükselmeye devam ediyor.", "Haydarpaşa'da hat boyuna nöbetçi kondu."],
+		"briefing": "Makinist, Bulgaristan artık müttefikimiz; tebaasına müşkülat çıkarma, evrakı düzgünse geçer. Sevkiyat arttı, gecikme istemiyoruz.",
+		"midday": "",
+	},
+	{
+		"date": [10, 1, 1916], "boarders": 6, "thief": 0.7,
+		"banned": ["ing", "fra", "rus"],
+		"problems": ["expired", "name", "date", "enemy", "photo", "station", "seal", "city", "spy", "wanted"],
+		"headline": "DÜŞMAN ÇANAKKALE'DEN ÇEKİLDİ!",
+		"story": "İngiliz ve Fransız kuvvetleri Gelibolu yarımadasını tamamen boşalttı. Ordumuz düşmanın bıraktığı erzakı topluyor.",
+		"front": {"osm": "Gelibolu tamamen temizlendi.", "alm": "Garpta yeni hazırlık yapıyor.",
+				"avu": "Karadağ'da ilerliyor.", "bul": "Makedonya'yı tutuyor.", "ing": "Kut'ta kuşatma altında.",
+				"fra": "Selanik'te bekliyor.", "rus": "Erzurum'a yükleniyor."},
+		"small": ["Kışlık odun ateş pahası.", "Kaçak erzak taşıyanlar trenlerde dolaşıyor."],
+		"briefing": "Makinist, zafer sarhoşluğuna kapılma. Düşman casusları trenlerle dönüyor. Gözünü aç.",
+		"midday": "",
+	},
+	{
+		"date": [30, 4, 1916], "boarders": 7, "thief": 0.7,
+		"banned": ["ing", "fra", "rus"],
+		"problems": ["expired", "name", "date", "enemy", "photo", "station", "seal", "city", "spy", "wanted"],
+		"headline": "KÛTÜ'L-AMÂRE'DE BÜYÜK ZAFER!",
+		"story": "General Townshend ve on üç bine yakın askeri ordumuza teslim oldu. İngiltere tarihinde görülmemiş bir hezimet.",
+		"front": {"osm": "Irak'ta zafer; Erzurum ve Trabzon elden çıktı.", "alm": "Verdun muharebesi sürüyor.",
+				"avu": "İtalya cephesinde hazırlık.", "bul": "Selanik cephesinde nöbette.", "ing": "Kut'ta teslim oldu.",
+				"fra": "Verdun'u tutuyor.", "rus": "Erzurum ve Trabzon'u aldı."},
+		"small": ["Şeker vesikaya bağlandı.", "İzmit hattında silahlı bir yolcu görülmüş."],
+		"briefing": "Makinist, yolcu çoğaldı. Kimseyi atlama. Silah çeken olursa tereddüt etme; ama silahsıza ateş eden Divan-ı Harbe gider.",
+		"midday": "",
+	},
+	{
+		"date": [17, 3, 1917], "boarders": 7, "thief": 0.7,
+		"banned": ["ing", "fra", "rus"],
+		"problems": ["expired", "name", "date", "enemy", "photo", "station", "seal", "city", "spy", "wanted"],
+		"headline": "RUSYA'DA İHTİLAL! ÇAR TAHTTAN ÇEKİLDİ",
+		"story": "Petrograd'da halk ayaklandı, Çar Nikola tahtı bıraktı. Rus ordusunda karışıklık. Irak'ta ise Bağdat elden çıktı.",
+		"front": {"osm": "Bağdat elden çıktı; yeni hat kuruluyor.", "alm": "Hindenburg hattına çekiliyor.",
+				"avu": "Yorgun; sulh arıyor.", "bul": "Makedonya ve Dobruca'da.", "ing": "Bağdat'a girdi.",
+				"fra": "Bahar taarruzuna hazırlanıyor.", "rus": "İhtilal; ordu karışık."},
+		"small": ["Ekmek artık vesikayla.", "Rus firarilerin sahte evrakla dolaştığı bildiriliyor."],
+		"briefing": "Makinist, Rusya karıştı ama harp bitmedi: Rus tebaası hâlâ yasak. Firariler sahte evrakla geziyor.",
+		"midday": "",
+	},
+	{
+		"date": [4, 3, 1918], "boarders": 7, "thief": 0.7,
+		"banned": ["ing", "fra"],
+		"problems": ["expired", "name", "date", "enemy", "photo", "station", "seal", "city", "spy", "wanted"],
+		"headline": "RUSYA İLE SULH İMZALANDI",
+		"story": "Brest-Litovsk'ta imzalanan muahede ile Kars, Ardahan ve Batum geri veriliyor. Şark cephesinde toplar sustu.",
+		"front": {"osm": "Şarkta toprakları geri alıyor.", "alm": "Garpta büyük taarruza hazırlanıyor.",
+				"avu": "Açlık ve grevler var.", "bul": "Selanik cephesinde yorgun.", "ing": "Kudüs'te.",
+				"fra": "\"Harbe devam\" diyor.", "rus": "Harpten çekildi; iç harp."},
+		"small": ["İspanyol nezlesinden evvel tedbir: evleri sıcak tutun.", "Kira bedelleri yine arttı."],
+		"briefing": "Makinist, Rusya ile sulh imzalandı: Rus tebaası artık binebilir. İngiliz ve Fransız yine yasak.",
+		"midday": "",
+	},
+	{
+		"date": [30, 9, 1918], "boarders": 7, "thief": 0.8,
+		"banned": ["ing", "fra", "bul"],
+		"problems": ["expired", "name", "date", "enemy", "photo", "station", "seal", "city", "spy", "wanted"],
+		"headline": "BULGARİSTAN MÜTAREKE İMZALADI",
+		"story": "Selanik cephesi yarıldı, Bulgaristan silah bıraktı. Berlin yolu kapanıyor. Filistin cephesinden de acı haberler geliyor.",
+		"front": {"osm": "Filistin cephesi çöktü.", "alm": "Garpta geri çekiliyor.",
+				"avu": "İmparatorluk dağılıyor.", "bul": "Silah bıraktı.", "ing": "Şam'a yaklaşıyor.",
+				"fra": "Selanik'ten ilerliyor.", "rus": "İç harpte."},
+		"small": ["Haydarpaşa yaralı ve muhacirle dolu.", "Bulgar trenleri durduruldu."],
+		"briefing": "Makinist, Bulgaristan harpten çekildi. Bugünden itibaren Bulgar tebaası da trende kalmayacak.",
+		"midday": "",
+	},
+	{
+		"date": [31, 10, 1918], "boarders": 7, "thief": 0.8,
+		"banned": [],
+		"problems": ["expired", "name", "date", "photo", "station", "seal", "city", "spy", "wanted"],
+		"headline": "MONDROS'TA MÜTAREKE İMZALANDI",
+		"story": "Harp bizim için sona erdi. Ordu terhis edilecek. Askerler trenlerle evlerine dönüyor.",
+		"front": {"osm": "Mütareke imzaladı.", "alm": "Sulh arıyor; içeride kaynama.",
+				"avu": "Dağıldı dağılacak.", "bul": "Mütarekede.", "ing": "Galip.",
+				"fra": "Galip.", "rus": "İç harpte."},
+		"small": ["Analar istasyonlarda evlatlarını bekliyor.", "Demiryolcuların maaşı gecikebilir."],
+		"briefing": "Makinist... harp bitti. Bugün tabiiyeti yüzünden kimse indirilmeyecek. Ama sahte evrak ve arananlar yine yasak. Son seferin hayırlı olsun.",
+		"midday": "",
+	},
+]
+
+
+static func date_text(date: Array) -> String:
+	return "%d %s %d" % [date[0], MONTHS[date[1] - 1], date[2]]
+
+
+## Rapor için: yolcunun suçu neydi?
+static func problem_text(papers: Dictionary) -> String:
+	if papers["problem"] == "spy":
+		return "casustu; " + papers["tell"]
+	return PROBLEM_TEXT[papers["problem"]]

@@ -1,0 +1,616 @@
+extends Node3D
+## Eklemli bir yolcu: oturur, kalkar, yürür, sipariş için el sallar, gerekirse
+## tabanca çeker. -Z yönüne bakar. Görünüşü "look" sözlüğünden gelir.
+
+const U = preload("res://scripts/util.gd")
+const Papers = preload("res://scripts/papers.gd")
+const Goods = preload("res://scripts/goods.gd")
+
+const SKIN := [Color(0.95, 0.76, 0.6), Color(0.85, 0.64, 0.46), Color(0.7, 0.5, 0.35), Color(0.98, 0.83, 0.7)]
+const SHIRT := [Color(0.75, 0.2, 0.2), Color(0.2, 0.4, 0.75), Color(0.2, 0.55, 0.3), Color(0.9, 0.7, 0.2),
+		Color(0.55, 0.3, 0.6), Color(0.85, 0.85, 0.82), Color(0.15, 0.5, 0.55), Color(0.9, 0.45, 0.25)]
+const PANTS := [Color(0.15, 0.18, 0.28), Color(0.25, 0.2, 0.16), Color(0.1, 0.1, 0.11), Color(0.4, 0.42, 0.45)]
+const HAIR := [Color(0.05, 0.035, 0.025), Color(0.45, 0.24, 0.08), Color(0.93, 0.74, 0.28), Color(0.7, 0.7, 0.72)]
+
+const STAND_HIP := 0.88
+const SIT_HIP := 0.56       # koltuk yüksekliği 0.5
+
+static var train_rock := 0.0   # tren hızlandıkça oturanlar hafif sallanır
+
+var head: Node3D
+var body: Node3D
+var look: Dictionary = {}
+var seat: Dictionary = {}     # ayrılan koltuk
+var order: Dictionary = {}    # bekleyen sipariş (boşsa yok)
+var papers: Dictionary = {}   # kimlik ve bilet
+var status := "new"           # new, ok, rejected, arrested, wounded, down
+var healed_status := "ok"     # yarası sarılınca döneceği durum
+var evaluated := false        # bir durakta denetimden geçti mi
+var facing_player := false    # kontrol sırasında başını çevirmez
+var armed_now := false
+var hands_up := false
+var cuffed := false
+var has_loot := false
+var dest := 0                # ineceği durağın numarası
+
+var rail_train = null         # trende vagonlar arası yürürken
+var rail_pos := Vector2.ZERO  # (x, trenin burnundan uzaklık)
+
+var _rail_path: Array[Vector2] = []
+var _heading := 0.0
+var _legs: Array = []         # [kalça, diz]
+var _arms: Array = []
+var _sit := 0.0               # 0 ayakta, 1 oturuyor
+var _sit_goal := 0.0
+var _path: Array[Vector3] = []
+var _speed := 1.4
+var _delay := 0.0
+var _done := Callable()
+var _stride := 0.0
+var _time := 0.0
+var _phase := 0.0
+var _fall := 0.0              # 0 ayakta, 1 yerde
+var _fall_dir := 1.0          # 1 sırtüstü, -1 yüzükoyun
+var _rising := false
+var _from := Vector3.ZERO     # düştüğü yer
+var _to := Vector3.ZERO
+var _muzzle: Node3D
+var _muzzle_time := 0.0
+var _load: Node3D             # hamalın sırtındaki yük
+var carrying := false
+var _marker: Label3D
+# --- İnternetten oynarken ---
+var puppet := false           # hareketini başka bilgisayar yönetiyor
+var shots := 0                # kaç kez ateş etti (alev parlaması için)
+var holding := ""             # arkadaşın elindeki: silah, tup, komur, koli
+var _net_pos := Vector3.ZERO
+var _net_turn := Vector3.ZERO
+var _net_rail := Vector2.ZERO
+var _net_heading := 0.0
+var _net_lift := 1.2          # raylı konumda zemin yüksekliği
+var _net_moving := false
+var _net_fall := 0.0
+var _want: Label3D
+var _hold_node: Node3D
+var _sack: Node3D
+var _rifle: Node3D
+
+
+func setup(rng: RandomNumberGenerator, sitting: bool, the_look: Dictionary = {}) -> void:
+	look = the_look if not the_look.is_empty() else Papers.random_look(rng)
+	var female: bool = look["female"]
+	var uniform: bool = look.get("uniform", false)
+	var skin := U.mat(SKIN[look["skin"]])
+	var khaki := Color(0.44, 0.42, 0.24)
+	var thief: bool = look.get("thief", false)
+	var shirt := U.mat(khaki if uniform else (Color(0.17, 0.16, 0.15) if thief else SHIRT[look["shirt"]]))
+	var pants := U.mat(khaki.darkened(0.25) if uniform else PANTS[look["pants"]])
+	var hair := U.mat(HAIR[look["hair"]])
+	var dark := U.mat(Color(0.05, 0.05, 0.06), 0.3)
+
+	body = U.node(self)
+	U.box(body, Vector3(0.36, 0.5, 0.22), Vector3(0, 0.27, 0), shirt)
+	if female:
+		U.box(body, Vector3(0.39, 0.24, 0.26), Vector3(0, -0.02, 0), shirt)
+	for side: float in [-1.0, 1.0]:
+		var arm := U.node(body, Vector3(0.23 * side, 0.48, 0))
+		U.box(arm, Vector3(0.09, 0.3, 0.11), Vector3(0, -0.14, 0), shirt)
+		U.box(arm, Vector3(0.08, 0.26, 0.09), Vector3(0, -0.41, 0), skin)
+		_arms.append(arm)
+		var thigh := U.node(self, Vector3(0.09 * side, STAND_HIP, 0))
+		U.box(thigh, Vector3(0.14, 0.44, 0.15), Vector3(0, -0.19, 0), pants)
+		var shin := U.node(thigh, Vector3(0, -0.4, 0))
+		U.box(shin, Vector3(0.12, 0.46, 0.13), Vector3(0, -0.22, 0), pants)
+		U.box(shin, Vector3(0.13, 0.08, 0.24), Vector3(0, -0.45, -0.05), dark)
+		_legs.append([thigh, shin])
+
+	head = U.node(body, Vector3(0, 0.66, 0))
+	U.sphere(head, 0.135, Vector3.ZERO, skin)
+	U.sphere(head, 0.14, Vector3(0, 0.035, 0.028), hair)
+	U.box(head, Vector3(0.2, 0.045, 0.06), Vector3(0, 0.098, -0.092), hair)      # kâkül
+	for side: float in [-1.0, 1.0]:
+		U.sphere(head, 0.018, Vector3(0.047 * side, 0.008, -0.128), dark)
+		U.box(head, Vector3(0.05, 0.012, 0.012), Vector3(0.047 * side, 0.042, -0.13), hair)
+	U.box(head, Vector3(0.045, 0.01, 0.012), Vector3(0, -0.07, -0.128), U.mat(Color(0.55, 0.2, 0.2)))
+	if female:
+		U.box(head, Vector3(0.25, 0.3, 0.1), Vector3(0, -0.07, 0.095), hair)
+		for side: float in [-1.0, 1.0]:
+			U.box(head, Vector3(0.05, 0.26, 0.09), Vector3(0.128 * side, -0.05, 0.01), hair)
+	if look["mustache"]:
+		for side: float in [-1.0, 1.0]:
+			U.box(head, Vector3(0.058, 0.024, 0.022), Vector3(0.028 * side, -0.047, -0.134), hair,
+					Vector3(0, 0, -0.22 * side))
+	if look["beard"]:
+		U.box(head, Vector3(0.14, 0.075, 0.06), Vector3(0, -0.108, -0.095), hair)
+		for side: float in [-1.0, 1.0]:
+			U.box(head, Vector3(0.035, 0.11, 0.07), Vector3(0.108 * side, -0.052, -0.07), hair)
+	if look["glasses"]:
+		var frame := U.mat(Color(0.75, 0.6, 0.2), 0.3, 0.8)
+		var ring := TorusMesh.new()
+		ring.inner_radius = 0.028
+		ring.outer_radius = 0.037
+		ring.rings = 20
+		ring.ring_segments = 6
+		for side: float in [-1.0, 1.0]:
+			U.mesh(head, ring, Vector3(0.047 * side, 0.008, -0.146), frame, Vector3(PI / 2.0, 0, 0))
+		U.box(head, Vector3(0.022, 0.007, 0.007), Vector3(0, 0.012, -0.146), frame)
+	if thief:      # kasket ve yüz mendili
+		U.cyl(head, 0.15, 0.06, Vector3(0, 0.135, 0), U.mat(Color(0.3, 0.27, 0.22)))
+		U.box(head, Vector3(0.16, 0.025, 0.09), Vector3(0, 0.11, -0.15), U.mat(Color(0.3, 0.27, 0.22)))
+		U.box(body, Vector3(0.2, 0.08, 0.25), Vector3(0, 0.52, -0.01), U.mat(Color(0.6, 0.1, 0.08)))
+	if look.get("rifle", false):      # otomatik tüfek, iki elde
+		_rifle = U.node(body, Vector3(0.05, 0.24, -0.24))
+		var gun := U.mat(Color(0.13, 0.13, 0.14), 0.35, 0.7)
+		var stock_wood := U.mat(Color(0.34, 0.19, 0.08), 0.6)
+		U.cyl(_rifle, 0.018, 0.5, Vector3(0, 0.02, -0.12), gun, Vector3(PI / 2, 0, 0))
+		U.cyl(_rifle, 0.03, 0.26, Vector3(0, 0.02, -0.16), gun, Vector3(PI / 2, 0, 0))
+		U.box(_rifle, Vector3(0.045, 0.07, 0.24), Vector3(0, 0, 0.08), gun)
+		U.box(_rifle, Vector3(0.035, 0.18, 0.05), Vector3(0, -0.12, 0.02), gun, Vector3(0.15, 0, 0))
+		U.box(_rifle, Vector3(0.04, 0.09, 0.24), Vector3(0, -0.03, 0.28), stock_wood, Vector3(0.15, 0, 0))
+		_rifle.rotation = Vector3(-0.35, 0.75, 0)
+	if uniform:
+		U.cyl(head, 0.135, 0.09, Vector3(0, 0.14, 0), U.mat(khaki.darkened(0.15)))
+		U.box(body, Vector3(0.05, 0.9, 0.05), Vector3(0.12, 0.35, 0.16), U.mat(Color(0.3, 0.18, 0.08)), Vector3(0, 0, 0.35))
+		U.box(body, Vector3(0.38, 0.06, 0.24), Vector3(0, 0.05, 0), dark)
+
+	U.bake(self)
+	add_to_group("kisi")
+	_phase = rng.randf() * TAU
+	_sit = 1.0 if sitting else 0.0
+	_sit_goal = _sit
+	_pose(false)
+
+
+# ---------------------------------------------------------------- hareket
+
+## points: ebeveyn düğüme göre noktalar. Bitince done çağrılır.
+func walk(points: Array, speed: float, done: Callable = Callable(), delay: float = 0.0) -> void:
+	_path.assign(points)
+	_speed = speed
+	_done = done
+	_delay = delay
+	_sit_goal = 0.0
+
+
+## Tren içinde vagonlar arasında yürür (noktalar: x, trenin burnundan uzaklık).
+func walk_rail(train, from: Vector2, points: Array, speed: float, done: Callable = Callable()) -> void:
+	if rail_train == null:
+		rail_train = train
+		rail_pos = from
+	_rail_path.assign(points)
+	_speed = speed
+	_done = done
+	_sit_goal = 0.0
+
+
+## Koltuğuna geri döndüğünde.
+func leave_rail() -> void:
+	rail_train = null
+	_rail_path.clear()
+	position = seat["pos"]
+	rotation = Vector3.ZERO
+	sit_down()
+
+
+func get_up() -> void:
+	_sit_goal = 0.0
+
+
+func sit_down() -> void:
+	_sit_goal = 1.0
+
+
+## Tren içinde bir noktaya dönüp bakar (silah doğrultan hırsız).
+func face_rail(point: Vector2) -> void:
+	var d := point - rail_pos
+	if d.length() > 0.05:
+		_heading = atan2(-d.x, -d.y)
+
+
+func stop() -> void:
+	_path.clear()
+	_rail_path.clear()
+	_done = Callable()
+
+
+func is_seated() -> bool:
+	return _path.is_empty() and rail_train == null and _sit > 0.99 and _fall <= 0.0
+
+
+func is_walking() -> bool:
+	return not _path.is_empty() or not _rail_path.is_empty()
+
+
+# ---------------------------------------------------------------- durumlar
+
+func set_marker(text: String, color: Color = Color.WHITE) -> void:
+	if text == "":
+		if _marker != null:
+			_marker.queue_free()
+			_marker = null
+		return
+	if _marker == null:
+		_marker = U.label(head, text, Vector3(0, 0.27, 0), 0.0035)
+		_marker.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	_marker.text = text
+	_marker.modulate = color
+
+
+func draw_weapon() -> void:
+	armed_now = true
+	var hand: Node3D = _arms[1]
+	var metal := U.mat(Color(0.12, 0.12, 0.13), 0.3, 0.8)
+	U.box(hand, Vector3(0.05, 0.22, 0.07), Vector3(0, -0.62, 0), metal)
+	U.box(hand, Vector3(0.05, 0.07, 0.13), Vector3(0, -0.53, 0.07), U.mat(Color(0.3, 0.18, 0.08)))
+	set_marker("!", Color(1.0, 0.2, 0.15))
+
+
+func put_cuffs() -> void:
+	hands_up = false
+	cuffed = true
+	var steel := U.mat(Color(0.7, 0.72, 0.76), 0.3, 0.8)
+	for arm: Node3D in _arms:
+		U.box(arm, Vector3(0.1, 0.05, 0.11), Vector3(0, -0.46, 0), steel)
+
+
+## Kurşun yer ve yere düşer. hurt: yaşıyor, sarılması gerek.
+func fall(hurt: bool = false) -> void:
+	stop()
+	if hurt:
+		healed_status = status
+	status = "wounded" if hurt else "down"
+	armed_now = false
+	hands_up = false
+	if _fall > 0.0:            # zaten yerde yatan yaralı öldü
+		set_marker("")
+		return
+	_fall = 0.001
+	_rising = false
+	_fall_dir = 1.0 if hurt or rail_train != null or _phase > PI else -1.0
+	_from = position
+	_to = position
+	if _sit > 0.5 and not seat.is_empty():      # koltuktan koridora yuvarlanır
+		var p: Vector3 = seat["pos"]
+		_to = Vector3(signf(p.x) * 0.1, p.y, p.z - 0.45 if _fall_dir > 0.0 else p.z + 0.6)
+	_sit_goal = 0.0
+	set_marker("")
+
+
+## Yarası sarıldı: kalkıp yerine oturur.
+func recover() -> void:
+	status = healed_status
+	_rising = true
+
+
+func muzzle() -> void:
+	if _muzzle == null:
+		_muzzle = U.node(_arms[1], Vector3(0, -0.76, 0))
+		U.sphere(_muzzle, 0.06, Vector3.ZERO, U.glow(Color(1.0, 0.75, 0.25), 4.0))
+		var light := OmniLight3D.new()
+		light.light_color = Color(1.0, 0.7, 0.3)
+		light.light_energy = 2.0
+		light.omni_range = 4.0
+		_muzzle.add_child(light)
+	_muzzle_time = 0.08
+	shots += 1
+
+
+## Hamal yükü: "komur" çuvalı ya da "koli"; boşsa yükü bırakır.
+func carry(what: String) -> void:
+	carrying = what != ""
+	if _load != null:
+		_load.queue_free()
+		_load = null
+	if carrying:
+		_load = U.node(body, Vector3(0, 0.62, 0.24) if what == "komur" else Vector3(0, 0.26, -0.34))
+		if what == "komur":
+			var sack := U.sphere(_load, 0.24, Vector3.ZERO, U.mat(Color(0.3, 0.26, 0.2), 1.0))
+			sack.scale = Vector3(1.2, 0.85, 0.9)
+		else:
+			U.box(_load, Vector3(0.44, 0.34, 0.36), Vector3.ZERO, U.mat(Color(0.63, 0.48, 0.3), 1.0))
+
+
+func show_loot(on: bool) -> void:
+	has_loot = on
+	if on and _sack == null:
+		_sack = U.node(self, Vector3(0.3, 0.55, -0.15))
+		var cloth := U.mat(Color(0.62, 0.5, 0.3), 1.0)
+		U.sphere(_sack, 0.17, Vector3.ZERO, cloth)
+		U.cyl(_sack, 0.05, 0.1, Vector3(0, 0.18, 0), cloth)
+	elif not on and _sack != null:
+		_sack.queue_free()
+		_sack = null
+
+
+# ---------------------------------------------------------------- internet: durum paketi
+
+const MOVING := 1
+const ARMED := 2
+const HANDS := 4
+const CUFFS := 8
+const LOOT := 16
+const FACING := 32
+
+
+## parent: 0.. vagon numarası, -1 dünya. Trende yürüyenler (hırsız) raylı konumla gider.
+func net_state(parent: int) -> Array:
+	var bits := 0
+	if is_walking() and _delay <= 0.0 and _sit <= 0.0 and _fall <= 0.0:
+		bits |= MOVING
+	for pair: Array in [[armed_now, ARMED], [hands_up, HANDS], [cuffed, CUFFS], [has_loot, LOOT], [facing_player, FACING]]:
+		if pair[0]:
+			bits |= pair[1]
+	var load_kind := ""
+	if carrying:
+		load_kind = "komur" if _load.position.y > 0.5 else "koli"
+	return [parent, position.snappedf(0.01), rotation.snappedf(0.01), rail_train != null, rail_pos.snappedf(0.01), snappedf(_heading, 0.01),
+			bits, _sit_goal, snappedf(_fall, 0.05), _fall_dir, _marker.text if _marker != null else "",
+			_marker.modulate if _marker != null else Color.WHITE, status, order.get("item", ""), load_kind, shots]
+
+
+func net_apply(s: Array, train) -> void:
+	var fresh := not puppet
+	puppet = true
+	_net_pos = s[1]
+	_net_turn = s[2]
+	if s[3]:
+		rail_train = train
+		if rail_pos == Vector2.ZERO:
+			rail_pos = s[4]
+	else:
+		rail_train = null
+	_net_rail = s[4]
+	_net_heading = s[5]
+	var bits: int = s[6]
+	_net_moving = bits & MOVING != 0
+	if bits & ARMED != 0 and not armed_now:
+		draw_weapon()
+	armed_now = bits & ARMED != 0
+	hands_up = bits & HANDS != 0
+	if bits & CUFFS != 0 and not cuffed:
+		put_cuffs()
+	if (bits & LOOT != 0) != has_loot:
+		show_loot(bits & LOOT != 0)
+	facing_player = bits & FACING != 0
+	_sit_goal = s[7]
+	_net_fall = s[8]
+	_fall_dir = s[9]
+	set_marker(s[10], s[11])
+	status = s[12]
+	_show_want(s[13])
+	if s[14] != ("" if not carrying else ("komur" if _load.position.y > 0.5 else "koli")):
+		carry(s[14])
+	if fresh:
+		shots = s[15]
+		position = _net_pos
+		rotation = _net_turn
+		_sit = _sit_goal
+		_fall = _net_fall
+	elif s[15] != shots:
+		muzzle()
+		shots = s[15]
+
+
+func _show_want(item: String) -> void:
+	if item == order.get("item", ""):
+		return
+	order = {} if item == "" else {"item": item}
+	if _want != null:
+		_want.queue_free()
+		_want = null
+	if item != "":
+		_want = U.label(head, "%s istiyorum!" % Goods.ITEMS[item]["name"], Vector3(0, 0.4, 0), 0.0024, Vector3.ZERO, Color(1.0, 0.86, 0.2))
+		_want.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+
+
+## Arkadaşın karakteri: trende (x, s) konumunda durur. what: elindeki.
+func net_mate(train, at: Vector2, yaw: float, lift: float, moving: bool, seated: bool, down: bool, what: String) -> void:
+	puppet = true
+	if rail_train == null or rail_pos.distance_to(at) > 4.0:
+		rail_pos = at
+		_net_lift = lift
+	rail_train = train
+	_net_rail = at
+	_net_heading = yaw
+	_net_lift = lift
+	_net_moving = moving
+	_sit_goal = 1.0 if seated else 0.0
+	_net_fall = 1.0 if down else 0.0
+	_fall_dir = 1.0
+	if what == holding:
+		return
+	holding = what
+	carry(what if what in ["komur", "koli"] else "")
+	armed_now = what == "silah"
+	if _hold_node != null:
+		_hold_node.queue_free()
+		_hold_node = null
+	if what == "silah":
+		_hold_node = U.node(_arms[1])
+		U.box(_hold_node, Vector3(0.05, 0.22, 0.07), Vector3(0, -0.62, 0), U.mat(Color(0.12, 0.12, 0.13), 0.3, 0.8))
+	elif what == "tup":
+		_hold_node = U.node(body, Vector3(0.1, 0.05, -0.25))
+		U.cyl(_hold_node, 0.075, 0.42, Vector3(0, 0.2, 0), U.mat(Color(0.8, 0.06, 0.04), 0.35))
+	elif what == "yardim":
+		_hold_node = U.node(body, Vector3(0, 0.1, -0.36))
+		Goods.make(_hold_node, "ilkyardim", Vector3.ZERO)
+		carrying = true
+	elif what == "tepsi":
+		_hold_node = U.node(body, Vector3(0, 0.12, -0.38))
+		U.box(_hold_node, Vector3(0.36, 0.015, 0.22), Vector3.ZERO, U.mat(Color(0.75, 0.76, 0.8), 0.3, 0.8))
+		carrying = true
+
+
+## Kukla: gelen konuma yumuşakça gider, duruşunu kendi canlandırır.
+func _follow(delta: float) -> void:
+	var k := minf(delta * 11.0, 1.0)
+	if _net_moving:
+		_stride += delta * 8.5
+	_sit = move_toward(_sit, _sit_goal, delta * 2.4)
+	_fall = move_toward(_fall, _net_fall, delta * 2.0)
+	if rail_train != null:
+		rail_pos = rail_pos.lerp(_net_rail, k)
+		_heading = lerp_angle(_heading, _net_heading, k)
+		var lean := _tilt()
+		global_transform = rail_train.walker_transform(rail_pos.x, rail_pos.y, _net_lift) \
+				* Transform3D(Basis(Vector3.UP, _heading), Vector3(0, 0.13 * lean, 0)) \
+				* Transform3D(Basis(Vector3.RIGHT, _fall_dir * PI / 2.0 * lean), Vector3.ZERO)
+	else:
+		position = _net_pos if position.distance_to(_net_pos) > 4.0 else position.lerp(_net_pos, k)
+		rotation.x = lerp_angle(rotation.x, _net_turn.x, k)
+		rotation.y = lerp_angle(rotation.y, _net_turn.y, k)
+	if _marker != null:
+		_marker.visible = not facing_player
+	_pose(_net_moving)
+
+
+# ---------------------------------------------------------------- her kare
+
+func _process(delta: float) -> void:
+	_time += delta
+	var moving := false
+	_muzzle_time -= delta
+	if _muzzle != null:
+		_muzzle.visible = _muzzle_time > 0.0
+	if puppet:
+		_follow(delta)
+		return
+	if _fall > 0.0:
+		_sit = move_toward(_sit, 0.0, delta * 3.0)
+		_fall = clampf(_fall + delta * (-0.9 if _rising else 1.5), 0.0, 1.0)
+		var k := _tilt()
+		if rail_train == null:
+			position = _from.lerp(_to, smoothstep(0.0, 0.6, _fall)) + Vector3(0, 0.13 * k, 0)
+			rotation = Vector3(_fall_dir * PI / 2.0 * k, lerp_angle(rotation.y, 0.0, minf(delta * 6.0, 1.0)) if _to != _from else rotation.y, 0)
+		if _rising and _fall <= 0.0:
+			_rising = false
+			position = _from
+			rotation = Vector3.ZERO
+			sit_down()
+	elif _delay > 0.0:
+		_delay -= delta
+	elif not _path.is_empty() or not _rail_path.is_empty():
+		if _sit > 0.0:
+			_sit = move_toward(_sit, 0.0, delta * 2.2)   # önce ayağa kalk
+		else:
+			moving = true
+			if rail_train != null:
+				_advance_rail(delta)
+			else:
+				_advance(delta)
+	else:
+		_sit = move_toward(_sit, _sit_goal, delta * 1.8)
+		if _sit_goal > 0.5 and rail_train == null and not armed_now and not hands_up:
+			rotation.y = lerp_angle(rotation.y, 0.0, minf(delta * 8.0, 1.0))
+	if rail_train != null:
+		var xf: Transform3D = rail_train.walker_transform(rail_pos.x, rail_pos.y, 1.2)
+		var lean := _tilt()
+		global_transform = xf * Transform3D(Basis(Vector3.UP, _heading), Vector3(0, 0.13 * lean, 0)) \
+				* Transform3D(Basis(Vector3.RIGHT, _fall_dir * PI / 2.0 * lean), Vector3.ZERO)
+	if _marker != null:
+		_marker.visible = not facing_player
+	_pose(moving)
+
+
+## Düşüş: önce dizler çözülür, sonra hızlanarak yere çarpar ve hafifçe seker.
+func _tilt() -> float:
+	if _fall <= 0.0:
+		return 0.0
+	if _rising:
+		return smoothstep(0.0, 1.0, _fall)
+	if _fall < 0.7:
+		return pow(_fall / 0.7, 2.2)
+	return 1.0 - 0.07 * sin((_fall - 0.7) / 0.3 * PI)
+
+
+func _finish() -> void:
+	var done := _done
+	_done = Callable()
+	if done.is_valid():
+		done.call()
+
+
+func _advance(delta: float) -> void:
+	var d := _path[0] - position
+	var step := _speed * delta
+	rotation.x = 0.0
+	rotation.z = 0.0
+	if Vector2(d.x, d.z).length() > 0.03:
+		rotation.y = lerp_angle(rotation.y, atan2(-d.x, -d.z), minf(delta * 12.0, 1.0))
+	_stride += delta * _speed * 4.5
+	if d.length() > step:
+		position += d.normalized() * step
+		return
+	position = _path[0]
+	_path.remove_at(0)
+	if _path.is_empty():
+		_finish()
+
+
+func _advance_rail(delta: float) -> void:
+	var d := _rail_path[0] - rail_pos
+	var step := _speed * delta
+	if d.length() > 0.03:
+		_heading = lerp_angle(_heading, atan2(-d.x, -d.y), minf(delta * 12.0, 1.0))
+	_stride += delta * _speed * 4.5
+	if d.length() > step:
+		rail_pos += d.normalized() * step
+		return
+	rail_pos = _rail_path[0]
+	_rail_path.remove_at(0)
+	if _rail_path.is_empty():
+		_finish()
+
+
+func _pose(moving: bool) -> void:
+	var swing := sin(_stride) * 0.55 if moving else 0.0
+	var hip := lerpf(STAND_HIP, SIT_HIP, _sit) - 0.85 * (1.0 - cos(swing))   # ayaklar yerde kalsın
+	body.position.y = hip
+	for i in 2:
+		var dir := 1.0 if i == 0 else -1.0
+		var thigh: Node3D = _legs[i][0]
+		var shin: Node3D = _legs[i][1]
+		thigh.position.y = hip
+		thigh.rotation.x = _sit * PI / 2.0 + swing * dir
+		var bend := maxf(0.0, cos(_stride) * dir) * 0.7 if moving else 0.0
+		shin.rotation.x = -_sit * PI / 2.0 - bend
+		var arm: Node3D = _arms[i]
+		arm.rotation = Vector3(lerpf(0.0, 0.55, _sit) - swing * dir * 0.8, 0, 0)
+
+	if _fall > 0.0:      # bacaklar çözülür, kollar yana açılır
+		var k := _tilt()
+		var bend := sin(minf(_fall / 0.7, 1.0) * PI) * 0.7
+		(_legs[0][0] as Node3D).rotation.x += bend * 0.6 + 0.22 * k
+		(_legs[0][1] as Node3D).rotation.x -= bend + 0.35 * k
+		(_legs[1][0] as Node3D).rotation.x += bend * 0.4
+		(_legs[1][1] as Node3D).rotation.x -= bend * 0.8
+		if status == "wounded":      # yarasını tutar
+			(_arms[0] as Node3D).rotation = Vector3(0.95, 0, 0.5) * k
+			(_arms[1] as Node3D).rotation = Vector3(0.9 + sin(_time * 2.2) * 0.06, 0, -0.5) * k
+		else:
+			(_arms[0] as Node3D).rotation = Vector3(-0.1 * _fall_dir, 0, -1.15 * k)
+			(_arms[1] as Node3D).rotation = Vector3(-0.1 * _fall_dir, 0, 1.5 * k)
+	elif carrying:
+		for i in 2:
+			(_arms[i] as Node3D).rotation = Vector3(1.35, 0, 0)
+	elif _rifle != null:
+		(_arms[0] as Node3D).rotation = Vector3(1.0, 0, 0.35)
+		(_arms[1] as Node3D).rotation = Vector3(0.7, 0, -0.45)
+	elif armed_now:
+		(_arms[1] as Node3D).rotation = Vector3(PI / 2.0, 0, 0)
+	elif cuffed:       # bilekler önde birleşik
+		for i in 2:
+			(_arms[i] as Node3D).rotation = Vector3(0.75, 0, (0.42 if i == 0 else -0.42))
+	elif hands_up:
+		for i in 2:
+			(_arms[i] as Node3D).rotation = Vector3(2.9, 0, (-0.25 if i == 0 else 0.25))
+	elif not order.is_empty() and _sit > 0.9:
+		(_arms[1] as Node3D).rotation = Vector3(2.85, 0, 0.25 + sin(_time * 7.0 + _phase) * 0.3)
+
+	body.rotation.z = sin(_time * 6.0 + _phase) * 0.014 * train_rock * _sit
+	body.rotation.x = -0.35 * sin(minf(_fall / 0.7, 1.0) * PI) if _fall > 0.0 else 0.0
+	head.rotation.x = sin(_time * 1.3) * 0.12 if status == "wounded" else 0.0
+	if moving or facing_player or armed_now or hands_up or cuffed or _fall > 0.0:
+		head.rotation.y = 0.0
+	else:
+		head.rotation.y = sin(_time * 0.35 + _phase) * sin(_time * 0.13 + _phase * 2.0) * 1.1

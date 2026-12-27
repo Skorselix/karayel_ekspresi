@@ -1,0 +1,874 @@
+extends Node3D
+## Trenin fiziği (ocak, buhar, hız), ray üzerindeki yerleşimi, duman ve sesler.
+
+const U = preload("res://scripts/util.gd")
+const Sfx = preload("res://scripts/sfx.gd")
+const Builder = preload("res://scripts/train_builder.gd")
+const Goods = preload("res://scripts/goods.gd")
+const Passenger = preload("res://scripts/passenger.gd")
+
+# --- Oyunu kolaylaştırmak / zorlaştırmak için bu değerlerle oynayabilirsin ---
+const WAGON_COUNT := 2            # yolcu vagonu sayısı
+const KITCHEN := 2 + WAGON_COUNT  # personel vagonunun sırası
+const STORAGE := KITCHEN + 1      # depo vagonunun sırası
+const MAX_PRESSURE := 14.0        # bar
+const FIREBOX_CAPACITY := 90.0    # ocağa sığan kömür (kg)
+const TENDER_CAPACITY := 200.0    # kömür vagonunun kapasitesi (kg)
+const SHOVEL := 8.0               # bir kürek (kg)
+const BURN_IDLE := 0.05           # kg/sn, gaz kapalıyken
+const BURN_FULL := 0.21           # kg/sn, tam gazda
+const POWER := 1.1                # tam güçte ivme (m/sn²)
+const GAP := 2.4                  # vagonlar arasındaki açık geçit (m)
+const DOOR_TIME := 0.33           # vagon kapılarının açılma / kapanma süresi (sn)
+const SHAKE_TIME := 1.6
+const DOOR_DB := -1.5               # kapı sesinin yüksekliği
+const PLATFORM_DOOR_TIME := 0.67   # peron kapıları
+const TAIL_BRAKE := 2.6           # kopan vagonların kendi freni (m/sn²)
+
+signal bumped(hit: float)         # geri giderken kopan vagonlara değdi
+
+var track
+var cars: Array = []              # {node, start, length}
+var doors: Array = []             # ara kapılar
+var joints: Array = []            # vagon kavramaları {car, name, from, to, bridge, bolts: [{node, mark, home, state, hits, time}]}
+var split := -1                   # kopan kavrama (-1: tren bütün)
+var lag := 0.0                    # kopan vagonların ne kadar geride kaldığı (m)
+var tail_speed := 0.0
+var touching := false             # koptu ama şu an tampon tampona
+var side_doors: Array = []        # peron tarafındaki biniş kapıları
+var platform_doors_open := false
+var walk: Array[Rect2] = []       # yürünebilir alanlar (x, trenin önünden uzaklık)
+var blocks: Array[Rect2] = []     # engeller
+var wheels: Array = []
+var rods: Array = []
+var seats: Array = []
+var interactables: Array = []
+var count: Dictionary = {}        # depoda hangi maldan kaç tane var
+var shelf: Dictionary = {}        # ürün -> {side, z, models, label} (raftaki yeri)
+var kitchen_slots: Array = []     # ocak, fırın, tost makinesi gözleri
+var tube_models: Array = []       # duvardaki yangın tüpleri
+var intercom_lamp: MeshInstance3D
+var newspaper_node: Node3D
+var total_length := 0.0
+
+## Sigortalar: [kimlik, panelde yazan, ne işe yarar]
+const FUSES := [
+	["fener", "FENER", "burundaki büyük fener"],
+	["silecek", "SİLECEK", "ön cam silecekleri"],
+	["kabin", "KABİN", "lokomotif kabininin lambası"],
+	["v1", "VAGON 1", "birinci yolcu vagonunun ışıkları"],
+	["v2", "VAGON 2", "ikinci yolcu vagonunun ışıkları"],
+	["personel", "PERSONEL", "mutfak ışıkları ve tost makinesi"],
+	["depo", "DEPO", "depo vagonunun ışıkları"],
+]
+const RED_LINE := 12.0            # bar: bunun üstü tehlikeli
+const SMOOTH := 8.0               # bar: bunun altında çekiş düşer
+const VENT_RATE := 1.7            # vana açıkken saniyede düşen basınç
+
+var fuses := {}                   # kimlik -> açık mı
+var fuse_parts := {}              # paneldeki kol ve ışık
+var lights: Array = []            # {fuse, lamp, energy, bulb, glow}
+var wipers: Array = []
+var beam_haze: Node3D
+var valve_wheel: Node3D
+var printer_paper: Node3D
+var venting := false
+const LOW_POWER := 0.5            # ocak bu oranın altına düşünce güç zayıflar
+const NO_POWER := 0.2             # bunun altında jeneratör durur
+
+## Hasar alabilen yerler (train_builder yerlerini ekler).
+var broken := {"fener": false, "makine": false, "silindir": false, "tampon": false, "fren": false,
+		"jenerator": false, "boru1": false, "boru2": false}
+var spots := {}                   # hasar yeri -> {node, steam, label}
+var bolts: Array = []             # kazan cıvataları {node, steam, out, hits}
+var platform_walk: Array[Rect2] = []   # duraktayken yürünebilen peron
+var gen_label: Label3D            # jeneratörün göstergesi
+var gen_wheel: Node3D
+var radio_lamp: MeshInstance3D
+var map_paper: MeshInstance3D
+var grip := 1.0                   # buzda düşer
+var shake := 0.0                  # çarpışma sarsıntısı: kalan süre (sn)
+var shake_force := 1.0            # 0..1
+var fault_lamps := {}             # kabindeki uyarı lambaları: ad -> malzeme
+var kitchen_fault := false
+var speed_needle: Node3D
+var _wiped := 0.0
+
+# Modelin hareketli parçaları (train_builder doldurur)
+var fire_mat: StandardMaterial3D
+var ember_mat: StandardMaterial3D
+var fire_light: OmniLight3D
+var embers: Node3D
+var fire_door: Node3D
+var needle: Node3D
+var reg_lever: Node3D
+var brake_lever: Node3D
+var rev_lever: Node3D
+var whistle_handle: Node3D
+var coal_pile: Node3D
+
+# Durum
+var distance := 0.0               # lokomotifin burnunun hat üzerindeki yeri (m)
+var speed := 0.0                  # m/sn (eksi = geri)
+var regulator := 0.0              # gaz 0..1
+var brake := 0.0                  # fren 0..1
+var direction := 1
+var pressure := 9.0
+var firebox := 66.0
+var tender := 150.0
+var door_open := false
+var whistling := false
+
+var guest := false                # odaya katılmış oyuncunun ekranı
+var _net_distance := 0.0
+var _shaking := false
+var _travel := 0.0
+var _side_amount := 0.0
+var _snd_open: AudioStreamPlayer
+var _snd_close: AudioStreamPlayer
+var _time := 0.0
+var _fresh_coal := 0.0
+var _side_was := false
+var listener_s := 8.0             # sesleri dinleyenin trendeki yeri
+var _rng := RandomNumberGenerator.new()
+
+var _smoke: CPUParticles3D
+var _vent: CPUParticles3D
+var _whistle_steam: CPUParticles3D
+var _fault_steam: CPUParticles3D
+var _cyl_steam: Array = []
+var _snd_clack: AudioStreamPlayer
+var _snd_shovel: AudioStreamPlayer
+var _snd_crash: AudioStreamPlayer
+
+
+func setup(the_track) -> void:
+	track = the_track
+	for info: Array in FUSES:
+		fuses[info[0]] = true
+	_rng.randomize()
+	_add_car(0.0, Builder.LOCO_LENGTH)
+	_add_car(9.5, Builder.TENDER_LENGTH)
+	var at := 9.5 + Builder.TENDER_LENGTH + GAP
+	for i in WAGON_COUNT:
+		_add_car(at, Builder.WAGON_LENGTH)
+		at += Builder.WAGON_LENGTH + GAP
+	_add_car(at, Builder.KITCHEN_LENGTH)
+	_add_car(at + Builder.KITCHEN_LENGTH + GAP, Builder.STORAGE_LENGTH)
+	var last: Dictionary = cars[cars.size() - 1]
+	total_length = float(last["start"]) + float(last["length"])
+
+	Builder.build_loco(self, cars[0]["node"])
+	Builder.build_tender(self, cars[1]["node"])
+	var colors := [Color(0.55, 0.08, 0.08), Color(0.08, 0.3, 0.22), Color(0.1, 0.18, 0.42)]
+	for i in WAGON_COUNT:
+		# Her kapı ayrı açılır: vagondan çıkıp açık geçitten ötekine girilir
+		Builder.build_wagon(self, cars[2 + i]["node"], colors[i % colors.size()], i + 1, "v%d_on" % (i + 1), "v%d_arka" % (i + 1))
+	Builder.build_kitchen(self, cars[KITCHEN]["node"], "personel_on", "personel_arka")
+	Builder.build_storage(self, cars[STORAGE]["node"], "depo_on", "balkon")
+
+	# Loko ile kömür vagonu arası sabittir; ötekiler köprülü açık geçit
+	walk.append(Rect2(-0.46, Builder.LOCO_LENGTH - 0.12, 0.92, 0.74))
+	var names := ["kömür vagonu – 1. vagon"]
+	for i in range(1, WAGON_COUNT):
+		names.append("%d. vagon – %d. vagon" % [i, i + 1])
+	names.append_array(["%d. vagon – personel" % WAGON_COUNT, "personel – depo"])
+	for i in joints.size():
+		var joint: Dictionary = joints[i]
+		var car := i + 1
+		joint["car"] = car
+		joint["name"] = names[i]
+		joint["from"] = float(cars[car]["start"]) + float(cars[car]["length"])
+		joint["to"] = float(cars[car + 1]["start"])
+		joint["bridge"] = Rect2(-0.5, joint["from"] + 0.6, 1.0, GAP - 1.2)
+
+	# Sabit parçaları birleştir: vagon başına yüzlerce çizim yerine birkaç tane
+	var keep: Array = [intercom_lamp, beam_haze, radio_lamp, map_paper]
+	for rod in rods:
+		keep.append_array([rod["coupling"], rod["main"]])
+	for c in cars:
+		U.bake(c["node"], keep)
+	_make_effects()
+	for entry: Array in Goods.SHELVES:
+		count[entry[0]] = entry[2]
+		show_stock(entry[0])
+	_place_cars()
+
+
+# ---------------------------------------------------------------- elektrik
+
+func add_light(fuse: String, lamp: Light3D, energy: float, bulb: StandardMaterial3D) -> void:
+	lights.append({"fuse": fuse, "lamp": lamp, "energy": energy, "bulb": bulb, "glow": bulb.emission_energy_multiplier})
+
+
+func set_fuse(id: String, on: bool) -> void:
+	fuses[id] = on
+	_snd_clack.play()
+
+
+func coal_share() -> float:
+	return firebox / FIREBOX_CAPACITY
+
+
+## Jeneratör ana makineye bağlıdır: ocak %20'nin altındaysa güç üretemez.
+func has_power() -> bool:
+	return coal_share() > NO_POWER and not broken["jenerator"]
+
+
+## Devrede akım var mı?
+func powered(id: String) -> bool:
+	return fuses[id] and has_power() and not (id == "fener" and broken["fener"])
+
+
+func _update_power(delta: float) -> void:
+	var share := coal_share()
+	var strength := 1.0
+	if share < LOW_POWER:      # düşük güçte ışıklar kısılır ve titrer
+		strength = lerpf(0.4, 0.85, clampf((share - NO_POWER) / (LOW_POWER - NO_POWER), 0.0, 1.0))
+		strength *= 0.88 + 0.12 * sin(_time * 21.0) * sin(_time * 3.7)
+	if gen_label != null:
+		if not has_power():
+			gen_label.text = "GÜÇ YOK" if not broken["jenerator"] else "BOZUK"
+			gen_label.modulate = Color(1.0, 0.25, 0.15)
+		elif share < LOW_POWER:
+			gen_label.text = "DÜŞÜK GÜÇ\n%%%d" % roundi(share * 100.0)
+			gen_label.modulate = Color(1.0, 0.7, 0.2)
+		else:
+			gen_label.text = "GÜÇ TAMAM\n%%%d" % roundi(share * 100.0)
+			gen_label.modulate = Color(0.45, 1.0, 0.5)
+		if has_power():
+			gen_wheel.rotation.x += delta * 14.0 * strength
+	for entry: Dictionary in lights:
+		var on := powered(entry["fuse"])
+		var lamp: Light3D = entry["lamp"]
+		lamp.visible = on
+		lamp.light_energy = float(entry["energy"]) * strength
+		var bulb: StandardMaterial3D = entry["bulb"]
+		bulb.emission_energy_multiplier = float(entry["glow"]) * strength if on else 0.0
+		bulb.albedo_color = Color(1.0, 0.92, 0.7) if on else Color(0.2, 0.2, 0.18)
+	# Kamera hüzmenin içindeyken (burunda) koni çirkin görünür, gizle
+	var eye := get_viewport().get_camera_3d()
+	beam_haze.visible = powered("fener") and (eye == null or eye.global_position.distance_to(beam_haze.global_position) > 14.0
+			or cars[0]["node"].to_local(eye.global_position).z > -3.0)
+	for id: String in fuse_parts:
+		(fuse_parts[id]["lever"] as Node3D).rotation.x = 0.0 if fuses[id] else 2.4
+		(fuse_parts[id]["led"] as StandardMaterial3D).emission_energy_multiplier = 2.0 if fuses[id] else 0.0
+		(fuse_parts[id]["led"] as StandardMaterial3D).albedo_color = Color(0.2, 1.0, 0.3) if fuses[id] else Color(0.25, 0.05, 0.05)
+	var wiping := powered("silecek")
+	_wiped = move_toward(_wiped, 1.0 if wiping else 0.0, delta * (1.5 if wiping else 0.4))
+	U.front_glass().set_shader_parameter("wiped", _wiped)
+	for arm: Node3D in wipers:
+		arm.rotation.z = sin(_time * 4.5) * 0.42 if wiping else 0.42
+
+
+func _add_car(start: float, length: float) -> void:
+	var node := Node3D.new()
+	add_child(node)
+	cars.append({"node": node, "start": start, "length": length})
+
+
+func _car_center(node: Node3D) -> float:
+	for c in cars:
+		if c["node"] == node:
+			return c["start"] + c["length"] / 2.0
+	return 0.0
+
+
+func add_walk(car: Node3D, x0: float, x1: float, z0: float, z1: float) -> void:
+	walk.append(Rect2(x0, _car_center(car) + z0, x1 - x0, z1 - z0))
+
+
+func add_block(car: Node3D, x0: float, x1: float, z0: float, z1: float) -> void:
+	blocks.append(Rect2(x0, _car_center(car) + z0, x1 - x0, z1 - z0))
+
+
+# ---------------------------------------------------------------- yolcular
+
+func add_talk(person) -> void:
+	interactables.append({"node": person.head, "radius": 0.24, "kind": "passenger", "person": person})
+
+
+func remove_talk(person) -> void:
+	for i in range(interactables.size() - 1, -1, -1):
+		if interactables[i]["kind"] == "passenger" and interactables[i]["person"] == person:
+			interactables.remove_at(i)
+
+
+func free_seats(car: Node3D) -> Array:
+	return seats.filter(func(seat): return seat["car"] == car and seat["person"] == null)
+
+
+func passenger_count() -> int:
+	var n := 0
+	for seat in seats:
+		if seat["person"] != null:
+			n += 1
+	return n
+
+
+## Yolcu vagonlarının orta noktasının hat üzerindeki yeri (durak kontrolü için).
+func wagons_offset() -> float:
+	var last: Dictionary = cars[1 + WAGON_COUNT]
+	return distance - (float(cars[2]["start"]) + float(last["start"]) + float(last["length"])) / 2.0
+
+
+## Dünya noktasının trenin burnundan geriye doğru uzaklığı.
+func s_of(point: Vector3) -> float:
+	for c in cars:
+		var node: Node3D = c["node"]
+		var local: Vector3 = node.transform.affine_inverse() * point
+		if absf(local.z) <= c["length"] / 2.0 + (0.25 if c["start"] == 9.5 and local.z < 0.0 else 1.2) and absf(local.x) < 2.0:
+			return c["start"] + c["length"] / 2.0 + local.z
+	return 0.0
+
+
+# ---------------------------------------------------------------- kapılar
+
+func add_door(car: Node3D, node: Node3D, z: float, slide: Vector3, group: String, auto_close: bool, anchor: Node3D) -> void:
+	var s := _car_center(car) + z
+	var door := {"node": node, "closed": node.position, "slide": slide, "amount": 0.0, "open": false,
+			"group": group, "auto": auto_close, "s": s, "rect": Rect2(-0.6, s - 0.06, 1.2, 0.12)}
+	doors.append(door)
+	interactables.append({"node": anchor, "radius": 0.55, "kind": "door", "door": door})
+
+
+func set_door_group(group: String, open: bool) -> void:
+	for door in doors:
+		if door["group"] == group:
+			door["open"] = open
+
+
+## Yakında oyuncu kalmayınca vagon ara kapıları kendiliğinden kapanır.
+## walkers: tren içinde yürüyen başkaları (onlara da kapı açılır).
+func auto_close_doors(players: Array, walkers: Array = []) -> void:
+	var near := {}
+	for door in doors:
+		for s: float in players:
+			if absf(s - float(door["s"])) < 2.2:
+				near[door["group"]] = true
+		for s: float in walkers:
+			if absf(s - float(door["s"])) < 1.4:
+				near[door["group"]] = true
+				door["open"] = true
+	for door in doors:
+		if door["open"] and door["auto"] and not near.has(door["group"]):
+			door["open"] = false
+
+
+func set_platform_doors(open: bool) -> void:
+	platform_doors_open = open
+	platform_walk.clear()
+	if open:      # duraktayken perona inilebilir
+		var center := INF
+		for station: Dictionary in track.stations:
+			var s := wrapf(distance - float(station["offset"]), -track.length / 2.0, track.length / 2.0)
+			if absf(s - total_length / 2.0) < absf(center - total_length / 2.0):
+				center = s
+		var half: float = track.PLATFORM_LENGTH / 2.0 - 0.5
+		platform_walk.append(Rect2(1.98, center - half, 3.95, half * 2.0))
+		for door: Dictionary in side_doors:
+			platform_walk.append(Rect2(1.1, float(door["s"]) - 0.42, 1.2, 0.84))
+
+
+## Biniş kapıları açıkken tren hareket edemez.
+func is_locked() -> bool:
+	return platform_doors_open or _side_amount > 0.02
+
+
+func _update_doors(delta: float) -> void:
+	var heard := INF      # hareket eden en yakın kapı
+	var opening := true
+	for door in doors:
+		if door["open"] != door.get("was", false):
+			door["was"] = door["open"]
+			var away := absf(listener_s - float(door["s"]))
+			if away < heard:
+				heard = away
+				opening = door["open"]
+		door["amount"] = move_toward(door["amount"], 1.0 if door["open"] else 0.0, delta / DOOR_TIME)
+		var node: Node3D = door["node"]
+		node.position = door["closed"] + door["slide"] * float(door["amount"])
+	if platform_doors_open != _side_was:
+		_side_was = platform_doors_open
+		heard = minf(heard, 2.0)
+		opening = platform_doors_open
+	if heard < 9.0:
+		var sound: AudioStreamPlayer = _snd_open if opening else _snd_close
+		sound.volume_db = DOOR_DB - heard * 1.2
+		sound.play()
+	_side_amount = move_toward(_side_amount, 1.0 if platform_doors_open else 0.0, delta / PLATFORM_DOOR_TIME)
+	for door in side_doors:
+		var node: Node3D = door["node"]
+		node.position = door["closed"] + Vector3(0.1 * minf(_side_amount * 4.0, 1.0), 0,
+				float(door["toward"]) * 0.9 * _side_amount)
+
+
+# ---------------------------------------------------------------- kumandalar
+
+func throw_coal() -> void:
+	firebox = minf(firebox + SHOVEL, FIREBOX_CAPACITY)
+	_fresh_coal = 5.0
+	_snd_shovel.play()
+
+
+func take_coal() -> bool:
+	if tender <= 0.0:
+		return false
+	tender = maxf(tender - SHOVEL, 0.0)
+	_snd_shovel.play()
+	return true
+
+
+# ---------------------------------------------------------------- depo
+
+func take_stock(id: String, wanted: int = 1) -> int:
+	var got := mini(wanted, count[id])
+	count[id] -= got
+	show_stock(id)
+	return got
+
+
+## Rafa koyar; sığmayanı geri döndürür.
+func add_stock(id: String, amount: int) -> int:
+	var room: int = Goods.cap(id) - int(count[id])
+	var put := clampi(amount, 0, room)
+	count[id] += put
+	show_stock(id)
+	return amount - put
+
+
+func show_stock(id: String) -> void:
+	var place: Dictionary = shelf[id]
+	var label: Label3D = place["label"]
+	label.text = "×%d" % count[id]
+	label.modulate = Color(0.12, 0.08, 0.05) if count[id] > 0 else Color(0.75, 0.08, 0.05)
+	for i in place["models"].size():
+		place["models"][i].visible = i < count[id]
+
+
+## Depoda ve tenderde eksik olanlar.
+func missing_stock() -> int:
+	var total := 0
+	for id: String in count:
+		total += Goods.cap(id) - int(count[id])
+	return total
+
+
+func emergency_brake() -> void:
+	regulator = 0.0
+	brake = 1.0
+
+
+func toggle_reverser() -> bool:
+	if absf(speed) > 0.2:
+		return false
+	direction = -direction
+	return true
+
+
+# ---------------------------------------------------------------- güncelleme
+
+func update(delta: float) -> void:
+	_time += delta
+	_update_physics(delta)
+	_place_cars()
+	_update_parts(delta)
+	_update_power(delta)
+	_update_doors(delta)
+	_update_effects(delta)
+
+
+func _update_physics(delta: float) -> void:
+	if guest:      # oda sahibinin treni izlenir, arada hızla ilerletilir
+		_net_distance = fposmod(_net_distance + speed * delta, track.length)
+		var off := wrapf(_net_distance - distance, -track.length / 2.0, track.length / 2.0)
+		var step := speed * delta + (off - speed * delta) * minf(delta * 5.0, 1.0) if absf(off) < 25.0 else off
+		distance = fposmod(distance + step, track.length)
+		_travel += step
+		return
+	firebox = maxf(firebox - lerpf(BURN_IDLE, BURN_FULL, regulator) * delta, 0.0)
+	# Buhar dengesi: kömür %50–80 arasında basınç yeşilde durur. Fazlası kırmızıya iter, azı çekişi düşürür.
+	var heat := clampf(firebox / 45.0, 0.0, 1.0) * 0.79 + clampf((firebox - 45.0) / 45.0, 0.0, 1.0) * 0.12
+	var produced := heat * (0.17 + 0.53 * regulator) * (0.9 if door_open else 1.0)
+	var used := regulator * (0.27 + 0.13 * clampf(absf(speed) / 20.0, 0.0, 1.0))
+	var leak := 0.02 + 0.014 * pressure + 0.07 * leaks()
+	if broken["makine"]:
+		leak += 0.06
+	for id: String in ["boru1", "boru2"]:
+		if broken[id]:
+			leak += 0.03
+	pressure += (produced - used - leak) * delta
+	if venting:
+		pressure -= VENT_RATE * delta
+	pressure = clampf(pressure, 0.0, MAX_PRESSURE)
+
+	var power := clampf((pressure - 1.5) / (SMOOTH - 1.5), 0.0, 1.0) * maxf(0.0, 1.0 - 0.3 * leaks())
+	if broken["makine"]:
+		power *= 0.4
+	if broken["silindir"]:
+		power *= 0.6
+	speed += direction * regulator * power * POWER * grip * delta
+	var stopping := 1.8 * grip * (0.5 if broken["fren"] else 1.0)
+	var resist := 0.06 + 0.0022 * speed * speed + brake * stopping
+	if broken["tampon"] and absf(speed) > 11.0:      # sürtüyor: 40 km/sa üstüne çıkamaz
+		resist += 1.2
+	speed = move_toward(speed, 0.0, resist * delta)
+	if is_locked():
+		speed = 0.0
+	if split >= 0:
+		_update_tail(delta)
+	distance = fposmod(distance + speed * delta, track.length)
+	_travel += speed * delta
+
+
+# ---------------------------------------------------------------- kavrama
+
+## Kavramanın dört cıvatası da gitti: arkadaki vagonlar kopar, iki taraf da kendini frenler.
+func split_at(index: int) -> void:
+	split = index
+	lag = 0.0
+	tail_speed = speed
+	touching = absf(speed) < 0.2
+	regulator = 0.0
+	brake = 1.0
+	jolt(0.4)
+	_snd_clack.play()
+
+
+## Trenin tamamı sarsılır. force: 0..1
+func jolt(force: float) -> void:
+	shake = SHAKE_TIME
+	shake_force = clampf(force, 0.15, 1.0)
+
+
+func join() -> void:
+	split = -1
+	lag = 0.0
+	touching = false
+
+
+func _update_tail(delta: float) -> void:
+	tail_speed = move_toward(tail_speed, 0.0, TAIL_BRAKE * delta)
+	lag += (speed - tail_speed) * delta
+	if lag > 0.3:
+		touching = false
+	if lag <= 0.0:
+		lag = 0.0
+		if speed < 0.0:      # geri giderken değdi: dur
+			if not touching:
+				touching = true
+				_snd_clack.play()
+				bumped.emit(absf(speed - tail_speed))
+			speed = 0.0
+			tail_speed = 0.0
+			regulator = 0.0
+			brake = 1.0
+
+
+## Kopukluk yüzünden bu geçitten geçilemiyor mu?
+func gap_open(index: int) -> bool:
+	return split == index and lag > 0.05
+
+
+## Trende nerede duruluyor: "loko", "tender", "gecit" (açık), "vagon"
+func place_of(s: float) -> String:
+	if s < 9.25:
+		return "loko"
+	if s < float(cars[1]["start"]) + float(cars[1]["length"]):
+		return "tender"
+	for c in cars:
+		if s >= float(c["start"]) and s <= float(c["start"]) + float(c["length"]):
+			return "vagon"
+	return "gecit"
+
+
+## Kaç cıvata atmış?
+func leaks() -> int:
+	return bolts.filter(func(b): return b["out"]).size()
+
+
+func _place_cars() -> void:
+	for i in cars.size():
+		var c: Dictionary = cars[i]
+		var mid: float = distance - (c["start"] + c["length"] / 2.0)
+		if split >= 0 and i > int(joints[split]["car"]):
+			mid -= lag
+		var pivot: float = c["length"] * 0.34
+		var front: Vector3 = track.pos_at(mid + pivot)
+		var back: Vector3 = track.pos_at(mid - pivot)
+		var node: Node3D = c["node"]
+		node.transform = Transform3D(Basis.looking_at((front - back).normalized(), Vector3.UP),
+				(front + back) / 2.0 + Vector3(0, track.RAIL_TOP, 0))
+		if shake > 0.0:      # çarpma: vagonlar sırayla zıplar, yalpalar
+			var age := SHAKE_TIME - shake - i * 0.09
+			if age > 0.0:
+				var force := pow(clampf(shake / SHAKE_TIME, 0.0, 1.0), 1.4) * shake_force
+				node.transform = node.transform * Transform3D(Basis.from_euler(Vector3(sin(age * 17.0) * 0.012, 0, sin(age * 13.0 + i) * 0.03) * force),
+						Vector3(0, absf(sin(age * 11.0)) * 0.17 * force, 0))
+
+
+## Trenin içindeki (x, öne uzaklık s, yükseklik y) noktasının dünya dönüşümü.
+func walker_transform(x: float, s: float, y: float) -> Transform3D:
+	for i in cars.size() - 1:
+		var a: float = cars[i]["start"] + cars[i]["length"] - 0.3
+		var b: float = cars[i + 1]["start"] + 0.3
+		if s >= a and s <= b:
+			if split >= 0 and int(joints[split]["car"]) == i and lag > 0.05:
+				return _point_on_car(i if s < (a + b) / 2.0 else i + 1, x, s, y)
+			return _point_on_car(i, x, s, y).interpolate_with(_point_on_car(i + 1, x, s, y), (s - a) / (b - a))
+	var index := 0
+	for i in cars.size():
+		if s >= float(cars[i]["start"]) - 0.25:
+			index = i
+	return _point_on_car(index, x, s, y)
+
+
+func _point_on_car(i: int, x: float, s: float, y: float) -> Transform3D:
+	var c: Dictionary = cars[i]
+	var node: Node3D = c["node"]
+	return node.transform * Transform3D(Basis(), Vector3(x, y, s - (c["start"] + c["length"] / 2.0)))
+
+
+func _update_parts(delta: float) -> void:
+	for w in wheels:
+		var node: Node3D = w["node"]
+		node.rotation.x = -fposmod(_travel / float(w["radius"]), TAU)
+
+	var angle := -fposmod(_travel / 0.7, TAU)
+	for rod in rods:
+		var side: float = rod["side"]
+		var a := angle + (PI / 2.0 if side > 0.0 else 0.0)
+		var offset := Vector3(0, cos(a) * 0.3, sin(a) * 0.3)
+		var coupling: Node3D = rod["coupling"]
+		coupling.position = Vector3(0.9 * side, 0.7, -0.7) + offset
+		var pin := Vector3(0.98 * side, 0.7, -0.7) + offset
+		var piston := Vector3(0.98 * side, 0.75, pin.z - 1.8)
+		var d := pin - piston
+		var main: Node3D = rod["main"]
+		main.position = (pin + piston) / 2.0
+		main.rotation.x = atan2(-d.y, d.z)
+
+	var heat := clampf(firebox / 20.0, 0.0, 1.0)
+	var flicker := 0.85 + 0.1 * sin(_time * 13.0) + 0.05 * sin(_time * 31.0)
+	fire_mat.emission_energy_multiplier = heat * 1.6 * flicker
+	fire_mat.albedo_color = Color(0.03, 0.02, 0.02).lerp(Color(1.0, 0.42, 0.06), heat)
+	ember_mat.emission_energy_multiplier = heat * 2.4 * flicker
+	embers.visible = firebox > 0.3
+	fire_light.light_energy = heat * flicker * (1.6 if door_open else 0.25)
+	fire_door.rotation.y = move_toward(fire_door.rotation.y, -1.9 if door_open else 0.0, delta * 6.0)
+
+	needle.rotation.z = lerpf(2.35, -2.35, pressure / MAX_PRESSURE)
+	speed_needle.rotation.z = lerp_angle(speed_needle.rotation.z, lerpf(2.35, -2.35, clampf(absf(speed) * 3.6 / 100.0, 0.0, 1.0)), minf(delta * 6.0, 1.0))
+	_update_fault_lamps()
+	reg_lever.rotation.x = lerpf(-0.1, 0.85, regulator)
+	brake_lever.rotation.x = lerpf(-0.35, 0.5, brake)
+	rev_lever.rotation.x = move_toward(rev_lever.rotation.x, -0.36 if direction > 0 else 0.36, delta * 2.0)
+	whistle_handle.position.y = Builder.FLOOR + (1.75 if whistling else 1.85)
+	if venting:
+		valve_wheel.rotation.z += delta * 5.0
+	# Kömür azaldıkça yığın alçalır ve parçalar tek tek eksilir
+	var share := tender / TENDER_CAPACITY
+	coal_pile.scale.y = 0.25 + 0.75 * share
+	coal_pile.visible = tender > 0.5
+	(coal_pile.get_child(0) as MultiMeshInstance3D).multimesh.visible_instance_count = int(ceil(420.0 * sqrt(share)))
+
+	# Kavrama cıvataları: gevşeyen titrer, düşen görünmez
+	for joint: Dictionary in joints:
+		for bolt: Dictionary in joint["bolts"]:
+			var node: Node3D = bolt["node"]
+			node.visible = bolt["state"] < 2
+			bolt["mark"].visible = bolt["state"] > 0
+			if bolt["state"] == 1:
+				var rattle := clampf(absf(speed) / 8.0, 0.2, 1.0)
+				node.position = bolt["home"] + Vector3(0, 0.045 + 0.012 * rattle * sin(_time * 37.0), 0)
+				node.rotation.z = 0.16 * rattle * sin(_time * 23.0)
+			else:
+				node.position = bolt["home"]
+				node.rotation.z = 0.0
+
+	Passenger.train_rock = clampf(absf(speed) / 15.0, 0.0, 1.0)
+
+
+## Basınç saatinin üstündeki lambalar: [ad, yazı]. Arıza olunca o lamba kırmızı yanar.
+const FAULTS := [["fener", "FENER"], ["makine", "MAKİNE"], ["silindir", "SİLİNDİR"], ["tampon", "TAMPON"], ["fren", "FREN"],
+		["jenerator", "JENERATÖR"], ["kazan", "KAZAN"], ["boru1", "BORU 1"], ["boru2", "BORU 2"], ["k0", "KAVRAMA 1"],
+		["k1", "KAVRAMA 2"], ["k2", "KAVRAMA 3"], ["k3", "KAVRAMA 4"], ["mutfak", "MUTFAK"]]
+
+
+func has_fault(id: String) -> bool:
+	match id:
+		"kazan":
+			return leaks() > 0
+		"mutfak":
+			return kitchen_fault
+		"k0", "k1", "k2", "k3":
+			var index := int(id.substr(1))
+			return split == index or joints[index]["bolts"].any(func(b): return b["state"] > 0)
+	return broken[id]
+
+
+func _update_fault_lamps() -> void:
+	for id: String in fault_lamps:
+		var m: StandardMaterial3D = fault_lamps[id]
+		var on := has_fault(id)
+		m.albedo_color = Color(1.0, 0.0, 0.0) if on else Color(0.2, 0.03, 0.03)
+		m.emission_energy_multiplier = 1.5 + 0.35 * sin(_time * 6.0) if on else 0.0
+
+
+# ---------------------------------------------------------------- efektler
+
+func _particles(parent: Node3D, pos: Vector3, amount: int, lifetime: float, color: Color, radius: float) -> CPUParticles3D:
+	var p := CPUParticles3D.new()
+	p.position = pos
+	p.amount = amount
+	p.lifetime = lifetime
+	p.local_coords = false
+	var m := SphereMesh.new()
+	m.radius = radius
+	m.height = radius * 2.0
+	m.radial_segments = 8
+	m.rings = 4
+	var mat := StandardMaterial3D.new()
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.vertex_color_use_as_albedo = true
+	mat.distance_fade_mode = BaseMaterial3D.DISTANCE_FADE_PIXEL_ALPHA     # burnunun dibindeki buhar ekranı kapatmasın
+	mat.distance_fade_min_distance = 0.6
+	mat.distance_fade_max_distance = 2.4
+	m.material = mat
+	p.mesh = m
+	p.direction = Vector3.UP
+	p.spread = 14.0
+	p.initial_velocity_min = 2.0
+	p.initial_velocity_max = 3.5
+	p.gravity = Vector3(0.7, 0.6, 0.3)
+	var grow := Curve.new()
+	grow.max_value = 3.0
+	grow.add_point(Vector2(0.0, 0.5))
+	grow.add_point(Vector2(1.0, 2.8))
+	p.scale_amount_curve = grow
+	var fade := Gradient.new()
+	fade.set_color(0, Color(1, 1, 1, 0.75))
+	fade.set_color(1, Color(1, 1, 1, 0.0))
+	p.color_ramp = fade
+	p.color = color
+	p.emitting = false
+	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(p)
+	return p
+
+
+func _make_effects() -> void:
+	var loco: Node3D = cars[0]["node"]
+	_smoke = _particles(loco, Vector3(0, Builder.FLOOR + 3.3, -3.6), 70, 4.0, Color(0.55, 0.55, 0.57), 0.35)
+	_vent = _particles(loco, Vector3(0, Builder.FLOOR + 2.75, -2.1), 30, 1.2, Color(1, 1, 1, 0.8), 0.12)
+	_whistle_steam = _particles(loco, Vector3(0, Builder.FLOOR + 2.75, -0.4), 40, 0.9, Color(1, 1, 1), 0.14)
+	_whistle_steam.initial_velocity_max = 6.0
+	_fault_steam = _particles(loco, Vector3(-1.2, Builder.FLOOR + 1.1, -2.1), 40, 0.7, Color(1, 1, 1, 0.5), 0.06)
+	_fault_steam.direction = Vector3(-1, 0.6, 0)
+	for side: float in [-1.0, 1.0]:
+		var p := _particles(loco, Vector3(1.25 * side, 0.55, -3.6), 30, 1.1, Color(0.95, 0.95, 0.97, 0.7), 0.14)
+		p.direction = Vector3(side, 0.1, 0.0)
+		p.gravity = Vector3(0, 0.5, 0)
+		_cyl_steam.append(p)
+	for bolt: Dictionary in bolts:
+		var jet := _particles(loco, bolt["node"].position, 22, 0.55, Color(1, 1, 1, 0.55), 0.04)
+		jet.local_coords = true
+		jet.direction = Vector3(signf(bolt["node"].position.x), 0.5, 0)
+		jet.initial_velocity_min = 1.5
+		jet.initial_velocity_max = 2.4
+		jet.gravity = Vector3(0, 0.8, 0)
+		bolt["steam"] = jet
+	for id: String in spots:
+		var node: Node3D = spots[id]["node"]
+		var puff := _particles(node, Vector3.ZERO, 14, 0.8, Color(0.75, 0.75, 0.78, 0.45), 0.05)
+		puff.local_coords = true
+		puff.gravity = Vector3(0, 0.6, 0)
+		puff.initial_velocity_min = 0.3
+		puff.initial_velocity_max = 0.8
+		spots[id]["steam"] = puff
+	_snd_clack = Sfx.player(self, Sfx.clack(), -10.0)
+	_snd_shovel = Sfx.player(self, Sfx.noise_burst(0.45, 8.0, 0.55, 0.8), -6.0)
+	_snd_crash = Sfx.player(self, Sfx.file("carpma"), -1.0)
+	_snd_open = Sfx.player(self, Sfx.file("kapi_ac"), DOOR_DB)
+	_snd_close = Sfx.player(self, Sfx.file("kapi_kapat"), DOOR_DB)
+
+
+func _update_effects(delta: float) -> void:
+	_fresh_coal = maxf(_fresh_coal - delta, 0.0)
+	_smoke.emitting = firebox > 0.5
+	_smoke.color = Color(0.14, 0.13, 0.13) if _fresh_coal > 0.0 else Color(0.6, 0.6, 0.63)
+	_smoke.speed_scale = 1.0 + regulator * 0.6
+	_vent.emitting = venting or pressure >= RED_LINE + 0.5
+	_fault_steam.emitting = broken["makine"]
+	for bolt: Dictionary in bolts:
+		bolt["steam"].emitting = bolt["out"] and pressure > 0.5
+		bolt["node"].visible = not bolt["out"]
+	for id: String in spots:
+		spots[id]["steam"].emitting = broken[id]
+		spots[id]["label"].visible = broken[id]
+	shake = maxf(shake - delta, 0.0)
+	_whistle_steam.emitting = whistling and pressure > 1.0
+	for p in _cyl_steam:
+		p.emitting = regulator > 0.05 and absf(speed) < 5.0 and pressure > 3.0
+
+
+# ---------------------------------------------------------------- internet
+
+## Her pakette giden, sürekli değişen değerler.
+func net_fast() -> Array:
+	return [distance, snappedf(speed, 0.001), snappedf(lag, 0.01), snappedf(tail_speed, 0.01), snappedf(regulator, 0.01),
+			snappedf(brake, 0.01), snappedf(pressure, 0.01), snappedf(firebox, 0.01), snappedf(tender, 0.1)]
+
+
+func net_fast_apply(s: Array) -> void:
+	_net_distance = s[0]
+	speed = s[1]
+	lag = s[2]
+	tail_speed = s[3]
+	regulator = s[4]
+	brake = s[5]
+	pressure = s[6]
+	if s[7] > firebox + 1.0:
+		_fresh_coal = 5.0
+	firebox = s[7]
+	tender = s[8]
+
+
+## Yalnız değişince giden durum.
+func net_state() -> Dictionary:
+	return {"fuses": fuses.duplicate(), "broken": broken.duplicate(), "count": count.duplicate(),
+			"bolts": bolts.map(func(b): return b["out"]), "doors": doors.map(func(d): return d["open"]),
+			"joints": joints.map(func(j): return j["bolts"].map(func(b): return b["state"])),
+			"platform": platform_doors_open, "split": split, "touching": touching, "door": door_open, "vent": venting,
+			"whistle": whistling, "dir": direction, "shake": shake_force if shake > 0.0 else 0.0}
+
+
+func net_apply(s: Dictionary) -> void:
+	for id: String in s["fuses"]:
+		fuses[id] = s["fuses"][id]
+	for id: String in s["broken"]:
+		broken[id] = s["broken"][id]
+	for id: String in s["count"]:
+		if count[id] != s["count"][id]:
+			count[id] = s["count"][id]
+			show_stock(id)
+	for i in bolts.size():
+		bolts[i]["out"] = s["bolts"][i]
+	for i in doors.size():
+		doors[i]["open"] = s["doors"][i]
+	for i in joints.size():
+		for k in 4:
+			joints[i]["bolts"][k]["state"] = s["joints"][i][k]
+	if s["platform"] != platform_doors_open:
+		distance = _net_distance if _net_distance > 0.0 else distance
+		set_platform_doors(s["platform"])
+	split = s["split"]
+	touching = s["touching"]
+	door_open = s["door"]
+	venting = s["vent"]
+	whistling = s["whistle"]
+	direction = s["dir"]
+	if s["shake"] > 0.0 and not _shaking:
+		jolt(s["shake"])
+	_shaking = s["shake"] > 0.0

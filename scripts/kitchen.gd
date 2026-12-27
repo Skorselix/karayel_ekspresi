@@ -1,0 +1,393 @@
+extends Node3D
+## Personel vagonunun mutfağı: ocak, fırın, tost makinesi. Unutulan yemek yanar,
+## yanan yemek yangın çıkarır; yangın söndürülmezse bütün treni sarar.
+
+const U = preload("res://scripts/util.gd")
+const Goods = preload("res://scripts/goods.gd")
+const Sfx = preload("res://scripts/sfx.gd")
+const Builder = preload("res://scripts/train_builder.gd")
+
+# --- Zorluk ayarları ---
+const KEEP := 24.0          # hazır olduktan kaç sn sonra yanmaya başlar
+const BURN := 12.0           # yanmaya başladıktan kaç sn sonra alev alır
+const FIRE_START := 10.0    # yangının ilk şiddeti (yüzde)
+const FIRE_GROW := 1.8      # yangın saniyede bu kadar büyür (100 = tren yandı)
+const SPRAY_POWER := 20.0   # tüpün saniyede düşürdüğü şiddet
+const TUBE_SECONDS := 9.0   # bir tüp kaç sn sıkar
+const TUBES := 2            # duvardaki tüp sayısı (durakta yenilenir)
+const FINE_FIRE := 8
+const FLAME_AT := [0.0, 22.0, 38.0, 54.0, 70.0, 84.0]   # hangi alev kaçta çıkar
+
+signal message(text: String, seconds: float)
+signal burned_down
+
+var day
+var train
+var slots: Array = []
+var fire := 0.0             # 0: yangın yok
+var tubes := TUBES
+var spare := 0.0            # yarım bırakılıp asılan tüpte kalan sn
+
+var _flames: Array = []     # {node, particles}
+var _light: OmniLight3D
+var _fire_smoke: CPUParticles3D
+var _ding: AudioStreamPlayer
+var _alarm: AudioStreamPlayer
+var _crackle: AudioStreamPlayer
+var _crackle_in := 0.0
+var _warned := 0
+
+
+func setup(the_day) -> void:
+	day = the_day
+	train = day.train
+	_ding = Sfx.player(self, Sfx.bell(), -9.0)
+	_ding.pitch_scale = 1.3
+	_alarm = Sfx.player(self, Sfx.bell(), -4.0)
+	_alarm.pitch_scale = 0.7
+	_crackle = Sfx.player(self, Sfx.noise_burst(0.6, 5.0, 0.35, 0.9), -5.0)
+	for spot: Dictionary in train.kitchen_slots:
+		var slot := spot.duplicate()
+		slot.merge({"item": "", "state": "empty", "t": 0.0, "model": null, "broken": false})
+		slot["label"] = U.label(slot["car"], "", slot["pos"] + Vector3(0.12, 0.42, 0), 0.0021)
+		slot["label"].billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		slot["smoke"] = _puff(slot["car"], slot["pos"] + Vector3(0, 0.15, 0), 14, 1.1, Color(0.9, 0.9, 0.92, 0.35), 0.045)
+		slots.append(slot)
+	var car: Node3D = train.cars[train.KITCHEN]["node"]
+	var behind: Node3D = train.cars[train.KITCHEN - 1]["node"]
+	var floor_y := Builder.FLOOR
+	var at := [[car, Vector3(-0.95, floor_y + 1.0, -2.4)], [car, Vector3(-0.95, floor_y + 0.9, -0.7)],
+			[car, Vector3(0.95, floor_y + 0.8, -1.6)], [car, Vector3(0.95, floor_y + 0.6, 1.4)],
+			[car, Vector3(-0.95, floor_y + 0.6, 3.4)], [behind, Vector3(0.95, floor_y + 0.9, 4.6)]]
+	for spot: Array in at:
+		var p: CPUParticles3D = _puff(spot[0], spot[1], 26, 0.7, Color(1.0, 0.45, 0.08), 0.13)
+		p.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+		p.emission_box_extents = Vector3(0.3, 0.05, 0.4)
+		var ramp := Gradient.new()
+		ramp.set_color(0, Color(1.0, 0.9, 0.35, 0.95))
+		ramp.set_color(1, Color(0.9, 0.15, 0.02, 0.0))
+		p.color = Color.WHITE
+		p.color_ramp = ramp
+		p.initial_velocity_max = 1.6
+		_flames.append(p)
+	_fire_smoke = _puff(car, Vector3(0, floor_y + 1.9, -1.0), 30, 2.2, Color(0.1, 0.1, 0.1, 0.55), 0.22)
+	_fire_smoke.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	_fire_smoke.emission_box_extents = Vector3(0.9, 0.1, 3.5)
+	_fire_smoke.initial_velocity_max = 0.3
+	_light = OmniLight3D.new()
+	_light.position = Vector3(-0.4, floor_y + 1.4, -1.6)
+	_light.light_color = Color(1.0, 0.45, 0.12)
+	_light.omni_range = 6.0
+	_light.visible = false
+	car.add_child(_light)
+
+
+## Vagonla birlikte giden duman / alev.
+func _puff(parent: Node3D, at: Vector3, amount: int, life: float, color: Color, radius: float) -> CPUParticles3D:
+	var p: CPUParticles3D = train._particles(parent, at, amount, life, color, radius)
+	p.local_coords = true
+	p.gravity = Vector3(0, 0.5, 0)
+	p.initial_velocity_min = 0.2
+	p.initial_velocity_max = 0.5
+	return p
+
+
+# ---------------------------------------------------------------- pişirme
+
+func _name(id: String) -> String:
+	return Goods.ITEMS[id]["name"]
+
+
+## Tepside bu göze uygun malzeme varsa kimliğini döndürür.
+func _fitting(slot: Dictionary, tray: Array) -> String:
+	for id: String in slot["accepts"]:
+		if tray.has("ham_" + id):
+			return id
+	return ""
+
+
+func use(slot: Dictionary, player) -> void:
+	if fire > 0.0:
+		message.emit("Mutfak yanıyor! Önce yangını söndür.", 3.0)
+		return
+	if slot["broken"]:
+		message.emit("%s yangında bozuldu. E'yi basılı tutup tamir et." % slot["name"], 3.0)
+		return
+	match slot["state"]:
+		"empty":
+			var id := _fitting(slot, player.tray)
+			if id == "":
+				var names := PackedStringArray()
+				for a: String in slot["accepts"]:
+					names.append(Goods.ITEMS["ham_" + a]["low"])
+				message.emit("%s için depodan %s getir." % [slot["name"], " ya da ".join(names)], 4.0)
+				return
+			player.tray.erase("ham_" + id)
+			player._refresh_tray()
+			slot["item"] = id
+			slot["state"] = "cooking"
+			slot["t"] = Goods.ITEMS[id]["cook"]
+			slot["model"] = Goods.make(slot["car"], Goods.ITEMS[id]["pot"], slot["pos"])
+			message.emit("%s: %s. Unutursan yanar!" % [slot["name"], Goods.ITEMS[id]["doing"]], 3.5)
+		"cooking":
+			message.emit("Daha olmadı, %d sn var." % ceili(slot["t"]), 2.0)
+		"ready":
+			if player.tray.size() >= player.TRAY_SIZE:
+				message.emit("Tepsi dolu. Teslim et ya da Q ile bırak.", 3.0)
+				return
+			player.tray.append(slot["item"])
+			player._refresh_tray()
+			message.emit("%s tepside." % _name(slot["item"]), 2.0)
+			_clear(slot)
+		"burning":
+			message.emit("%s yanmış, çöpe gitti. Ucuz atlattın!" % _name(slot["item"]), 3.5)
+			_clear(slot)
+
+
+func prompt(slot: Dictionary, tray: Array) -> String:
+	if fire > 0.0:
+		return "YANGIN!"
+	if slot["broken"]:
+		return "BOZUK: %s\n[E] BASILI TUT: tamir et%s  %%%d" % [slot["name"], "" if day.who().pocket["parca"] > 0 else " (parçasız, uzun sürer)",
+				roundi(slot["fix"] / day.faults.repair_time(day.who()) * 100.0)]
+	match slot["state"]:
+		"empty":
+			var id := _fitting(slot, tray)
+			if id == "":
+				return "%s (boş)" % slot["name"]
+			return "[E] %s: %s koy" % [slot["name"], Goods.ITEMS["ham_" + id]["low"]]
+		"cooking":
+			return "%s: %s  %d sn" % [slot["name"], Goods.ITEMS[slot["item"]]["doing"], ceili(slot["t"])]
+		"ready":
+			return "[E] %s al" % _name(slot["item"])
+		"burning":
+			return "[E] YANIYOR! Hemen al"
+	return ""
+
+
+func _clear(slot: Dictionary) -> void:
+	if slot["model"] != null:
+		slot["model"].queue_free()
+	slot["model"] = null
+	slot["item"] = ""
+	slot["state"] = "empty"
+	slot["label"].text = ""
+	slot["smoke"].emitting = false
+
+
+# ---------------------------------------------------------------- yangın
+
+func ignite(slot: Dictionary) -> void:
+	fire = maxf(fire, FIRE_START)
+	_warned = 0
+	_alarm.play()
+	for each: Dictionary in slots:      # ocakta ne varsa ziyan oldu
+		_clear(each)
+	slot["broken"] = true      # söndürülse bile tamir ister
+	slot["fix"] = 0.0
+	day.fine(FINE_FIRE, "Mutfakta yangın çıktı (%s)" % slot["name"])
+	message.emit("YANGIN! Personel vagonuna koş, duvardaki yangın tüpünü al!", 7.0)
+
+
+## Yangında bozulan alete bakıp E basılı.
+func repair(slot: Dictionary, delta: float, player) -> void:
+	if not slot["broken"] or fire > 0.0:
+		return
+	slot["fix"] += delta
+	if slot["fix"] >= day.faults.repair_time(player):
+		if player.pocket["parca"] > 0:
+			player.pocket["parca"] -= 1
+		slot["broken"] = false
+		slot["label"].text = ""
+		slot["smoke"].emitting = false
+		_ding.play()
+		message.emit("%s tamir edildi, yine çalışıyor." % slot["name"], 4.0)
+
+
+## Oyuncu tüpü sıkıyor.
+func spray(delta: float, camera: Camera3D, player) -> void:
+	if player.tube_left <= 0.0:
+		return
+	player.tube_left -= delta
+	if player.tube_left <= 0.0:
+		message.emit("Tüp bitti! Q ile bırak, duvardan yenisini al.", 4.0)
+	if fire <= 0.0:
+		return
+	for i in _flames.size():
+		if fire < FLAME_AT[i]:
+			break
+		var to: Vector3 = _flames[i].global_position + Vector3(0, 0.15, 0) - camera.global_position
+		if to.length() < 5.0 and to.normalized().dot(-camera.global_basis.z) > 0.86 \
+				and not player.blocked_by_door(_flames[i].global_position):
+			fire = maxf(fire - SPRAY_POWER * delta, 0.0)
+			if fire <= 0.0:
+				_ding.play()
+				message.emit("Yangın söndü ama alet bozuldu: yedek parçayla tamir et.", 5.0)
+			return
+
+
+func use_mount(player) -> void:
+	if player.tube:
+		player.drop_tube()
+	elif tubes <= 0:
+		message.emit("Tüp kalmadı! Durakta yenilenecek.", 4.0)
+	else:
+		tubes -= 1
+		player.tube_left = spare if spare > 0.0 else TUBE_SECONDS
+		spare = 0.0
+		player.take_tube()
+		message.emit("Yangın tüpü elinde. Alevlere bak, sol tıkı basılı tut.", 5.0)
+	_show_tubes()
+
+
+func return_tube(player) -> void:
+	if player.tube_left > 0.5:      # dolu sayılırsa askıya geri
+		tubes += 1
+		spare = player.tube_left if player.tube_left < TUBE_SECONDS - 0.01 else 0.0
+	player.tube_left = 0.0
+	_show_tubes()
+
+
+func _show_tubes() -> void:
+	for i in train.tube_models.size():
+		train.tube_models[i].visible = i < tubes
+
+
+func restock() -> void:
+	tubes = TUBES
+	spare = 0.0
+	for p in day.players:
+		if p.tube:
+			tubes = maxi(tubes - 1, 0)
+			p.tube_left = TUBE_SECONDS
+	_show_tubes()
+
+
+# ---------------------------------------------------------------- görüntü
+
+## Gözün üstündeki yazı ve duman.
+func show_slot(slot: Dictionary) -> void:
+	var label: Label3D = slot["label"]
+	var smoke: CPUParticles3D = slot["smoke"]
+	if slot["broken"]:
+		label.text = "BOZUK"
+		label.modulate = Color(1.0, 0.4, 0.2)
+		smoke.color = Color(0.12, 0.12, 0.12, 0.5)
+		smoke.emitting = true
+		return
+	match slot["state"]:
+		"empty":
+			label.text = ""
+			smoke.emitting = false
+		"cooking":
+			if slot["item"] == "tost" and not train.powered("personel"):
+				label.text = "ELEKTRİK YOK"      # tost makinesi sigortaya bağlı
+				label.modulate = Color(1.0, 0.7, 0.2)
+				return
+			label.text = "%d" % ceili(slot["t"])
+			label.modulate = Color.WHITE
+			smoke.color = Color(0.9, 0.9, 0.92, 0.3)
+			smoke.emitting = slot["t"] < Goods.ITEMS[slot["item"]]["cook"] * 0.5
+		"ready":
+			label.text = "HAZIR"
+			label.modulate = Color(0.45, 1.0, 0.45) if slot["t"] > 6.0 else Color(1.0, 0.7, 0.2)
+		"burning":
+			label.text = "YANIYOR!"
+			label.modulate = Color(1.0, 0.25, 0.15)
+			smoke.color = Color(0.08, 0.08, 0.08, 0.8)
+			smoke.emitting = true
+
+
+func net_state() -> Array:
+	var list: Array = []
+	for slot: Dictionary in slots:
+		list.append([slot["item"], slot["state"], ceilf(slot["t"]), slot["broken"]])
+	return [list, snappedf(fire, 1.0), tubes]
+
+
+func net_apply(state: Array) -> void:
+	for i in slots.size():
+		var slot: Dictionary = slots[i]
+		var now: Array = state[0][i]
+		if slot["item"] != now[0]:
+			if slot["model"] != null:
+				slot["model"].queue_free()
+			slot["model"] = Goods.make(slot["car"], Goods.ITEMS[now[0]]["pot"], slot["pos"]) if now[0] != "" else null
+		slot["item"] = now[0]
+		slot["state"] = now[1]
+		slot["t"] = now[2]
+		slot["broken"] = now[3]
+		show_slot(slot)
+	fire = state[1]
+	tubes = state[2]
+	_show_tubes()
+
+
+# ---------------------------------------------------------------- her kare
+
+func update(delta: float) -> void:
+	for slot: Dictionary in slots:
+		if slot["broken"] or slot["state"] == "empty":      # yangın hepsini boşaltmış olabilir
+			show_slot(slot)
+			continue
+		if slot["item"] == "tost" and slot["state"] == "cooking" and not train.powered("personel"):
+			show_slot(slot)
+			continue
+		slot["t"] -= delta
+		show_slot(slot)
+		match slot["state"]:
+			"cooking":
+				if slot["t"] <= 0.0:
+					slot["state"] = "ready"
+					slot["t"] = KEEP
+					_ding.play()
+					message.emit("%s hazır! (personel vagonu)" % _name(slot["item"]), 4.0)
+			"ready":
+				if slot["t"] <= 0.0:
+					slot["state"] = "burning"
+					slot["t"] = BURN
+					_alarm.play()
+					message.emit("Burnuna yanık kokusu geliyor... %s yanıyor!" % _name(slot["item"]), 5.0)
+			"burning":
+				if slot["t"] <= 0.0:
+					ignite(slot)
+
+	if fire > 0.0:
+		fire += FIRE_GROW * delta
+		_crackle_in -= delta
+		if _crackle_in <= 0.0:
+			_crackle_in = 0.45
+			_crackle.volume_db = lerpf(-16.0, -2.0, fire / 100.0)
+			_crackle.play()
+		var steps := [40.0, 70.0]
+		if _warned < steps.size() and fire > steps[_warned]:
+			_warned += 1
+			_alarm.play()
+			message.emit("Yangın büyüyor, yolcular çığlık atıyor!" if _warned == 1 else "Alevler yolcu vagonuna sıçradı! SON ŞANSIN!", 5.0)
+		if fire >= 100.0:
+			fire = 100.0
+			burned_down.emit()
+	show_fire()
+
+
+func show_fire() -> void:
+	_light.visible = fire > 0.0
+	_light.light_energy = (0.8 + fire * 0.03) * (0.85 + 0.15 * sin(Time.get_ticks_msec() * 0.02))
+	_fire_smoke.emitting = fire > 15.0
+	for i in _flames.size():
+		_flames[i].emitting = fire > 0.0 and fire >= FLAME_AT[i]
+
+
+func summary() -> String:
+	var lines := PackedStringArray()
+	for slot: Dictionary in slots:
+		if slot["broken"]:
+			lines.append("%s  BOZUK" % slot["name"])
+		match slot["state"]:
+			"cooking":
+				lines.append("%s  %d sn" % [_name(slot["item"]), ceili(slot["t"])])
+			"ready":
+				lines.append("%s  HAZIR (%d)" % [_name(slot["item"]), ceili(slot["t"])])
+			"burning":
+				lines.append("%s  YANIYOR!" % _name(slot["item"]))
+	return "" if lines.is_empty() else "MUTFAK\n" + "\n".join(lines)

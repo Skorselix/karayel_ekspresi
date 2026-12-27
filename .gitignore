@@ -1,0 +1,6 @@
+.godot/
+*.import
+*.uid
+.DS_Store
+cloudflared*
+yapim/
