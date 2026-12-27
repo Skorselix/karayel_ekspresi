@@ -17,7 +17,9 @@ const HURT_CHANCE := 0.13         # yatmayan yolcunun bulunduğu vagona giren ku
 const HURT_MAX := 3               # bir pusuda en çok kaç yolcu yaralanır
 const PANE_CHANCE := 0.55
 const PANE_MAX := 4
-const PLAYER_CHANCE := 0.06
+const PLAYER_CHANCE := 0.2        # ayakta duran makinistin bulunduğu vagona giren kurşunun vurma ihtimali (çömelene değmez)
+const WARN_BLOCKS := 2.0          # telsiz pusuyu kaç blok önceden haber verir
+const EARLY := 700.0              # anons bu kadar yol kala yapılırsa yersiz sayılmaz (m)
 const REWARD_CALM := 5            # yarasız atlatılan pusu
 const FINE_FALSE := 2             # tehlike yokken "yere yatın"
 const BRACE_TIME := 45.0          # "sıkı tutunun" anonsunun etkisi
@@ -48,6 +50,8 @@ var _up_in := -1.0
 var _horn_time := 0.0
 var _first := true
 var _rng := RandomNumberGenerator.new()
+const RAID_CALL := "{a} rayında PUSU var, düşman sırtta bekliyor! Orada sapma yok, haritaya kırmızıyla işaretle.\n\nOraya girmeden mikrofondan “Yere yatın” de, sonra panelden BÜTÜN ışıkları söndür. Sen de C’ye basılı tutup çömel, ayakta durana kurşun gelir.\n\nBlok bitene kadar ışık yakma. Çıkınca ışıkları aç, “Tehlike geçti” de."
+
 var _guns: AudioStreamPlayer
 var _gun_level := 0.0
 var _shells: AudioStreamPlayer     # bombardımanın içindeyken dönen top sesi
@@ -65,8 +69,8 @@ func setup(the_day) -> void:
 	_rng.randomize()
 	_guns = Sfx.player(self, Sfx.file("baskin", true), -80.0, "Savas")
 	_shells = Sfx.player(self, Sfx.file("top_atesi", true), -80.0, "Savas")
-	_voice = Sfx.player(self, Sfx.file("interkom_acik"), -7.0, "Savas")
-	_voice.pitch_scale = 0.92
+	_voice = Sfx.player(self, Sfx.file("megafon"), -5.0, "Savas")
+	_voice.max_polyphony = 1
 	for i in 3:
 		_glass.append(Sfx.player(self, Sfx.file("cam_%d" % (i + 1)), -2.0, "Savas"))
 	_bombs["isabet"] = [Sfx.player(self, Sfx.file("bomba_isabet"), 0.0, "Savas")]
@@ -97,7 +101,7 @@ func plan_raid(leg: int, index: int = -1) -> void:
 		var free: Array = [1, 3, 5].filter(func(i): return day.roads.event.is_empty() or day.roads.event["block"] != leg * track.LEG_BLOCKS + i)
 		index = free[_rng.randi() % free.size()]
 	raid = {"block": leg * track.LEG_BLOCKS + index, "state": "planned", "left": maxf(RAID_TIME - 0.5 * (day.state.day - 1), RAID_TIME_MIN),
-			"side": 1.0 if _rng.randf() < 0.5 else -1.0}
+			"side": 1.0 if _rng.randf() < 0.5 else -1.0, "called": false, "known": false}
 	_calm = 0.0
 	_seen = 0.0
 	_panes_hit = 0
@@ -106,12 +110,20 @@ func plan_raid(leg: int, index: int = -1) -> void:
 
 func end_raid() -> void:
 	raid = {}
+	day.roads.hang_up("raid")
 	train.show_horns("")
 
 
 ## Pusu ya da bombardıman sürüyor mu?
 func danger() -> bool:
 	return under_fire() or air_now() or day.events.rampage != null or day.events.standoff != null
+
+
+## Telsizin haber verdiği tehlikeye az kaldı mı? (anons erken yapılabilir)
+func expected() -> bool:
+	var e: Dictionary = day.roads.event
+	return (raid.get("known", false) and day.roads._ahead(track.block_start(raid["block"])) < EARLY) \
+			or (e.get("type", "") == "hava" and e["known"] and day.roads._ahead(track.block_start(e["block"])) < EARLY)
 
 
 func under_fire() -> bool:
@@ -133,11 +145,14 @@ func _in_block(block: int) -> bool:
 func say(index: int) -> void:
 	if index < 0 or index >= SAYS.size():
 		return
+	if not train.powered("kabin"):
+		day.notify(day.NO_POWER % "Mikrofon", 4.0)
+		return
 	var kind: String = SAYS[index][0]
 	day.fx_all("anons|%d" % index)
 	match kind:
 		"yat":
-			if not danger():
+			if not danger() and not expected():
 				day.fine(FINE_FALSE, "Yersiz alarm verildi, yolcular korktu")
 			_lie(true)
 		"tutun":
@@ -165,7 +180,6 @@ func show_say(index: int) -> void:
 	train.show_horns(SAYS[index][1])
 	_horn_time = 5.0
 	_voice.play()
-	get_tree().create_timer(2.2, false).timeout.connect(_voice.stop)
 
 
 ## Sarsıntıda tutunmayan ya da yatmayan yolculardan biri düşüp yaralanabilir.
@@ -307,10 +321,13 @@ func _update_raid(delta: float) -> void:
 	if raid.is_empty() or day.phase != "driving":
 		return
 	var into: float = fposmod(train.distance - track.block_start(raid["block"]), track.length)
-	if raid["state"] == "planned":
+	if raid["state"] == "planned":      # ekrana yazı çıkmaz: telsiz söyler, harita gösterir, silah sesi duyulur
+		if not raid["called"] and day.roads._ahead(track.block_start(raid["block"])) < track.block_length * WARN_BLOCKS:
+			raid["called"] = true
+			day.roads._call(RAID_CALL.format({"a": track.block_name(raid["block"])}), "raid")
 		if into < 60.0:
 			raid["state"] = "alarm"
-			day.announce("PUSU! Sırtta düşman var. Işıkların hepsini söndür, mikrofondan “Yere yatın” de!", 6.0)
+			day.roads.hang_up("raid")
 		return
 	if into > track.block_length + 20.0 and into < track.length / 2.0:
 		_raid_over()
@@ -327,7 +344,6 @@ func _update_raid(delta: float) -> void:
 			if _calm > BLIND_TIME:
 				raid["state"] = "dark"
 				_seen = 0.0
-				day.announce("Ateş kesildi. Blok bitene kadar hiçbir ışığı yakma!", 5.0)
 				return
 			_shot_in -= delta
 			if _shot_in <= 0.0:
@@ -338,7 +354,6 @@ func _update_raid(delta: float) -> void:
 			if _seen > SEEN_TIME:
 				raid["state"] = "fire"
 				_calm = 0.0
-				day.announce("Işığı gördüler, yine ateş ediyorlar! SÖNDÜR!", 4.0)
 
 
 ## Bir kurşun: cam kırar, duvarı deler, ayakta kalanı yaralar.
@@ -368,7 +383,7 @@ func _shot(seen: bool) -> void:
 			day.events.hurt_passenger(list[_rng.randi() % list.size()], true)
 	if seen:
 		for p in day.players:
-			if not p.down and not p.on_platform() and _rng.randf() < PLAYER_CHANCE / day.players.size() \
+			if not p.down and not p.crouch and not p.on_platform() and _rng.randf() < PLAYER_CHANCE / day.players.size() \
 					and p.pos.y > float(train.cars[i]["start"]) - 1.0 and p.pos.y < float(train.cars[i]["start"]) + float(train.cars[i]["length"]) + 1.0:
 				day.player_hit(_rng.randf_range(9.0, 16.0), p)
 
@@ -378,7 +393,8 @@ func _raid_over() -> void:
 	_up_in = 20.0
 	if _hurt == 0:
 		day.reward(REWARD_CALM, "Pusu yarasız atlatıldı")
-	day.announce("Pusu bölgesi geçildi. Işıkları yak, mikrofondan “Tehlike geçti” de.", 6.0)
+	else:
+		day.announce("Silah sesleri arkada kaldı.", 4.0)
 
 
 # ---------------------------------------------------------------- soğuk
@@ -464,7 +480,7 @@ func reset_station() -> void:
 # ---------------------------------------------------------------- internet
 
 func net_state() -> Dictionary:
-	return {"raid": {} if raid.is_empty() else {"block": raid["block"], "state": raid["state"], "left": ceilf(raid["left"]), "side": raid["side"]}, "lying": lying}
+	return {"raid": {} if raid.is_empty() else {"block": raid["block"], "state": raid["state"], "left": ceilf(raid["left"]), "side": raid["side"], "known": raid["known"]}, "lying": lying}
 
 
 func net_apply(s: Dictionary) -> void:

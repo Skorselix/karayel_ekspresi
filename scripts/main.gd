@@ -24,6 +24,7 @@ var _slow := 0               # art arda kaç saniye takıldı
 var _second := 0.0
 var _relief := 1.0           # takılınca kendiliğinden düşen çözünürlük payı
 
+const QUOTA_CHANCES := 2     # kota bu kadar kez kaçırılabilir (maaştan kesilir), sonrakinde işten atılırsın
 const GRAPHICS := ["Akıcı", "Dengeli", "Güzel"]
 const LINES := [720.0, 900.0, 1440.0]     # 3D görüntünün en çok kaç satır çizileceği
 const SETTINGS := "user://ayar.cfg"
@@ -54,7 +55,7 @@ func _setup_input() -> void:
 		"move_left": [KEY_A, KEY_LEFT], "move_right": [KEY_D, KEY_RIGHT],
 		"run": [KEY_SHIFT], "interact": [KEY_E], "view": [KEY_V], "help": [KEY_TAB],
 		"reg_up": [KEY_R], "reg_down": [KEY_F], "brake_up": [KEY_T], "brake_down": [KEY_G],
-		"whistle": [KEY_H], "drop": [KEY_Q], "pistol": [KEY_X], "rules": [KEY_C], "news": [KEY_N],
+		"whistle": [KEY_H], "drop": [KEY_Q], "pistol": [KEY_X], "rules": [KEY_K], "crouch": [KEY_C], "case": [KEY_J], "news": [KEY_N],
 		"approve": [KEY_1, KEY_KP_1], "reject": [KEY_2, KEY_KP_2],
 		"ask1": [KEY_3, KEY_KP_3], "ask2": [KEY_4, KEY_KP_4], "ask3": [KEY_5, KEY_KP_5], "graphics": [KEY_O],
 		"posters": [KEY_B], "lantern": [KEY_L], "heal": [KEY_Y],
@@ -439,6 +440,12 @@ func _on_day_finished(result: Dictionary) -> void:
 	var gain := net_result(result)
 	state.money = maxi(0, before + gain)
 	state.cash = result["kept"]
+	state.quota_short = result["short"]
+	if result["short"] > 0:
+		state.quota_missed += 1
+		if state.quota_missed > QUOTA_CHANCES:
+			_on_game_over("Trenin kotası üçüncü kez dolmadı. Umum Müdürlük seni işten attı; Karayel artık başka bir makinistin.")
+			return
 	var stats: Dictionary = result["stats"]
 	state.caught_total += stats["caught"]
 	state.caught_yesterday = stats["caught"]
@@ -456,6 +463,8 @@ func _on_day_finished(result: Dictionary) -> void:
 	payday = "%s\n\nYevmiye:  +%d kr\nBahşiş:  +%d kr\nİkramiye:  +%d kr\nCeza ve masraf:  −%d kr\n\nBugünün neti:  %+d kr\nKesede:  %d kr\n\nDenetlenen yolcu: %d   •   Yakalanan suçlu: %d   •   Kaçan: %d" % [
 			till, result["salary"], result["tips"], result["rewards"], result["fines"], gain, state.money,
 			stats["checked"], stats["caught"], stats["slipped"]]
+	if result["short"] > 0:
+		payday += "\n\n" + ("İHTAR: Kota dolmadı, eksik maaşından kesildi." if state.quota_missed == 1 else "SON İHTAR: Kota bir daha dolmazsa işten atılacaksın.")
 	net.to_all("home", {"state": state.pack(), "text": payday})
 	var text := payday
 	screens.message_page("payday", "YEVMİYE", text, [["Eve gir", _capture]])

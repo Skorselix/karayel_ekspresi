@@ -29,6 +29,9 @@ const Luggage = preload("res://scripts/luggage.gd")
 const RepairUi = preload("res://scripts/repair_ui.gd")
 const MicUi = preload("res://scripts/mic_ui.gd")
 const BagUi = preload("res://scripts/bag_ui.gd")
+const Murder = preload("res://scripts/murder.gd")
+const ClueUi = preload("res://scripts/clue_ui.gd")
+const CaseUi = preload("res://scripts/case_ui.gd")
 const Workshop = preload("res://scripts/workshop.gd")
 const ShopUi = preload("res://scripts/shop_ui.gd")
 const BarUi = preload("res://scripts/bar_ui.gd")
@@ -38,7 +41,7 @@ const Upgrades = preload("res://scripts/upgrades.gd")
 const LEG_TIME := 355.0          # bir sonraki durağa süre (sn), 1. gün
 const LEG_STEP := 4.0            # her gün bu kadar kısalır
 const LEG_MIN := 305.0
-const CASH_START := 30           # her sabah kasaya eklenen avans
+const COMPANY_AID := 20          # her sabah kasaya eklenen şirket yardımı
 const QUOTA := 40                # sefer sonunda idareye verilen, 1. gün
 const QUOTA_STEP := 3            # her gün bu kadar artar
 const QUOTA_MAX := 80
@@ -50,8 +53,12 @@ const RIDE_TIME := 1.6           # arabaya binince eve geçene kadar (sn)
 const CRASH_PAUSE := 1.5         # kazadan sonra sayfa açılmadan geçen süre (sn)
 const FINE_WAIT := 6             # vaktinde kalkmamak
 const STOP_ZONE := 16.0          # perona bu kadar metre yakın durmak yeterli
-const FINE_UNCHECKED := 4        # kontrol etmediğin her yolcu
-const FINE_SLIPPED := 6          # ... evrakı da bozuksa ek
+const ORDER_STOP := 250.0        # durağa bu kadar kala yeni sipariş gelmez (m)
+const FINE_SLIPPED := 4          # hiç bakmadığın bozuk evraklı her yolcu
+const FINE_SLIPPED_MAX := 16     # ... bir durakta en çok
+const TRASH_FREE := 4            # bu kadar çöp göz yumulur, fazlası temizlik puanını düşürür
+const TRASH_COST := 0.035        # fazla her çöpün saniyede götürdüğü puan
+const DIRTY := [[40.0, 8], [70.0, 4]]   # temizlik bunun altındaysa durakta kesilen ceza
 const FINE_APPROVED := 10        # bozuk evraka "geçebilir" demek
 const FINE_WRONG_REJECT := 8     # düzgün yolcuyu indirmek
 const FINE_MISSED := 15          # durağı geçmek
@@ -60,7 +67,10 @@ const FINE_SHOOT_UNARMED := 25
 const FINE_SHOOT_INNOCENT := 50
 const CATCH_BONUS := 3           # yakalanan her sahte evrak / casus
 const WANTED_REWARD := 25        # kelepçeli teslim edilen aranan
+const NO_POWER := "%s çalışmıyor: kabinin elektriği yok. Panelden KABİN sigortasını aç."
 const BLEED := 0.55               # yaralıyken saniyede giden can
+const KILLER_DAYS := 0.8          # bir günde seri katil bulunma ihtimali (1. gün hep var)
+const SECRET_SHARE := 0.7        # katilin adının bilinmeme, kılık değiştirmiş olma ihtimali
 const ROUTE := [1, 2, 0]
 const MATE_SHIRTS := [1, 2, 3, 4, 6, 7]
 
@@ -100,10 +110,14 @@ var luggage
 var repair_ui
 var mic_ui
 var bag_ui
+var murder
+var clue_ui
+var case_ui
+var hygiene := 100.0         # vagonların temizlik puanı
 var workshop
 var shop_ui
 var bar_ui
-var cash := CASH_START       # trenin kasası (depo vagonunda)
+var cash := COMPANY_AID      # trenin kasası (depo vagonunda)
 var quota := QUOTA
 var cash_log: Array = []     # [tutar, sebep]
 var posters: Array = []      # cepteki ilanlar
@@ -166,7 +180,8 @@ func _ready() -> void:
 	boarding.setup(track, train, day_data, not guest)
 	boarding.orders = orders
 	boarding.finished.connect(_on_boarding_finished)
-	cash = state.cash + CASH_START
+	cash = state.cash + COMPANY_AID
+	cash_log.append([COMPANY_AID, "Şirket yardımı"])
 	quota = mini(QUOTA + QUOTA_STEP * (state.day - 1), QUOTA_MAX)
 	train.guest = guest
 	crowd = Node3D.new()
@@ -211,18 +226,27 @@ func _ready() -> void:
 	workshop = Workshop.new()
 	add_child(workshop)
 	workshop.setup(self)
+	murder = Murder.new()
+	add_child(murder)
+	murder.setup(self)
+	clue_ui = ClueUi.new()
+	case_ui = CaseUi.new()
 	repair_ui = RepairUi.new()
 	mic_ui = MicUi.new()
 	bag_ui = BagUi.new()
 	shop_ui = ShopUi.new()
 	bar_ui = BarUi.new()
-	for ui in [repair_ui, mic_ui, bag_ui, shop_ui, bar_ui]:
+	for ui in [repair_ui, mic_ui, bag_ui, shop_ui, bar_ui, clue_ui, case_ui]:
 		add_child(ui)
 		ui.setup(self)
 	repair_ui.closed.connect(player.release_click)
 	mic_ui.closed.connect(player.release_click)
 	shop_ui.closed.connect(player.release_click)
 	bar_ui.closed.connect(player.release_click)
+	clue_ui.closed.connect(player.release_click)
+	case_ui.closed.connect(player.release_click)
+	clue_ui.found.connect(func(data: String): _do_or_send("clue", data))
+	case_ui.marked.connect(func(number: int): _do_or_send("suspect", number); case_ui.update())
 	shop_ui.picked.connect(func(id: String): _do_or_send("buy", id))
 	bar_ui.finished.connect(func(id: String): _do_or_send("drink", id))
 	repair_ui.finished.connect(func(job: String): _do_or_send("fixed", job))
@@ -241,6 +265,7 @@ func _ready() -> void:
 	add_child(inspect)
 	inspect.decided.connect(decide)
 	inspect.closed.connect(_on_inspect_closed)
+	inspect.asked.connect(func(index: int): if guest: net.act("asked", index))
 
 	player.message.connect(func(text: String): tell(player, text))
 	orders.message.connect(announce)
@@ -267,46 +292,50 @@ func _ready() -> void:
 
 
 func _spawn_passengers() -> void:
-	var count: int = day_data["boarders"]
-	# Her gün 2-3 aranan: ilk ikisi sabah emrinde, üçüncüsü yolda bildirilir
+	# Her gün 2-3 aranan: ilk ikisi sabah emrinde, üçüncüsü yolda bildirilir. Çoğu gün biri seri katildir.
 	var kinds: Array = Papers.KINDS.keys()
 	for i in range(kinds.size() - 1, 0, -1):      # karıştır: hepsi farklı sebepten aransın
 		var k := _rng.randi_range(0, i)
 		var swap: String = kinds[i]
 		kinds[i] = kinds[k]
 		kinds[k] = swap
+	if state.day == 1 or _rng.randf() < KILLER_DAYS:
+		kinds.erase("katil")
+		kinds.insert(0 if state.day == 1 else _rng.randi_range(0, 1), "katil")
 	for i in (2 if state.day == 1 else _rng.randi_range(2, 3)):
-		var person := Papers.wanted_person(_rng, day_data, state.day > 1 and _rng.randf() < 0.5, kinds[i])
-		while wanted.any(func(w): return Papers.mug(w["look"]) == Papers.mug(person["look"])):
-			person = Papers.wanted_person(_rng, day_data, person["alias"], kinds[i])
+		var person := _new_wanted(kinds[i])
+		while wanted.any(func(w): return Papers.mug(w["look"]) in [Papers.mug(person["look"]), Papers.mug(person["photo"])] or Papers.mug(w["photo"]) == Papers.mug(person["photo"])):
+			person = _new_wanted(kinds[i])
 		person["known"] = false
 		wanted.append(person)
-	for i in 3:
-		boarding.spawn_waiting(i, count, wanted[i] if i < wanted.size() else {}, wanted)
-		if train.has_wagon("vip"):
-			boarding.spawn_waiting(i, rich_count(), {}, wanted, true)
+	boarding.plan_crowd(0, wanted[0], wanted, true)
 
 
-## Bir duraktan binen VIP yolcu sayısı.
-func rich_count() -> int:
-	return _rng.randi_range(2, 3) + (1 if train.has_wagon("bar") else 0)
+func _new_wanted(kind: String) -> Dictionary:
+	if kind == "katil" and (state.day == 1 or _rng.randf() < SECRET_SHARE):
+		return Papers.secret_killer(_rng, day_data)
+	return Papers.wanted_person(_rng, day_data, state.day > 1 and _rng.randf() < 0.5, kind)
+
+
+## Sıradaki durağın kalabalığı, tren oraya yönelince toplanır.
+func _fill_next() -> void:
+	if ROUTE[leg] != 0:
+		boarding.plan_crowd(ROUTE[leg], wanted[leg + 1] if leg + 1 < wanted.size() else {}, wanted)
 
 
 ## Vinçle gelen vagon bağlandı: zenginler gelmeye başlar.
 func wagon_joined(_id: String) -> void:
 	if guest or phase in ["done", "over"]:
 		return
-	for i in [1, 2]:
-		boarding.spawn_waiting(i, rich_count(), {}, wanted, true)
 	if phase == "ready" and not _started:      # Haydarpaşa'dakiler hemen biner
-		boarding.spawn_waiting(0, rich_count(), {}, wanted, true)
+		boarding.spawn_waiting(0, boarding.crowd_for(0, true), {}, wanted, true)
 		phase = "start"
 		boarding.start(0, -1)
 
 
 ## Evrak, harita ya da ampul ekranı açık mı?
 func ui_open() -> bool:
-	return inspect.is_open or map_ui.is_open or bulb_ui.is_open or repair_ui.is_open or mic_ui.is_open or bag_ui.is_open or shop_ui.is_open or bar_ui.is_open or (net_on() and screens.is_open)
+	return inspect.is_open or map_ui.is_open or bulb_ui.is_open or repair_ui.is_open or mic_ui.is_open or bag_ui.is_open or shop_ui.is_open or bar_ui.is_open or clue_ui.is_open or case_ui.is_open or (net_on() and screens.is_open)
 
 
 ## Perondan yeterince uzaklaşıldı mı? (belalar yolda başlar)
@@ -374,6 +403,8 @@ func show_fx(what: String) -> void:
 			shop_ui.open()
 		"bar":
 			bar_ui.open()
+		"ceset":
+			clue_ui.open(int(part[1]), Array(part[2].split(",")))
 		"anons":
 			war.show_say(clampi(int(part[1]), 0, 2))
 		"boom":
@@ -399,6 +430,8 @@ func show_fx(what: String) -> void:
 			bag_ui.close()
 			shop_ui.close()
 			bar_ui.close()
+			clue_ui.close()
+			case_ui.close()
 
 
 ## Sayfa açar. all: herkeste; düğmenin işini yalnız oda sahibininki yapar.
@@ -446,6 +479,10 @@ func act(p, what: String, data: Variant) -> void:
 			workshop.buy(str(data), p)
 		"drink":
 			serve_drink(p, str(data))
+		"clue":
+			murder.take_clue(str(data))
+		"suspect":
+			murder.mark(int(data))
 	actor = before
 
 
@@ -505,7 +542,7 @@ func add_mate(id: int, nick: String) -> Passenger:
 
 func move_mate(id: int, m: Array) -> void:
 	var at := Vector2(m[0], m[1])
-	mates[id].net_mate(train, at, m[2], Player.ground_at(at), m[3], m[4], m[5], m[6])
+	mates[id].net_mate(train, at, m[2], m[7], m[3], m[4], m[5], m[6], m[8])
 
 
 func drop_mate(id: int) -> void:
@@ -538,6 +575,8 @@ func remove_friend(id: int) -> void:
 			close_papers(p)
 			if p.tube:
 				p.drop_tube()
+			if p.shovel:
+				p.hang_shovel()
 			if not p.haul.is_empty():
 				p.held = ""
 				p.drop_item()
@@ -606,6 +645,8 @@ func _set_off() -> void:
 	events.on_departure()
 	roads.on_departure(leg)
 	war.on_departure(leg)
+	murder.on_departure()
+	_fill_next()
 	announce("Yola çıkıldı. Sıradaki durak: %s." % next_station()["name"], 4.0)
 	if _started:
 		_station_events(from)
@@ -637,8 +678,16 @@ func leg_time() -> float:
 func _wanted_text(list: Array) -> String:
 	var text := "ARANANLAR"
 	for person: Dictionary in list:
-		text += "\n• %s — %s (%s)" % [Papers.KINDS[person["kind"]]["title"], person["name"], person["crime"]]
+		text += "\n• %s — %s (%s)" % [Papers.KINDS[person["kind"]]["title"], Papers.title(person), person["crime"]]
+		if person["secret"]:
+			text += "\n   Adı bilinmiyor, elde eski bir fotoğrafı var. Kılık değiştirmiş; kimse görmezken öldürür. Kanıt topla, yolcuları sorgula."
 	return text + "\nFotoğrafları interkomun altındaki yazıcıdan çıkıyor. Al, cebine koy (B)."
+
+
+const QUOTA_WARNING := [
+	"Makinist! Dünkü seferde trenin kotası dolmadı. Eksik kalan %d kr maaşından kesildi.\n\nBu ilk ihtarın. Bir daha olursa yine maaşından keseriz.",
+	"Makinist! Kota yine dolmadı, %d kr maaşından kesildi.\n\nBU SON HAKKINIZ. Kotaya bir daha ulaşamazsanız işten atılacaksınız.",
+]
 
 
 func _morning_briefing() -> void:
@@ -649,6 +698,8 @@ func _morning_briefing() -> void:
 		text = "Dünkü dikkatin için teşekkür ederiz.\n\n" + text
 	var first := wanted.slice(0, 2)
 	text += "\n\n" + _wanted_text(first) + "\nSahte adla gezebilirler. Kelepçeleyip teslim ettiğin her biri için %d kuruş ikramiye var." % WANTED_REWARD
+	if state.quota_missed > 0 and state.quota_short > 0:
+		ring("UMUM MÜDÜRLÜK — İHTAR", QUOTA_WARNING[clampi(state.quota_missed - 1, 0, 1)] % state.quota_short)
 	ring("UMUM MÜDÜRLÜK — GECE EMRİ", text, first)
 
 
@@ -671,6 +722,24 @@ func reward(amount: int, reason: String) -> void:
 		announce("+%d kr: %s" % [amount, reason], 4.0)
 
 
+## Yakalanan ya da öldürülen arananın ilanına kırmızı çizik atılır.
+func cross_out(person, how: String) -> void:
+	if person == null or not person.papers.has("wanted"):
+		return
+	person.papers["wanted"]["caught"] = how
+	hud.redraw_posters(posters)
+
+
+## Depodaki kutuya atılan çöp temizlik puanını biraz toparlar.
+func dump_trash(count: int) -> void:
+	hygiene = minf(hygiene + count * 1.5, 100.0)
+	train.bin_fill.visible = true
+
+
+func _update_hygiene(delta: float) -> void:
+	hygiene = maxf(hygiene - maxi(train.trash_count() - TRASH_FREE, 0) * TRASH_COST * delta, 0.0)
+
+
 ## Trenin kasası. Alışverişte artı, satışta eksi tutar verilir.
 func pay_cash(amount: int, reason: String) -> void:
 	cash -= amount
@@ -680,6 +749,8 @@ func pay_cash(amount: int, reason: String) -> void:
 func show_cash(p) -> void:
 	var lines := PackedStringArray(["Kasada:  %d kr" % cash, "Bu seferin kotası:  %d kr" % quota, ""])
 	lines.append("Kota tamam! Artan %d kr trende kalır, Haydarpaşa'da yükseltme alırsın." % (cash - quota) if cash >= quota else "Kotaya %d kr var. Sefer sonunda eksik kalırsa maaşından kesilir." % (quota - cash))
+	if state.quota_missed > 0:
+		lines.append("Doldurulmayan kota: %d. Üçüncüde işten atılırsın." % state.quota_missed)
 	lines.append("")
 	for entry: Array in cash_log.slice(-8):
 		lines.append("%+d kr   %s" % entry)
@@ -741,7 +812,8 @@ func _process(delta: float) -> void:
 	boarding.cull(train.cars[2]["node"].global_position)
 	depot.cull(train.cars[2]["node"].global_position)
 	boarding.update(delta)
-	orders.update(delta, phase == "driving", absf(train.speed) > 1.0)
+	orders.update(delta, phase == "driving", absf(train.speed) > 1.0 and (phase != "driving" or absf(distance_to_stop()) > ORDER_STOP))
+	_update_hygiene(delta)
 	events.update(delta)
 	if phase == "over":
 		return
@@ -751,9 +823,12 @@ func _process(delta: float) -> void:
 	faults.update(delta)
 	roads.update(delta)
 	war.update(delta)
+	murder.update(delta)
+	case_ui.update()
 	workshop.update(delta)
 	depot.show_counts(delta)
 	train.cash_label.text = "%d kr\nkota %d" % [cash, quota]
+	train.bin_label.text = "TEMİZLİK\n%d/100" % roundi(hygiene)
 	if phase == "over":
 		return
 	if screens.is_open and not net_on():
@@ -790,8 +865,10 @@ func _guest_process(delta: float) -> void:
 	roads.net_update()
 	war.show_all(delta)
 	workshop.net_update(delta)
+	case_ui.update()
 	depot.show_counts(delta)
 	train.cash_label.text = "%d kr\nkota %d" % [cash, quota]
+	train.bin_label.text = "TEMİZLİK\n%d/100" % roundi(hygiene)
 	player.update(delta)
 	sounds.update(delta)
 	weather.update(delta, train, player)
@@ -802,8 +879,8 @@ func _guest_process(delta: float) -> void:
 
 ## Katılanlara giden genel durum.
 func net_state() -> Dictionary:
-	return {"phase": phase, "leg": leg, "started": _started, "ringing": not messages.is_empty(), "paper": not printed.is_empty(),
-			"cash": cash, "quota": quota, "news": news_extras.duplicate(), "posters": posters.duplicate(), "sacks": depot.sacks.duplicate()}
+	return {"phase": phase, "leg": leg, "started": _started, "ringing": not messages.is_empty() and train.powered("kabin"), "paper": not printed.is_empty(),
+			"cash": cash, "quota": quota, "news": news_extras.duplicate(), "posters": posters.duplicate(true), "clean": roundi(hygiene), "sacks": depot.sacks.duplicate()}
 
 
 func net_apply(s: Dictionary) -> void:
@@ -820,7 +897,10 @@ func net_apply(s: Dictionary) -> void:
 		depot.show_sacks()
 	if s["posters"].size() > posters.size():
 		hud.show_posters(s["posters"], true)
+	elif s["posters"] != posters:
+		hud.redraw_posters(s["posters"])
 	posters = s["posters"]
+	hygiene = s["clean"]
 	wanted = posters
 
 
@@ -872,6 +952,7 @@ func _check_station() -> void:
 		fine(FINE_MISSED, "%s peronunda durulmadı" % station["name"])
 	if d < -250.0 and ROUTE[leg] != 0:     # o durağı kaçırdın, sıradakine
 		leg += 1
+		_fill_next()
 		_missed = false
 		_warned = false
 		time_left = leg_time()
@@ -889,6 +970,7 @@ func _arrive() -> void:
 	station_text = "%s durağı" % station["name"]
 	events.on_station()
 	war.reset_station()
+	murder.on_station()
 	_evaluate()
 	var timing := "Vaktinden %d sn önce vardın." % int(maxf(time_left, 0.0))
 	if time_left < 0.0:
@@ -901,14 +983,18 @@ func _arrive() -> void:
 ## Durağa varınca: kim kontrol edildi, kim kaçtı?
 func _evaluate() -> void:
 	var unchecked := 0
-	var unchecked_fine := 0
 	for seat in train.seats:
 		var person = seat["person"]
 		if person != null and person.status == "arrested":
 			stats["caught"] += 1
-			reward(WANTED_REWARD, "%s (aranan) kelepçeli teslim edildi" % person.papers["wanted"]["name"])
+			reward(murder.REWARD if person.papers["wanted"]["secret"] else WANTED_REWARD, "%s (aranan) kelepçeli teslim edildi" % person.papers["wanted"]["name"])
 			person.evaluated = true
 			continue
+		if person != null and person == murder.killer and murder.loose() and person.papers["wanted"]["secret"] and person.status != "rejected":
+			if ROUTE.find(person.dest) <= leg or leg == ROUTE.size() - 1:
+				murder.got_away()
+				person.evaluated = true
+			continue      # kim olduğu raporda belli edilmez
 		if person == null or person.evaluated:
 			continue
 		person.evaluated = true
@@ -916,10 +1002,8 @@ func _evaluate() -> void:
 		var who: String = person.papers["name"]
 		match person.status:
 			"new":
-				unchecked += 1
-				unchecked_fine += FINE_UNCHECKED
 				if problem != "":
-					unchecked_fine += FINE_SLIPPED
+					unchecked += 1
 					stats["slipped"] += 1
 			"ok":
 				if problem != "":
@@ -933,7 +1017,11 @@ func _evaluate() -> void:
 					stats["wrong"] += 1
 					fine(FINE_WRONG_REJECT, "%s yersiz indirildi, evrakı düzgündü" % who)
 	if unchecked > 0:
-		fine(unchecked_fine, "%d yolcunun evrakına bakılmadı" % unchecked)
+		fine(mini(unchecked * FINE_SLIPPED, FINE_SLIPPED_MAX), "Evrakına bakılmayan %d sorunlu yolcu" % unchecked)
+	for level: Array in DIRTY:
+		if hygiene < level[0]:
+			fine(level[1], "Vagonlar pis (temizlik %d/100)" % roundi(hygiene))
+			break
 
 
 func _show_report(station_name: String, timing: String) -> void:
@@ -945,7 +1033,7 @@ func _show_report(station_name: String, timing: String) -> void:
 	_report_from = ledger.size()
 	lines.append("")
 	lines.append("Bugünkü ceza/ikramiye toplamı: %+d kr   •   Bahşiş: %d kr" % [ledger_total(), orders.money])
-	lines.append("Trenin kasası: %d kr   •   Sefer kotası: %d kr" % [cash, quota])
+	lines.append("Trenin kasası: %d kr   •   Sefer kotası: %d kr   •   Temizlik: %d/100" % [cash, quota, roundi(hygiene)])
 	page("report", "%s İSTASYONU" % UI.upper(station_name), "\n".join(lines), "Devam", _leave_report, true)
 
 
@@ -1003,7 +1091,7 @@ func ring(title: String, text: String, people: Array = []) -> void:
 
 
 func _update_intercom(delta: float) -> void:
-	var ringing := not messages.is_empty()
+	var ringing: bool = not messages.is_empty() and train.powered("kabin")      # elektriksiz çalmaz
 	train.intercom_lamp.visible = ringing and fmod(Time.get_ticks_msec() / 1000.0, 0.7) < 0.4
 	if not ringing:
 		return
@@ -1019,6 +1107,9 @@ func _update_intercom(delta: float) -> void:
 
 
 func answer_intercom() -> void:
+	if not train.powered("kabin"):
+		notify(NO_POWER % "İnterkom", 4.0)
+		return
 	if messages.is_empty():
 		notify("İnterkomdan yalnız parazit geliyor.")
 		return
@@ -1031,6 +1122,9 @@ func answer_intercom() -> void:
 
 ## Yazıcıdaki ilanları cebe koyar.
 func take_posters() -> void:
+	if not train.powered("kabin"):
+		notify(NO_POWER % "Yazıcı", 4.0)
+		return
 	if printed.is_empty():
 		notify("Yazıcı boş. İlanlar interkom emriyle gelir.")
 		return
@@ -1159,6 +1253,7 @@ func shoot(origin: Vector3, direction: Vector3, shooter = player) -> void:
 	best.evaluated = true
 	boarding.on_shot(best)
 	best.fall()
+	cross_out(best, "ÖLDÜRÜLDÜ")
 	if best.papers["problem"] != "":
 		fine(FINE_SHOOT_UNARMED, "Silah çekmemiş yolcuya ateş edildi")
 		return

@@ -79,12 +79,14 @@ Bilmen gerekenler:
 | 2 / 3 / 4 | Yanındaki eşyalar, aldığın sırayla: ilk yardım, cıvata, yedek parça, ampul, tahta (aynı tuş yerine koyar) |
 | İlk yardım eldeyken | **Sağ tık basılı** kendine, **sol tık basılı** arkadaşına ya da yaralı yolcuya |
 | 1 / 2 | Evrak bakarken: **GEÇEBİLİR** / **İNDİR** |
-| C | Emir defteri (kurallar, yasak milletler, arananlar, mühürler, cezalar) |
+| C (basılı) | Çömel: yavaş yürürsün, kurşundan korunursun |
+| J | Dedektif defteri: kanıtlar ve şüpheliler |
+| K | Emir defteri (kurallar, yasak milletler, arananlar, mühürler, cezalar) |
 | N | Gazete |
 | B | Cepteki aranan ilanları (fotoğraflı) |
 | L | Belindeki gaz lambası |
 | X | Tabanca (1 ile aynı) |
-| Q | Elindekini bırak: 2/3/4 ile aldığın eşya ve tepsi (depoya döner), koli, çuval, yangın tüpü |
+| Q | Elindekini bırak: 2/3/4 ile aldığın eşya ve tepsi (depoya döner), koli, çuval, yangın tüpü, kürek |
 | O | Grafik: Akıcı / Dengeli / Güzel |
 | R / F | Gaz aç / kapat |
 | T / G | Fren sık / bırak |
@@ -99,9 +101,9 @@ Gaz ve fren kollarına bakıp sol tık (artır) / sağ tık (azalt) da yapabilir
 ## Bir gün nasıl geçer
 
 1. **Haydarpaşa:** Yolcular önce valizlerini **valiz vagonuna** bırakır, sonra oturur. Binerken kontrol yok. İstersen perona inip ikmal yap.
-2. **Yola çık:** Ocağa kömür at (kapağı aç → arkadan kömür al → ocağa at),
+2. **Yola çık:** Arka kapının yanında asılı **küreği** al (**E**), ocağa kömür at (kapağı aç → arkadan kömür al → ocağa at),
    kabindeki **düdük ipine tıkla** (ya da **H**): kapılar kapanır. **R** ile gaz ver; tren kımıldayınca yol süresi başlar.
-3. **Evrak kontrolü:** Yolcular oturunca her birine bakıp **E**. Kimliği ve bileti
+3. **Evrak kontrolü:** Koltukların en az %70'i doludur, en çok beşte biri sorunludur. Hepsine bakman gerekmez; gözüne takılana bakıp **E**. Kimliği ve bileti
    incele, istersen soru sor, sonra **1** ya da **2**. İndirdiklerini sıradaki durakta jandarma alır.
 4. **İzmit → Eskişehir → Haydarpaşa:** Duraklar arası yaklaşık 5 km. Her ayak için
    ilk gece 5 dakika 55 saniye var, her gece 4 sn kısalır (en az 5 dakika 5 saniye).
@@ -139,7 +141,7 @@ Aynı soruyu istediğin kadar sorabilirsin; "Dedim ya!" der ama yine cevaplar.
 | Aranan şahıs | 1. gün |
 
 Yedi millet var: Osmanlı, Almanya, Avusturya-Macaristan, Bulgaristan, İngiltere,
-Fransa, Rusya. Kimin yasak olduğu savaşın gidişine göre değişir: **C** ile bak.
+Fransa, Rusya. Kimin yasak olduğu savaşın gidişine göre değişir: **K** ile bak.
 
 ## Casusu yakalamak
 
@@ -157,7 +159,8 @@ Heyecanlı konuşan herkes casus değildir. Kaçırırsan durak raporunda ipucun
 
 Gece emrini dinleyince ilanlar interkomun altındaki **yazıcıdan** çıkar. **E** ile al, cebine
 girer. **B** ile aç; yolcunun yüzüne bakarken de açık kalır. Bazı günler İzmit'ten sonra
-üçüncü bir ilan gelir. Sahte adla gezebilirler: isme değil fotoğrafa güven.
+üçüncü bir ilan gelir. Sahte adla gezebilirler: sahte ad gerçeğine benzer (Mehmet yerine Mahmut).
+Yakaladığın ya da öldürdüğün arananın ilanına **kırmızı çizik** atılır.
 
 1. **1** ile tabancanı çek, yolcuya bakıp **E**: "Eller yukarı!"
 2. Teslim olursa 6 saniye içinde **E'yi basılı tut**: kelepçele. Silah çekerse vur.
@@ -167,10 +170,25 @@ Kelepçelemezsen tren yola çıktıktan 80–150 saniye sonra bela çıkarır (i
 
 | Aranan | Ne yapar |
 |---|---|
-| Seri katil | Yolcuları yaralamaya başlar, sana da nişan alır. İki isabet ister (+20) |
+| Seri katil | Kimse bakmazken yolcu öldürür (aşağıya bak) |
 | Hırsız | Depoya gidip bir rafı soyar |
 | Düşman ajanı | Sigortaları indirir, makineyi bozar |
 | Savaş kaçağı | İmdat frenini çekip trenden atlar (ceza 8) |
+
+## Seri katil ve dedektiflik
+
+Çoğu gün trende bir seri katil vardır. Çoğunun **adı bilinmez**; ilanda eski bir fotoğrafı durur. Saçını boyamış,
+bıyık, sakal ya da gözlüğünü değiştirmiştir. Cinsiyeti, ten rengi ve **yüzündeki iz** (ben ya da yara) aynı kalır.
+
+1. Vagonda hiçbir oyuncu yokken birini öldürür, yerine oturur. Ayak başına en çok iki cinayet.
+2. Cesedi bulunca **E** ile incele: merceği karanlıkta gezdir, saklı iki kanıtı bul (saç teli, iplik, cinayet aleti,
+   ayak izi, bilet koçanı, gözlük kılıfı).
+3. Yolculara **"Cinayet anında ne gördün?"** diye sor. Masumlar doğru söyler, katil yalan söyler. Cinayet aleti
+   katilin mesleğini ele verir ("Neden gidiyorsun?").
+4. **J** ile defteri aç: resme tıkladıkça temiz (✕) ya da şüpheli (?) olur. İşaretler arkadaşlarınla ortaktır.
+5. Emin olunca tabancayla "Eller yukarı!", sonra kelepçe: **+35 kuruş**. Direnirse çatışırsınız.
+
+Kurbanının başındayken yakalarsan silahına sarılır. Her ölü 5 kuruş, katil trenden inip kaybolursa 12 kuruş ceza.
 
 ## Sigortalar
 
@@ -180,23 +198,23 @@ Kabinin arka duvarında sekiz sigorta var; her birine bakıp **E**:
 |---|---|
 | FENER | Yol karanlık; 40 km/sa üstünde uzun süre gidersen 5 kuruş ceza |
 | SİLECEK | Ön camları yağmur kaplar |
-| KABİN | Lokomotif kabini kararır |
+| KABİN | Kabin kararır; **interkom, ilan yazıcısı, telsiz ve megafon susar** |
 | VAGON 1, VAGON 2, VIP, BAR | O vagonda evrak okunmaz |
 | VALİZ | Valiz vagonu kararır |
 | PERSONEL | Mutfak kararır, tost makinesi ve **buzdolabı** çalışmaz |
 | DEPO | Depo kararır |
 
-Sigortalar yalnız jeneratör zayıflayınca atar; panelden geri kaldır.
+Sigortalar yalnız jeneratör zayıflayınca atar; panelden geri kaldır. Kapalı her sigorta kömür tüketimini %2,5 azaltır.
 
 ## Jeneratör
 
-Sigorta panosunun altında; gücünü ocaktan alır, üstündeki ekranda yazar.
+Sigorta panosunun altında; gücünü ocaktan alır, üstündeki **0–100 saatinde** görünür.
 
 | Ocaktaki kömür | Elektrik |
 |---|---|
-| %50 ve üstü | GÜÇ TAMAM: hiçbir sigorta atmaz |
-| %50 – %20 | DÜŞÜK GÜÇ: arada sigorta atar, %20'ye yaklaştıkça sıklaşır, ışıklar kısılır |
-| %20 ve altı | GÜÇ YOK: bütün trende elektrik kesilir |
+| %50 ve üstü | Yeşil: hiçbir sigorta atmaz |
+| %50 – %20 | Sarı: arada sigorta atar, %20'ye yaklaştıkça sıklaşır, ışıklar kısılır |
+| %20 ve altı | Kırmızı: bütün trende elektrik kesilir |
 
 ## Buhar basıncı ve cıvatalar
 
@@ -258,11 +276,12 @@ yenisini tak, camı kapat, vidaları sık.
 
 ## Kasa, kota ve ikmal
 
-Trenin kendi parası depo vagonundaki **kasada** durur. Her sabah içine **30 kuruş** avans konur.
+Trenin kendi parası depo vagonundaki **kasada** durur. Her sabah kalan paranın üstüne **20 kuruş** şirket yardımı eklenir.
 
 - Aldığın mal, kömür ve hamal parası kasadan ödenir. Yolculara sattığın her şeyin parası kasaya girer; bahşiş senindir.
 - Sefer sonunda kasada **kota** kadar para olmalı: ilk gün 40 kuruş, her gün 3 fazlası (en çok 80).
-  Eksik kalan **maaşından kesilir**, artanı trende birikir: onunla yükseltme alırsın.
+  Artanı trende birikir: onunla yükseltme alırsın.
+- Kota dolmazsa eksiği **maaşından kesilir** ve interkomdan ihtar gelir. Bu iki kez olabilir; **üçüncüde işten atılırsın**, oyun biter.
 
 Depoda üç katlı raflar var; her kutunun üstünde resmi ve adedi yazar. Mal ve tenderdeki kömür
 gerçekten azalır, biter. Peron deposundaki levhalarda fiyatı ve trende o maldan kaç tane kaldığı yazar
@@ -276,7 +295,7 @@ gerçekten azalır, biter. Peron deposundaki levhalarda fiyatı ve trende o mald
 
 Hazır olunca kabinde düdüğü çal: kapılar kapanır. Perondayken, hamallar ya da ustalar çalışırken kapanmaz.
 
-**Bekleme süresi:** duraklarda 1 dakika, ilk kalkışta 80 saniye. Yolcular binince solda geri sayar,
+**Bekleme süresi:** duraklarda 1 dakika, ilk kalkışta 80 saniye. Yolcular binince sağ üstte geri sayar,
 tren kımıldayana kadar işler (Cer Atölyesi'ndeyken durur). Geçersen
 6 kuruş ceza yersin, sonra her 45 saniyede bir 6 kuruş daha.
 Yolda kömürün tamamen biterse 10 kuruşa yardım gelir.
@@ -337,8 +356,8 @@ hangi sapmaya gireceğini söyler. Cevap vermezsen haberin olmaz.
 
 | Sorun | Ne yapmalı | Yapmazsan |
 |---|---|---|
-| Kütük | Makası elle çevir, sapmaya gir. Ya da önünde yavaşça dur, burundan elle temizle | Hızlı çarparsan ağır hasar |
-| Heyelan | Sapması yok: önünde yavaşça dur, burundan elle temizle | Hızlı çarparsan ağır hasar |
+| Kütük | Makası elle çevir, sapmaya gir. Ya da önünde dur, kürekle temizle | Hızlı çarparsan ağır hasar |
+| Heyelan | Sapması yok: önünde dur, kürekle temizle | Hızlı çarparsan ağır hasar |
 | Yıkık köprü | Mutlaka sapmaya gir | Tren uçurumun kenarından çekilir, ağır hasar ve masraf |
 | Haydut pususu | Sapmaya gir | Yolu söküp treni durdurur, depoyu soyarlar; sonra rayı sen onarırsın |
 | Raylarda buz | Sapması yok: 35 km/sa altında geç | Tren kayar, hasar alır |
@@ -346,26 +365,36 @@ hangi sapmaya gireceğini söyler. Cevap vermezsen haberin olmaz.
 
 Bunların hiçbiri tek başına oyunu bitirmez.
 
+**Kürekle temizlemek:** engele değmen gerekmez, 30 metre kala durman yeter. Kabinden küreği al, trenden in,
+engele yürü, bakıp **E'yi basılı tut**. İşin bitince **Q** ile yerine asarsın.
+
+## Dış kapılar
+
+Yolcu vagonlarının iki yanındaki, valiz, depo ve bar vagonlarının sağındaki dış kapılar her zaman **E** ile açılır.
+Tren **dururken** kapı eşiğine bakıp **E** ile inersin; trenin çevresinde yürüyüp herhangi bir kapıdan binebilirsin.
+
 ## Pusu, karartma ve megafon
 
 Kabinde sağ önde bir **mikrofon**, her vagonda bir **megafon** var. Mikrofona **E**:
 1 "Yere yatın", 2 "Sıkı tutunun", 3 "Tehlike geçti".
 
-Bazı ayaklarda habersiz **pusuya** düşersin (ilk gece İzmit–Eskişehir arasında mutlaka). İlk uyarıdan ateşe kadar
-yalnız **13 saniyen** var, sonraki günler 9'a iner:
+Bazı ayaklarda **pusu** vardır (ilk gece İzmit–Eskişehir arasında mutlaka). Ekrana uyarı çıkmaz: yaklaşık iki blok
+önceden **telsiz** söyler, cevap verince o ray haritada **kırmızıyla** taranır. Hava saldırısı da öyle.
 
-1. Arka duvardaki panodan **yanan bütün ışıkları** söndür.
-2. Mikrofondan **"Yere yatın"** de. Demezsen yolcular yaralanabilir.
-3. O ray bloğu bitene kadar ışık yakma; tek lamba yakarsan yeniden ateş ederler.
-4. Bitince ışıkları aç ve **"Tehlike geçti"** de. Kimse yaralanmadıysa 5 kuruş ikramiye alırsın.
+1. Oraya girmeden mikrofondan **"Yere yatın"** de. (Kabin sigortası kapanınca megafon çalışmaz.)
+2. Arka duvardaki panodan **yanan bütün ışıkları** söndür. Bloğa girince ateşe kadar 13 saniye var, sonraki günler 9'a iner.
+3. **C** ile çömel: ayakta duran makiniste kurşun gelir.
+4. O ray bloğu bitene kadar ışık yakma; tek lamba yakarsan yeniden ateş ederler.
+5. Bitince ışıkları aç ve **"Tehlike geçti"** de. Kimse yaralanmadıysa 5 kuruş ikramiye alırsın.
 
-Tehlike yokken "Yere yatın" dersen 2 kuruş ceza yersin.
+Yakında tehlike yokken "Yere yatın" dersen 2 kuruş ceza yersin.
 
 **Kırık camlar:** kurşun ve bomba camları kırar. Yolcular üşümeye başlar, kapatmazsan 3 kuruş ceza gelir ve
 45 saniyede bir tekrarlar. Depodan **tahta** al, kırık cama bakıp **E**: tahtaları çak.
 
 ## Can ve ilk yardım
 
+Canın sol üstte görünür. Azaldıkça ekranın çevresi kararır.
 Kurşun yersen canın gider ve **kanamaya** başlarsın. Depodan ilk yardım çantası al
 (cebe 2 tane), **2** ile eline al, **sağ tıkı basılı tut**. Sarmazsan kan kaybından ölürsün.
 
@@ -401,7 +430,10 @@ Yangın %100 olursa bütün tren yanar ve oyun biter (yaklaşık 50 saniye).
 
 | Durum | Kuruş |
 |---|---|
-| Evrakına bakılmayan yolcu | 4 (evrakı bozuksa +6) |
+| Hiç bakmadığın bozuk evraklı yolcu | 4 (bir durakta en çok 16) |
+| Öldürülen her yolcu | 5 |
+| Yakalanmadan inen seri katil | 12 |
+| Pis vagon (temizlik 70 / 40 altı) | 4 / 8 |
 | Bozuk evraka "geçebilir" demek | 10 |
 | Düzgün yolcuyu indirmek | 8 |
 | Durağı geçmek | 15 |
@@ -432,7 +464,7 @@ gidişatını oradan öğrenirsin.
 - Bazı sorunlu yolcular "İNDİR" deyince **silah çeker** ve 1,8 saniye sonra ateş
   etmeye başlar. **1**, nişan al, sol tık. Hareket edersen ya da koltukların arkasına geçersen daha zor vurur.
 - İkinci günden itibaren bazı seferlerde ayrıca bir **hırsız** arka balkondan depoya girer.
-  "Tıkırtı" uyarısını duyunca en arka vagona git ve **E** ile yakala.
+  "Tıkırtı" uyarısını duyunca en arka vagona git ve **E** ile yakala, teslim olunca **E'yi basılı tutup kelepçele** (+8).
   Tabancan elindeyse teslim olma ihtimali artar, ama silah çekebilir de.
 - **Mermi:** şarjör 6 mermi alır, yanında en çok 3 yedek şarjör taşırsın. Güne bir yedekle başlarsın.
   Yenisi depoda arkadaki tezgâhın üstünde, bir de peron deposunda. Mermi bitince kendisi doldurur; **R** ile de olur.
@@ -443,8 +475,12 @@ gidişatını oradan öğrenirsin.
 
 - Durağı geçtiysen: tren dururken **YÖN** kolunu değiştirip geri gel.
 - Kabinde değilken vagonlardaki **imdat freni** ile treni durdurabilirsin.
-- Geçmesine izin verdiğin yolcular, tren **ilerlerken** sipariş verir. Götürmezsen ceza yok; götürürsen para,
+- Yolcular, evrakına bakılmamış olanlar da, tren **ilerlerken** sipariş verir. Durağa 250 m kala yeni sipariş gelmez, eskiler durur. Götürmezsen ceza yok; götürürsen para,
   çabuk götürürsen bahşiş kazanırsın. Siparişi bekleyen yolcunun evrakına da bakabilirsin.
+- **Tepsi:** yemek ya da içecek isteyen yolcu, öndeki koltuğun sırtındaki tepsiyi açar. Tepsiye (ya da yolcuya) bakıp **E**
+  ile koy; yolcu yere yatmışken de olur. Gazete, battaniye, yastık ve puro eline verilir.
+- **Çöp:** yemeğini bitiren çöpünü tepside bırakır. **E** ile topla (en çok 8), depo vagonunun arkasındaki **büyük çöp
+  kutusuna** at. Dörtten fazla çöp kalırsa temizlik puanı düşer; kutunun üstünde ve durak raporunda yazar.
 
 ## Ev ve aile
 
@@ -457,7 +493,7 @@ Masraflar her gün biraz artar; kışın yakacak pahalanır. Soğuk ya da
 aç geçen geceler hastalık getirir.
 
 **Oyun şunlarda biter:** 3 gün üst üste açlık, 3 kez üst üste ödenmeyen kira,
-birinin ilaçsızlıktan ağırlaşması, canının bitmesi, iki suçsuzu vurmak ya da
+birinin ilaçsızlıktan ağırlaşması, kotanın üçüncü kez dolmaması, canının bitmesi, iki suçsuzu vurmak ya da
 söndürülemeyen yangın.
 
 Kampanya 10 gün sürer (Kasım 1914 – Ekim 1918).
@@ -482,9 +518,13 @@ Oyun her günün **başında** kendiliğinden kaydedilir. Gün ortasında ya da 
 | Kokteyl tarifleri, hangi malın ne istediği | `scripts/goods.gd` → `DRINKS`, `NEEDS` |
 | Haydarpaşa garı, ustalar, vinç | `scripts/workshop.gd` |
 | Tamir oyunları | `scripts/repair_ui.gd` |
-| Valizde silah ihtimali | `scripts/papers.gd` → `WEAPON_CHANCE`, `PERMIT_CHANCE` |
+| Valizde silah ihtimali | `scripts/papers.gd` → `WEAPON_SHARE`, `PERMIT_CHANCE` |
+| Trenin doluluğu, sorunlu yolcu payı | `scripts/boarding.gd` → `fill`, `BAD_SHARE` |
+| Seri katil: sıklık, kanıt, ödül | `scripts/murder.gd` en üstteki sabitler; `scripts/day.gd` → `KILLER_DAYS`, `SECRET_SHARE` |
+| Çöp ve temizlik | `scripts/day.gd` → `TRASH_FREE`, `TRASH_COST`, `DIRTY` |
 | Malların alış fiyatı | `scripts/goods.gd` → `COST` |
-| Sorunlu yolcu ve casus oranı | `scripts/papers.gd` → `PROBLEM_CHANCE`, `SPY_SHARE` |
+| Sorunluların ne kadarı casus | `scripts/papers.gd` → `SPY_SHARE` |
+| Benzer sahte adlar | `scripts/data.gd` → `TWINS` |
 | Yolcuların sözleri, casus ipuçları, trenin adı | `scripts/talk.gd` |
 | Yanma süresi, yangın hızı, tüp gücü | `scripts/kitchen.gd` en üstteki sabitler |
 | Sis, yağmur, şimşek sıklığı | `scripts/weather.gd` en üstteki sabitler |
@@ -502,7 +542,7 @@ Oyun her günün **başında** kendiliğinden kaydedilir. Gün ortasında ya da 
 | Ses dosyaları | `sesler` klasörü (`lokomotif.ogg` değişirse `sounds.gd` içindeki `CHUFFS` anları da değişmeli) |
 | Gazete fotoğrafları | `resimler/gun1.png` … `gun10.png` (yerine kendi resmini koyabilirsin) |
 | Pişme süreleri, fiyatlar | `scripts/goods.gd` |
-| Günler, yolcu sayısı, manşetler, emirler, isimler | `scripts/data.gd` |
+| Günler, manşetler, emirler, isimler | `scripts/data.gd` |
 | Maaş, pahalılık, aile istekleri, masraflar | `scripts/state.gd` |
 | Hırsız süresi, silaha tepki süresi | `scripts/events.gd` en üstteki sabitler |
 | Mermi, başlangıç şarjörü | `scripts/player.gd` → `AMMO`, `START_CLIPS` |

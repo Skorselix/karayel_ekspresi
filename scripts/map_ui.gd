@@ -75,6 +75,21 @@ class MapView extends Control:
 			_name(track.block_name(block), spot(mid, -25.0), 13, Color(0.75, 0.12, 0.08) if block == here and not side else LINE)
 			if line >= 0:
 				_name(track.side_name(line), spot(mid, 41.0), 13, Color(0.1, 0.45, 0.15) if side else LINE.lightened(0.2))
+		# Telsizin bildirdiği ateş bölgeleri: kırmızı kalemle taranır
+		var zones: Array = []
+		if not day.war.raid.is_empty() and day.war.raid.get("known", false):
+			zones.append([day.war.raid["block"], "PUSU"])
+		if event.get("type", "") == "hava" and event["known"]:
+			zones.append([event["block"], "HAVA SALDIRISI"])
+		for zone: Array in zones:
+			var from: float = track.block_start(zone[0])
+			_arc(from, from + track.block_length, Color(0.9, 0.04, 0.02, 0.33), 30.0 * k)
+			_arc(from, from + track.block_length, Color(0.85, 0.03, 0.02), 6.0 * k)
+			for i in 9:
+				var o: float = from + track.block_length * (i + 0.5) / 9.0
+				draw_line(spot(o, -14.0 * k), spot(o + 40.0, 14.0 * k), Color(0.85, 0.03, 0.02), 2.0 * k)
+			if not small:
+				_name(zone[1], spot(from + track.block_length / 2.0, -52.0), 15, Color(0.8, 0.03, 0.02))
 		for i in track.stations.size():
 			var at: Vector2 = spot(track.stations[i]["offset"])
 			draw_circle(at, 9.0 * k, LINE)
@@ -85,7 +100,7 @@ class MapView extends Control:
 					draw_string(get_theme_default_font(), at + Vector2(15, 4), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, LINE)
 				else:
 					_name(title, spot(track.stations[i]["offset"], 28.0), 16, LINE)
-		if not event.is_empty() and event["known"]:
+		if not event.is_empty() and event["known"] and event["type"] != "hava":
 			var at := spot(event["at"])
 			var red := Color(0.8, 0.05, 0.03)
 			for d: Vector2 in [Vector2(9, 9), Vector2(9, -9)]:
@@ -221,7 +236,9 @@ func _update_side() -> void:
 		text += "\n⚠ %s: %s" % [track.block_name(event["block"]), day.roads.TITLES[event["type"]]]
 		if event["line"] >= 0:
 			text += "\nÇözüm: %s sapması. İşaretle, makasın önünde dur, inip kolu çevir." % track.side_name(event["line"])
-	elif day.roads.calling:
+	if not day.war.raid.is_empty() and day.war.raid.get("known", false):
+		text += "\n⚠ %s: PUSU. Işıklar sönük, herkes yerde geçilecek." % track.block_name(day.war.raid["block"])
+	if day.roads.calling and day.train.powered("kabin"):
 		text += "\nTelsiz çağırıyor!"
 	_info.text = text
 	for i in _switches.size():
@@ -229,7 +246,7 @@ func _update_side() -> void:
 		var id: int = _switches[i][1]
 		b.text = "%d   %s yerine %s:  %s" % [i + 1, track.block_name(track.side_blocks[id]), track.side_name(id), "MAKAS ÇEVRİLDİ" if track.side_on[id] else ("işaretli" if day.roads.marks[id] else "işaretle")]
 		b.modulate = Color(0.7, 1.0, 0.7) if track.side_on[id] else (Color(1.0, 0.85, 0.5) if day.roads.marks[id] else Color.WHITE)
-	_radio_button.visible = day.roads.calling
+	_radio_button.visible = day.roads.calling and day.train.powered("kabin")
 
 
 func update(delta: float) -> void:

@@ -118,6 +118,8 @@ const SOLD := ["cay", "cay", "kahve", "kahve", "simit", "simit", "tost", "tost",
 const SOLD_RICH := ["havyar", "havyar", "cikolata", "puro", "kahve", "kebap", "baklava", "doner", "hamburger", "sutlac",
 		"k_raki", "k_konyak", "k_sampanya", "k_martini", "k_manhattan", "k_cinfiz", "k_kokteyl"]
 const RICH_PRICE := 1.5
+## Tepsiye konmaz, eline verilir (gerisini tepsisinden yer, sonra çöpü kalır).
+const BY_HAND := ["gazete", "battaniye", "yastik", "puro"]
 
 
 ## Mal nerede durur: "dolap" (buzdolabı), "bar", "depo".

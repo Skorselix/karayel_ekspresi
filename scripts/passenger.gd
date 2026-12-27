@@ -62,6 +62,9 @@ var carrying := false
 var duck_goal := false         # koltuğun önünde yere yatmış
 var duck_in := 0.0            # kaç sn sonra yatar / kalkar
 var _duck := 0.0
+var eating := false            # önündeki tepsiden yiyor
+var crouching := false         # arkadaş çömelmiş yürüyor
+var _crouch := 0.0
 var _case: Node3D             # elindeki valiz
 var _marker: Label3D
 # --- İnternetten oynarken ---
@@ -77,6 +80,10 @@ var _net_moving := false
 var _net_fall := 0.0
 var _want: Label3D
 var _hold_node: Node3D
+var _statues := {}            # kıpırdamadan duran gövde: tek parça çizilir (hız için) "otur" / "ayakta" -> mesh
+var _frozen := ""
+var _still := 0
+var _limbs: Array = []        # heykelin yerine geçtiği parçalar
 var _sack: Node3D
 var _rifle: Node3D
 
@@ -143,6 +150,13 @@ func setup(rng: RandomNumberGenerator, sitting: bool, the_look: Dictionary = {})
 		for side: float in [-1.0, 1.0]:
 			U.mesh(head, ring, Vector3(0.047 * side, 0.008, -0.146), frame, Vector3(PI / 2.0, 0, 0))
 		U.box(head, Vector3(0.022, 0.007, 0.007), Vector3(0, 0.012, -0.146), frame)
+	match int(look.get("mark", 0)):      # ben ya da yara izi (sol yanak: x eksi)
+		1, 2:
+			U.sphere(head, 0.011, Vector3(-0.07 if look["mark"] == 1 else 0.07, -0.04, -0.108), dark)
+		3:
+			U.box(head, Vector3(0.011, 0.075, 0.012), Vector3(-0.055, 0.04, -0.134), U.mat(Color(0.52, 0.16, 0.13)), Vector3(0, 0, 0.5))
+		4:
+			U.box(head, Vector3(0.011, 0.07, 0.012), Vector3(0.078, -0.03, -0.108), U.mat(Color(0.52, 0.16, 0.13)), Vector3(0, 0.6, -0.7))
 	if rich:
 		_dress_up(female)
 	if thief:      # kasket ve yüz mendili
@@ -268,6 +282,7 @@ func set_marker(text: String, color: Color = Color.WHITE) -> void:
 	if _marker == null:
 		_marker = U.label(head, text, Vector3(0, 0.27, 0), 0.0035)
 		_marker.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		_marker.visibility_range_end = 11.0      # uzaktakilerin işareti çizilmez
 	_marker.text = text
 	_marker.modulate = color
 
@@ -395,6 +410,8 @@ const LOOT := 16
 const FACING := 32
 const DUCK := 64
 const CASE := 128
+const EAT := 256
+const CROUCH := 512
 
 
 ## parent: 0.. vagon numarası, -1 dünya. Trende yürüyenler (hırsız) raylı konumla gider.
@@ -403,7 +420,7 @@ func net_state(parent: int) -> Array:
 	if is_walking() and _delay <= 0.0 and _sit <= 0.0 and _fall <= 0.0:
 		bits |= MOVING
 	for pair: Array in [[armed_now, ARMED], [hands_up, HANDS], [cuffed, CUFFS], [has_loot, LOOT], [facing_player, FACING],
-			[duck_goal and duck_in <= 0.0, DUCK], [_case != null, CASE]]:
+			[duck_goal and duck_in <= 0.0, DUCK], [_case != null, CASE], [eating, EAT]]:
 		if pair[0]:
 			bits |= pair[1]
 	var load_kind := ""
@@ -439,6 +456,7 @@ func net_apply(s: Array, train) -> void:
 		show_loot(bits & LOOT != 0)
 	facing_player = bits & FACING != 0
 	duck_goal = bits & DUCK != 0
+	eating = bits & EAT != 0
 	if (bits & CASE != 0) != (_case != null):
 		hold_case(bits & CASE != 0)
 	_sit_goal = s[7]
@@ -473,8 +491,9 @@ func _show_want(item: String) -> void:
 
 
 ## Arkadaşın karakteri: trende (x, s) konumunda durur. what: elindeki.
-func net_mate(train, at: Vector2, yaw: float, lift: float, moving: bool, seated: bool, down: bool, what: String) -> void:
+func net_mate(train, at: Vector2, yaw: float, lift: float, moving: bool, seated: bool, down: bool, what: String, crouch: bool = false) -> void:
 	puppet = true
+	crouching = crouch
 	if rail_train == null or rail_pos.distance_to(at) > 4.0:
 		rail_pos = at
 		_net_lift = lift
@@ -594,6 +613,7 @@ func _tilt() -> float:
 
 
 func _update_duck(delta: float) -> void:
+	_crouch = move_toward(_crouch, 1.0 if crouching and _sit < 0.1 else 0.0, delta * 5.0)
 	duck_in = maxf(duck_in - delta, 0.0)
 	if duck_in <= 0.0:
 		_duck = move_toward(_duck, 1.0 if duck_goal and _fall <= 0.0 else 0.0, delta * 2.4)
@@ -638,9 +658,87 @@ func _advance_rail(delta: float) -> void:
 		_finish()
 
 
+## Kıpırdamadan oturan ya da bekleyenin gövdesi, kolları ve bacakları tek mesh'e toplanır.
+func _freeze(pose: String) -> void:
+	_frozen = pose
+	body.rotation = Vector3.ZERO
+	if not _statues.has(pose):
+		var verts := PackedVector3Array()
+		var normals := PackedVector3Array()
+		var colors := PackedColorArray()
+		var index := PackedInt32Array()
+		var paint: Material = null
+		_limbs.clear()
+		var parts: Array = [body, _arms[0], _arms[1]]
+		for leg: Array in _legs:
+			parts.append_array(leg)
+		for part: Node3D in parts:
+			var xf := part.transform
+			var up: Node = part.get_parent()
+			while up != self:
+				xf = up.transform * xf
+				up = up.get_parent()
+			for mi in part.get_children():
+				if not mi is MeshInstance3D or not mi.mesh is ArrayMesh or not mi.material_override is StandardMaterial3D or not mi.material_override.vertex_color_use_as_albedo or mi.material_override.metallic > 0.3:
+					continue
+				var a: Array = mi.mesh.surface_get_arrays(0)
+				var base := verts.size()
+				var at: Transform3D = xf * mi.transform
+				verts.append_array(at * (a[Mesh.ARRAY_VERTEX] as PackedVector3Array))
+				normals.append_array(Transform3D(at.basis, Vector3.ZERO) * (a[Mesh.ARRAY_NORMAL] as PackedVector3Array))
+				colors.append_array(a[Mesh.ARRAY_COLOR])
+				for i: int in a[Mesh.ARRAY_INDEX]:
+					index.append(base + i)
+				paint = mi.material_override
+				_limbs.append(mi)
+		if verts.is_empty():
+			return
+		var out := []
+		out.resize(Mesh.ARRAY_MAX)
+		out[Mesh.ARRAY_VERTEX] = verts
+		out[Mesh.ARRAY_NORMAL] = normals
+		out[Mesh.ARRAY_COLOR] = colors
+		out[Mesh.ARRAY_INDEX] = index
+		var mesh := ArrayMesh.new()
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, out)
+		var statue := MeshInstance3D.new()
+		statue.mesh = mesh
+		statue.material_override = paint
+		add_child(statue)
+		_statues[pose] = statue
+	_statues[pose].visible = true
+	for limb: MeshInstance3D in _limbs:
+		limb.visible = false
+
+
+func _thaw() -> void:
+	_still = 0
+	if _frozen == "":
+		return
+	if _statues.has(_frozen):
+		_statues[_frozen].visible = false
+	_frozen = ""
+	for limb: MeshInstance3D in _limbs:
+		limb.visible = true
+
+
 func _pose(moving: bool) -> void:
+	var calm := not moving and _fall <= 0.0 and _duck <= 0.0 and _crouch <= 0.0 and order.is_empty() and not eating and not armed_now \
+			and not hands_up and not cuffed and not carrying and _rifle == null and (_sit >= 1.0 or _sit <= 0.0) and holding == ""
+	if not calm:
+		_thaw()
+	elif _still < 3:
+		_still += 1
+	else:
+		if _frozen == "":
+			_freeze("otur" if _sit > 0.5 else "ayakta")
+		head.rotation.x = 0.0
+		head.rotation.y = 0.0 if facing_player else sin(_time * 0.35 + _phase) * sin(_time * 0.13 + _phase * 2.0) * 1.1
+		return
 	var swing := sin(_stride) * 0.55 if moving else 0.0
 	var hip := lerpf(STAND_HIP, SIT_HIP, _sit) - 0.85 * (1.0 - cos(swing))   # ayaklar yerde kalsın
+	if _crouch > 0.0:
+		hip = lerpf(hip, 0.52, _crouch)
 	if _duck > 0.0:      # koltuğun önüne çömelir, başını kollarının arasına alır
 		hip = lerpf(hip, 0.3, _duck)
 	body.position = Vector3(0, hip, -0.34 * _duck)
@@ -683,9 +781,17 @@ func _pose(moving: bool) -> void:
 	elif hands_up:
 		for i in 2:
 			(_arms[i] as Node3D).rotation = Vector3(2.9, 0, (-0.25 if i == 0 else 0.25))
+	elif eating and _sit > 0.9:      # çatalı ağzına götürür
+		var bite := maxf(sin(_time * 1.9 + _phase), 0.0)
+		(_arms[1] as Node3D).rotation = Vector3(0.95 + 1.25 * bite, 0, -0.3 * bite)
+		(_arms[0] as Node3D).rotation = Vector3(0.85, 0, 0.15)
 	elif not order.is_empty() and _sit > 0.9:
 		(_arms[1] as Node3D).rotation = Vector3(2.85, 0, 0.25 + sin(_time * 7.0 + _phase) * 0.3)
 
+	if _crouch > 0.0 and _fall <= 0.0:
+		for i in 2:
+			(_legs[i][0] as Node3D).rotation.x += 1.25 * _crouch
+			(_legs[i][1] as Node3D).rotation.x -= 1.95 * _crouch
 	if _duck > 0.0:
 		for i in 2:
 			(_legs[i][0] as Node3D).rotation.x = lerpf((_legs[i][0] as Node3D).rotation.x, 1.35, _duck)
@@ -693,7 +799,7 @@ func _pose(moving: bool) -> void:
 			(_arms[i] as Node3D).rotation = (_arms[i] as Node3D).rotation.lerp(Vector3(2.5, 0, 0.45 if i == 0 else -0.45), _duck)
 	body.rotation.z = sin(_time * 6.0 + _phase) * 0.014 * train_rock * _sit
 	body.rotation.x = -0.35 * sin(minf(_fall / 0.7, 1.0) * PI) if _fall > 0.0 else 0.0
-	body.rotation.x -= 0.95 * _duck
+	body.rotation.x -= 0.95 * _duck + 0.45 * _crouch
 	head.rotation.x = -0.4 * _duck if _duck > 0.0 else sin(_time * 1.3) * 0.12 if status == "wounded" else 0.0
 	if moving or facing_player or armed_now or hands_up or cuffed or _fall > 0.0:
 		head.rotation.y = 0.0

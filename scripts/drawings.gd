@@ -48,6 +48,15 @@ class Portrait extends Control:
 					c + Vector2(-8, 19), c + Vector2(0, 18)]), hair)
 			draw_colored_polygon(PackedVector2Array([c + Vector2(0, 14), c + Vector2(9, 14), c + Vector2(17, 21),
 					c + Vector2(8, 19), c + Vector2(0, 18)]), hair)
+		match int(look.get("mark", 0)):      # yolcunun solu, bakana göre sağda
+			1:
+				draw_circle(c + Vector2(17, 12), 2.6, ink)
+			2:
+				draw_circle(c + Vector2(-17, 12), 2.6, ink)
+			3:
+				draw_line(c + Vector2(7, -16), c + Vector2(17, -1), Color(0.5, 0.16, 0.12), 2.6)
+			4:
+				draw_line(c + Vector2(-22, 6), c + Vector2(-12, 17), Color(0.5, 0.16, 0.12), 2.6)
 		if look["glasses"]:
 			var gold := Color(0.35, 0.25, 0.05)
 			for x: float in [-11.0, 11.0]:

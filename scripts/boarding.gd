@@ -7,7 +7,9 @@ const Papers = preload("res://scripts/papers.gd")
 const Builder = preload("res://scripts/train_builder.gd")
 
 const PLATFORM_Y := 1.3          # peron yüksekliği (yerden)
-const QUEUE_GAP := 0.9           # aynı kapıdan geçenler arası süre (sn)
+const QUEUE_GAP := 0.42           # aynı kapıdan geçenler arası süre (sn)
+const BAD_SHARE := Vector2(0.1, 0.18)   # binenlerin ne kadarı sorunlu (arananlar dahil, en çok beşte bir)
+const SPAWN_EVERY := 2           # kaç karede bir yolcu üretilir (takılmasın)
 const ROUTE := [1, 2, 0]         # sırayla uğranan duraklar; 0 = Haydarpaşa (hem ilk hem son)
 const JANDARMA_SPOT := Vector3(4.7, PLATFORM_Y, -7.0)   # durak ortasına göre
 
@@ -33,6 +35,10 @@ var _boarded := 0
 var _close_timer := 0.0
 var _bag_time := 0.0
 var _rng := RandomNumberGenerator.new()
+var _plan: Array = []            # üretilecek yolcular: spawn_one'ın girdileri
+var _tick := 0
+
+static var fill := Vector2(0.73, 0.84)   # kalkışta dolu koltuk payı
 
 
 func setup(the_track, the_train, the_day_data: Dictionary, people: bool = true) -> void:
@@ -102,47 +108,84 @@ func destinations(index: int) -> Array:
 	return ROUTE.slice(0, 2) if index == 0 else ROUTE.slice(ROUTE.find(index) + 1)
 
 
+## Durakta kaç kişi beklesin ki kalkışta koltukların en az %70'i dolu olsun?
+func crowd_for(index: int, rich: bool) -> int:
+	var total := 0
+	var staying := 0
+	for seat: Dictionary in train.seats:
+		if (seat["car_no"] > train.WAGON_COUNT) != rich:
+			continue
+		total += 1
+		var p = seat["person"]
+		if p != null and p.dest != index and p.status in ["new", "ok"]:
+			staying += 1
+	return maxi(ceili(total * _rng.randf_range(fill.x, fill.y)) - staying, 0)
+
+
+## Kalabalığı sıraya koyar; update() birkaç karede bir birini perona getirir. now: hemen hepsi.
+func plan_crowd(index: int, wanted: Dictionary, all_wanted: Array, now: bool = false) -> void:
+	for rich: bool in [false, true]:
+		var count := crowd_for(index, rich)
+		if not rich and not wanted.is_empty():
+			count = maxi(count, 1)
+		var bad := roundi(count * _rng.randf_range(BAD_SHARE.x, BAD_SHARE.y)) if not rich else int(_rng.randf() < 0.5)
+		for n in count:
+			var who: Dictionary = wanted if n == 0 and not rich else {}
+			_plan.append([index, who, all_wanted, rich, "bozuk" if n < bad else "temiz"])
+	if now:
+		while not _plan.is_empty():
+			_spawn_one.callv(_plan.pop_front())
+
+
 ## wanted: bu duraktan binecek aranan. all_wanted: eşkali kimseyle karışmasın diye hepsi.
 ## rich: VIP yolcular; yalnız VIP salonuna ve bara binerler.
 func spawn_waiting(index: int, count: int, wanted: Dictionary = {}, all_wanted: Array = [], rich: bool = false) -> void:
+	var special := _rng.randi_range(0, count - 1) if not wanted.is_empty() else -1
+	for n in count:
+		_spawn_one(index, wanted if n == special else {}, all_wanted, rich, "-")
+
+
+func _spawn_one(index: int, who: Dictionary, all_wanted: Array, rich: bool, kind: String) -> void:
 	var list: Array = waiting.get(index, [])
 	var center: float = track.stations[index]["offset"]
 	var dests := destinations(index)
+	if who.get("secret", false):      # izi sürülecek kadar uzun yolculuk etsin
+		dests = [dests[-1]]
 	var names: Array = dests.map(func(i): return track.stations[i]["name"])
-	var special := _rng.randi_range(0, count - 1) if not wanted.is_empty() else -1
-	for n in count:
-		# Kapıların denk geleceği yerlerin civarında beklerler
-		var along: float = [-20.0, -12.0, -5.0, 3.0][_rng.randi() % 4] + _rng.randf_range(-3.0, 3.0)
-		if rich:      # VIP salonu en arkada
-			along = -_rng.randf_range(54.0, 82.0 if train.has_wagon("bar") else 68.0)
-		var xf: Transform3D = track.transform_at(center + along)
-		var look := Papers.random_look(_rng)
-		var who: Dictionary = wanted if n == special else {}
-		if not who.is_empty():
-			look = who["look"].duplicate()
-		else:      # masum biri arananla aynı eşkalde olmasın
-			while all_wanted.any(func(w): return Papers.mug(w["look"]) == Papers.mug(look)):
-				look = Papers.random_look(_rng)
-		if rich:
-			look["rich"] = true
-		var person := Passenger.new()
-		add_child(person)
-		person.setup(_rng, false, look)
-		look["case"] = _rng.randi_range(0, 4)
-		person.papers = Papers.make(_rng, look, day_data, track.stations[index]["name"], names, who)
-		while rich and person.papers["inside"] != "":      # zenginin valizini uşağı taşır
-			person.papers = Papers.make(_rng, look, day_data, track.stations[index]["name"], names, who)
-		if rich:
-			person.papers["bag"] = false
-		if not who.is_empty():
-			person.papers["wanted"] = who
-		if person.papers["bag"]:
-			person.hold_case(true)
-		var to := names.find(person.papers["to"])
-		person.dest = dests[to] if to >= 0 else dests[_rng.randi() % dests.size()]
-		person.position = xf * Vector3(_rng.randf_range(2.8, 4.4), PLATFORM_Y, 0)
-		person.rotation.y = xf.basis.get_euler().y + PI / 2.0 + _rng.randf_range(-0.4, 0.4)
-		list.append(person)
+	# Kapıların denk geleceği yerlerin civarında beklerler
+	var along: float = _rng.randf_range(-24.0, 7.0)
+	if rich:      # VIP salonu en arkada
+		along = -_rng.randf_range(54.0, 82.0 if train.has_wagon("bar") else 68.0)
+	var xf: Transform3D = track.transform_at(center + along)
+	var look := Papers.random_look(_rng)
+	if not who.is_empty():
+		look = who["look"].duplicate()
+	else:      # masum biri arananla aynı eşkalde olmasın
+		while all_wanted.any(func(w): return Papers.mug(w["look"]) == Papers.mug(look)):
+			look = Papers.random_look(_rng)
+	if rich:
+		look["rich"] = true
+	var person := Passenger.new()
+	add_child(person)
+	person.setup(_rng, false, look)
+	look["case"] = _rng.randi_range(0, 4)
+	person.papers = Papers.make(_rng, look, day_data, track.stations[index]["name"], names, who, kind)
+	while rich and person.papers["inside"] != "":      # zenginin valizini uşağı taşır
+		person.papers = Papers.make(_rng, look, day_data, track.stations[index]["name"], names, who, kind)
+	if rich:
+		person.papers["bag"] = false
+	if not who.is_empty():
+		person.papers["wanted"] = who
+	if person.papers["bag"]:
+		person.hold_case(true)
+	var to := names.find(person.papers["to"])
+	person.dest = dests[to] if to >= 0 else dests[_rng.randi() % dests.size()]
+	person.position = xf * Vector3(_rng.randf_range(2.8, 5.2), PLATFORM_Y, 0)
+	person.rotation.y = xf.basis.get_euler().y + PI / 2.0 + _rng.randf_range(-0.4, 0.4)
+	var near: bool = train.cars[2]["node"].global_position.distance_to(person.position) < 420.0
+	person.visible = near
+	person.set_process(near)
+	list.append(person)
 	waiting[index] = list
 
 
@@ -241,6 +284,9 @@ func cull(train_pos: Vector3) -> void:
 
 
 func update(delta: float) -> void:
+	_tick += 1
+	if not _plan.is_empty() and _tick % SPAWN_EVERY == 0:
+		_spawn_one.callv(_plan.pop_front())
 	if not active or _alighting > 0 or _boarding > 0:
 		return
 	_close_timer += delta

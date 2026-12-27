@@ -6,25 +6,25 @@ const Data = preload("res://scripts/data.gd")
 const Draw = preload("res://scripts/drawings.gd")
 const Papers = preload("res://scripts/papers.gd")
 
-const HELP := """W A S D : yürü     Shift : koş     E ya da sol tık : kullan     Tab : yardım     O : grafik     Esc : ayarlar, ses
-1 : tabanca (sol tık ateş, R şarjör)     2 3 4 : yanındaki eşyalar     Q : bırak     L : gaz lambası     C : emirler     N : gazete     B : ilanlar
+const DIM_FROM := 70.0          # can bunun altına inince ekran kararmaya başlar
+const HELP := """W A S D : yürü     Shift : koş     C basılı : çömel     E ya da sol tık : kullan     Tab : yardım     O : grafik     Esc : ayarlar, ses
+1 : tabanca (sol tık ateş, R şarjör)     2 3 4 : yanındaki eşyalar     Q : bırak     L : gaz lambası     K : emirler   N : gazete   B : ilanlar   J : defter
 R / F : gaz     T / G : fren     düdük ipi (kabinde H) : durakta kapıları kapatır     V : dışarıdan bak     İlk yardım: sağ tık kendine, sol tık arkadaşına
 
-KÖMÜR: %50–80 arası ideal. Azında şalterler atar, %20 altında elektrik kesilir. BASINÇ kırmızıysa VANA ile boşalt.
-ARIZA: kabindeki kırmızı lamba yerini söyler, parçanın üstünde ! belirir. E ile küçük tamir oyunu açılır. Yedek parçayla iş kısalır.
-MAKAS: haritada sapmayı işaretle, makas kolunun yanında dur, burundaki merdivenden in, E basılı tutup kolu çevir, trene bin.
-PUSU: süre dolmadan panelden BÜTÜN ışıkları söndür, mikrofondan “Yere yatın” de. Blok bitene kadar ışık yakma, sonra “Tehlike geçti” de.
-HAVA SALDIRISI: telsiz bildirir. Sapmaya kaç ya da ışıkları söndürüp “Sıkı tutunun” de. Buzda ve çarpmada da işe yarar.
-CAMLAR: kırılırsa yolcular üşür, ceza yersin. Depodan tahta al, camı çak.
-KASA: depo vagonunda. Mal oradan alınır, satışlar oraya girer. Kota eksikse maaşından kesilir, artanı trende birikir.
-CER ATÖLYESİ: Haydarpaşa garının içinde. Biriken parayla mutfak aletleri, lokomotif parçaları, VIP ve bar vagonu alınır.
-YENİ VAGON: vinç indirince trenin arkasına git, kavramanın 4 cıvatasını sık.
-DURAK: hamala para ver ya da depodan kendin al: levhada trende kaç tane kaldığı yazar. Soğuk malı buzdolabına koy.
-BUZDOLABI: PERSONEL sigortası kapalı kalırsa ısınır, içindekiler bozulur.
-HAMBURGER: köfteyi iki yüzü pişir, tahtaya önce ekmek, sonra köfte.   DÖNER: eti şişe tak, pişince ekmekle kes.
-BAKLAVA: tepsiyi fırında pişir, sonra tatlı tezgâhında şerbetle.   BAR: içkiyi seç, şişeleri çizgiye kadar dök.
-VALİZLER: valiz vagonunda ara. Saklı bir şey bulursan sahibinin yerine git, “Valizindeki ne?” diye sor.
-EVRAK (1: geçebilir, 2: indir): iki bilgiye tıkla, karşılaştır. ARANANLAR: tabancayla E “Eller yukarı!”, E basılı kelepçele.
+KÜREK: kabinin arkasında asılı. Kömür atmak ve yoldaki kütüğü, taşı temizlemek için al, işin bitince Q ile as.
+KÖMÜR: jeneratör saati %50–80 arası ideal. Azında şalterler atar, %20 altında elektrik kesilir. Basınç kırmızıysa VANA ile boşalt.
+SİGORTALAR: kapattığın her sigorta biraz kömür kazandırır. KABİN kapalıysa interkom, yazıcı, telsiz ve megafon susar.
+SERİ KATİL: kimse bakmazken öldürür. Cesedi incele, yolculara “Cinayet anında ne gördün?” diye sor, defterinde ele. Yüzündeki iz değişmez.
+YAKALAMA: tabancayla E “Eller yukarı!”, sonra E basılı kelepçele (hırsızı da). Direnirse çatışırsın.
+PUSU ve HAVA SALDIRISI: telsiz söyler, haritada kırmızıyla görünür. “Yere yatın” de, BÜTÜN ışıkları söndür, sen de C ile çömel.
+DIŞ KAPILAR: E ile açılır, tren dururken inilir. Yol kapalıysa engele değmeden dur, in, yürü, temizle.
+SİPARİŞ: yemek isteyen önündeki tepsiyi açar, tepsiye koy. Yiyince çöpü kalır: topla, depodaki kutuya at. Pislik ceza getirir.
+MAKAS: haritada sapmayı işaretle, makas kolunun yanında dur, in, E basılı tutup kolu çevir.
+ARIZA: kabindeki kırmızı lamba yerini söyler, parçanın üstünde ! belirir. CAMLAR kırılırsa tahta çak.
+KASA: depo vagonunda. Şirket her gün 20 kr ekler. Kota iki kez kaçarsa maaşından kesilir, üçüncüde işten atılırsın.
+CER ATÖLYESİ: Haydarpaşa garının içinde. Biriken parayla mutfak, lokomotif, VIP ve bar vagonu alınır; yeni vagonun 4 cıvatasını sık.
+MUTFAK: köfte ve şişin iki yüzü pişer. Döneri şişe tak. Baklavayı fırından sonra şerbetle. PERSONEL sigortası kapalıysa buzdolabı ısınır.
+VALİZLER: valiz vagonunda ara. Saklı bir şey bulursan sahibine “Valizindeki ne?” diye sor.
 KOPARSA: dur, yönü GERİ yap, yavaşça yanaş, cıvataları tak. YANGIN: tüpü al, alevlere sık.
 SON DURAK: trenden in, perondaki arabana bin. Herkes binince eve gidilir."""
 
@@ -47,12 +47,29 @@ class RadioIcon extends Control:
 		draw_string(font, Vector2(96, 33), "TELSİZ", HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color.WHITE)
 		draw_string(font, Vector2(96, 56), "harita masası", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, amber)
 
-var _status: Label
-var _clock: Label
-var _pressure: ProgressBar
-var _fire: ProgressBar
-var _tender: ProgressBar
-var _left: PanelContainer
+
+## Yakalanan ya da öldürülen arananın ilanındaki kırmızı çizik.
+class Crossed extends Control:
+	var word := ""
+
+	func _init(the_word: String) -> void:
+		word = the_word
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func _draw() -> void:
+		var red := Color(0.82, 0.04, 0.03, 0.9)
+		draw_line(Vector2(4, 5), size - Vector2(4, 5), red, 6.0, true)
+		draw_line(Vector2(size.x - 4, 5), Vector2(4, size.y - 5), red, 6.0, true)
+		var font := get_theme_default_font()
+		var w := font.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x
+		draw_set_transform(size / 2.0, -0.12)
+		draw_rect(Rect2(-w / 2.0 - 8, -17, w + 16, 32), Color(0.9, 0.88, 0.8, 0.95))
+		draw_rect(Rect2(-w / 2.0 - 8, -17, w + 16, 32), red, false, 3.0)
+		draw_string(font, Vector2(-w / 2.0, 7), word, HORIZONTAL_ALIGNMENT_LEFT, -1, 22, red)
+
+
+var _top: HBoxContainer          # en üstte: can, kese, trenin kasası
+var _money: Label
 var _station: Label
 var _dot: Label
 var _prompt: Label
@@ -62,7 +79,9 @@ var _help: PanelContainer
 var _orders: Label
 var _tray: Label
 var _posters: VBoxContainer
-var _pressure_fill: StyleBoxFlat
+var _poster_list: Array = []
+var _dim: ColorRect              # can azaldıkça kararan ekran
+var _dim_level := 0.0
 var _kitchen: Label
 var _health: ProgressBar
 var _radio: RadioIcon
@@ -88,25 +107,31 @@ func _ready() -> void:
 	_flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(_flash)
 
+	_dim = ColorRect.new()
+	_dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var shade := Shader.new()
+	shade.code = "shader_type canvas_item; uniform float level = 0.0; void fragment() { float d = distance(UV, vec2(0.5)) * 1.42; float edge = smoothstep(1.05 - level * 1.15, 1.15 - level * 0.75, d); COLOR = vec4(0.03 * (1.0 - level), 0.0, 0.0, clamp(edge * min(level * 1.6, 1.0) + level * level * 0.72, 0.0, 0.97)); }"
+	var dark := ShaderMaterial.new()
+	dark.shader = shade
+	_dim.material = dark
+	_dim.visible = false
+	root.add_child(_dim)
+
 	_black = ColorRect.new()
 	_black.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_black.color = Color(0, 0, 0, 0)
 	_black.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(_black)
 
-	_left = _panel(root)
-	_left.position = Vector2(16, 16)
-	var box := VBoxContainer.new()
-	box.custom_minimum_size = Vector2(250, 0)
-	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_left.add_child(box)
-	_clock = _label(box, 24)
-	_status = _label(box, 16)
-	_pressure = _bar(box, "Buhar basıncı", Color(0.3, 0.65, 0.95))
-	_fire = _bar(box, "Ocaktaki kömür", Color(1.0, 0.5, 0.1))
-	_tender = _bar(box, "Tenderdeki kömür", Color(0.55, 0.55, 0.58))
-
-	_health = _bar(box, "Can", Color(0.85, 0.2, 0.2))
+	_top = HBoxContainer.new()
+	_top.position = Vector2(12, 8)
+	_top.add_theme_constant_override("separation", 10)
+	_top.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(_top)
+	_label(_top, 13).text = "Can"
+	_health = _bar(_top, Color(0.85, 0.2, 0.2))
+	_money = _label(_top, 13)
 	_radio = RadioIcon.new()
 	_radio.anchor_left = 1.0
 	_radio.anchor_right = 1.0
@@ -120,7 +145,7 @@ func _ready() -> void:
 	_orders = _anchored(root, 1.0, 0.0, Vector2(-436, 156), Vector2(420, 100), 16)
 	_orders.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_orders.add_theme_color_override("font_color", Color(1.0, 0.88, 0.35))
-	_kitchen = _anchored(root, 0.0, 0.0, Vector2(20, 330), Vector2(330, 200), 16)
+	_kitchen = _anchored(root, 0.0, 0.0, Vector2(20, 60), Vector2(330, 200), 16)
 	_kitchen.add_theme_color_override("font_color", Color(0.75, 0.95, 1.0))
 	var pocket := CanvasLayer.new()     # evrak ekranının da üstünde görünür
 	pocket.layer = 6
@@ -222,10 +247,10 @@ func _anchored(parent: Node, ax: float, ay: float, offset: Vector2, size: Vector
 	return l
 
 
-func _bar(parent: Node, title: String, color: Color) -> ProgressBar:
-	_label(parent, 13).text = title
+func _bar(parent: Node, color: Color) -> ProgressBar:
 	var bar := ProgressBar.new()
-	bar.custom_minimum_size = Vector2(250, 14)
+	bar.custom_minimum_size = Vector2(120, 9)
+	bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	bar.show_percentage = false
 	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var fill := StyleBoxFlat.new()
@@ -233,13 +258,12 @@ func _bar(parent: Node, title: String, color: Color) -> ProgressBar:
 	fill.set_corner_radius_all(4)
 	bar.add_theme_stylebox_override("fill", fill)
 	parent.add_child(bar)
-	if _pressure_fill == null:
-		_pressure_fill = fill
 	return bar
 
 
 ## Cepteki ilanlar: siyah beyaz fotoğraf, ad, suç.
 func show_posters(list: Array, open: bool) -> void:
+	_poster_list = list
 	for child in _posters.get_children():
 		_posters.remove_child(child)
 		child.queue_free()
@@ -250,16 +274,23 @@ func show_posters(list: Array, open: bool) -> void:
 		var frame := Control.new()
 		frame.custom_minimum_size = Vector2(81, 99)
 		row.add_child(frame)
-		var photo := Draw.Portrait.new(person["look"])
+		var photo := Draw.Portrait.new(person.get("photo", person["look"]))
 		photo.scale = Vector2(0.75, 0.75)
 		photo.material = UI.grey()
 		frame.add_child(photo)
 		var side := UI.vbox(row, 1)
 		UI.label(side, "ARANIYOR", 12, UI.INK)
 		UI.text(side, Papers.KINDS[person["kind"]]["title"], 18, UI.RED_INK, 190)
-		UI.text(side, person["name"], 15, UI.INK, 190)
-		UI.text(side, person["crime"], 13, UI.INK, 190)
+		UI.text(side, Papers.title(person), 15, UI.INK, 190)
+		UI.text(side, person["crime"] if not person.get("secret", false) or person["caught"] != "" else person["crime"] + " • kılık değiştirmiş", 13, UI.INK, 190)
+		if person["caught"] != "":
+			card.add_child(Crossed.new(person["caught"]))
 	_posters.visible = open and not list.is_empty()
+
+
+## İlanlardan birinin durumu değişti: çizik hemen görünsün.
+func redraw_posters(list: Array) -> void:
+	show_posters(list, _posters.visible)
 
 
 func toggle_posters(day) -> void:
@@ -296,6 +327,14 @@ func refresh(delta: float, day) -> void:
 	_message_time -= delta
 	if _message_time <= 0.0:
 		_message.text = ""
+	# Can azaldıkça çevre kararır; bayılınca neredeyse hiçbir şey görünmez
+	var hp: float = _health.value if not day.player.down else -20.0
+	var goal := clampf((DIM_FROM - hp) / DIM_FROM, 0.0, 1.0) * 0.8 if hp >= 0.0 else 0.97
+	if hp >= 0.0 and hp < 30.0:
+		goal += 0.05 * sin(Time.get_ticks_msec() * 0.006)      # kalp atışı
+	_dim_level = move_toward(_dim_level, goal, delta * 0.8)
+	_dim.visible = _dim_level > 0.01
+	(_dim.material as ShaderMaterial).set_shader_parameter("level", _dim_level)
 	_flash_time = maxf(_flash_time - delta, 0.0)
 	_flash.color.a = _flash_time * 0.6
 	_black.color.a = maxf(_black.color.a - delta * 1.3, 0.0)
@@ -304,42 +343,17 @@ func refresh(delta: float, day) -> void:
 ## Bir oyuncunun ekranında yazacak her şey. Arkadaşlarınkini de oda sahibi hazırlar.
 static func state_for(day, player) -> Dictionary:
 	var train = day.train
-	var out := {"radio": day.roads.calling, "hp": player.hp, "prompt": player.prompt, "orders": day.orders.summary(),
+	var out := {"radio": day.roads.calling and train.powered("kabin"), "hp": player.hp, "prompt": player.prompt, "orders": day.orders.summary(),
 			"tray": player.tray_text(), "slots": player.slots_state()}
+	var clock := ""
 	if day.phase == "driving":
 		var t := int(ceil(absf(day.time_left)))
-		if day.time_left >= 0.0:
-			out["clock"] = "Süre  %d:%02d" % [t / 60, t % 60]
-			out["clock_color"] = Color(1, 0.55, 0.3) if t < 45 else Color.WHITE
-		else:
-			out["clock"] = "GECİKME  %d:%02d" % [t / 60, t % 60]
-			out["clock_color"] = Color(1, 0.3, 0.25)
+		clock = ("Süre %d:%02d" if day.time_left >= 0.0 else "GECİKME %d:%02d") % [t / 60, t % 60]
 	elif day.phase in ["ready", "leaving"]:
 		var w := int(ceil(absf(day.wait_left)))
-		out["clock"] = ("Kalkışa  %d:%02d" if day.wait_left > 0.0 else "GEÇ KALKIŞ  %d:%02d") % [w / 60, w % 60]
-		out["clock_color"] = Color(1, 0.3, 0.25) if day.wait_left <= 0.0 else (Color(1, 0.55, 0.3) if w < 30 else Color.WHITE)
-	else:
-		out["clock"] = {"done": "Sefer bitti", "stopped": "Perondasın"}.get(day.phase, "Perondasın")
-		out["clock_color"] = Color.WHITE
-
-	var unchecked := 0
-	var aboard := 0
-	for seat in train.seats:
-		var person = seat["person"]
-		if person != null and person.is_seated():
-			aboard += 1
-			if person.status == "new":
-				unchecked += 1
-	var today: int = day.orders.money + day.ledger_total()
-	out["status"] = "Kese: %d kr     Bugün: %+d kr\nTren kasası: %d / %d kr\nHız: %d km/sa  (%s)   Gaz %%%d   Fren %%%d\nYolcu: %d     Kontrol bekleyen: %d" % [
-			day.state.money, today, day.cash, day.quota, roundi(absf(train.speed) * 3.6), "İleri" if train.direction > 0 else "Geri",
-			roundi(train.regulator * 100.0), roundi(train.brake * 100.0), aboard, unchecked]
-	out["pressure"] = snappedf(train.pressure / train.MAX_PRESSURE * 100.0, 0.5)
-	var bar: float = train.pressure
-	out["pressure_color"] = Color(0.95, 0.2, 0.12) if bar > train.RED_LINE else (Color(0.35, 0.8, 0.4) if bar >= train.SMOOTH else Color(0.3, 0.65, 0.95))
-	out["fire"] = snappedf(train.firebox / train.FIREBOX_CAPACITY * 100.0, 0.5)
-	out["tender"] = snappedf(train.tender / train.tender_cap() * 100.0, 0.5)
-	out["station"] = "%s\n%s" % [Data.date_text(day.day_data["date"]), day.station_text]
+		clock = ("Kalkışa %d:%02d" if day.wait_left > 0.0 else "GEÇ KALKIŞ %d:%02d") % [w / 60, w % 60]
+	out["money"] = "Kese %d kr     Tren kasası %d/%d kr" % [day.state.money, day.cash, day.quota]
+	out["station"] = "%s%s\n%s" % [Data.date_text(day.day_data["date"]), "   •   " + clock if clock != "" else "", day.station_text]
 	out["notes"] = ""      # arızalar kabindeki lambalarda, yemekler kendi üstünde görünür
 	var ammo := ("R: şarjör değiştir" if player.ammo < player.AMMO and player.pocket["sarjor"] > 0 else "") if player.armed else ""
 	if player.tube:
@@ -354,16 +368,6 @@ static func state_for(day, player) -> Dictionary:
 	elif day.events.standoff == null and day.kitchen.fire <= 0.0 and day.players.any(func(p): return p.down):
 		var name: String = day.players.filter(func(p): return p.down)[0].nick
 		warning = "%s BAYGIN!  " % name + ("%d: ilk yardım, ona bakıp SOL TIK basılı" % player.slot_key("ilkyardim") if player.pocket["ilkyardim"] > 0 else "Depodan ilk yardım çantası getir")
-	elif day.war.under_fire():
-		var lit: int = train.lit_fuses().size()
-		var left := roundi(maxf(train.track.block_length - fposmod(train.distance - train.track.block_start(day.war.raid["block"]), train.track.length), 0.0))
-		if day.war.raid["state"] == "alarm":
-			warning = "PUSU!  %d sn sonra ateş edecekler" % ceili(maxf(day.war.raid["left"], 0.0))
-		else:
-			warning = "ATEŞ ALTINDASIN!" if day.war.raid["state"] == "fire" else "KARARTMA: hiçbir ışığı yakma"
-		warning += "   (%d m)\n%s   •   %s" % [left, "%d ışık yanıyor, SÖNDÜR" % lit if lit > 0 else "ışıklar söndü", "yolcular yerde" if day.war.lying else "mikrofondan “Yere yatın” de"]
-	elif day.war.air_now():
-		warning = "HAVA SALDIRISI!   ışıkları söndür, mikrofondan “Sıkı tutunun” de"
 	elif day.events.standoff != null:
 		warning = "SİLAH!  %.1f sn   (1: tabanca, sol tık: ateş)" % maxf(day.events.standoff_left, 0.0)
 	elif day.kitchen.fire > 0.0:
@@ -388,11 +392,11 @@ static func state_for(day, player) -> Dictionary:
 		warning = "BASINÇ KIRMIZIDA!  %.1f bar — BUHAR VANASINI AÇ!" % train.pressure
 	elif not day.events.wounded.is_empty():
 		warning = "YARALI YOLCU: %d sn  (ilk yardım: depo)" % ceili(day.events.wounded[0][1])
-	elif day.roads.blocked:
-		warning = "YOL KAPALI  (burundaki geçitten temizle)"
+	elif day.roads.can_clear():
+		warning = "YOL KAPALI  (kürekle in, yolu temizle)" if day.roads.needs_shovel() else "YOL KAPALI  (in, rayı onar)"
 	elif day.events.held != null:
 		warning = "TESLİM OLDU: E'yi basılı tut, kelepçele!  %.1f sn" % maxf(day.events.held_left, 0.0)
-	elif not day.messages.is_empty() and fmod(Time.get_ticks_msec() / 1000.0, 1.2) < 0.8:
+	elif not day.messages.is_empty() and train.powered("kabin") and fmod(Time.get_ticks_msec() / 1000.0, 1.2) < 0.8:
 		warning = "İNTERKOM ÇALIYOR!  (lokomotif kabini, sol duvar)"
 	elif not day.printed.is_empty():
 		warning = "Yazıcıdan ilan çıktı (interkomun altı)"
@@ -422,7 +426,7 @@ func _show_slots(slots: Array) -> void:
 
 
 func show_state(s: Dictionary, covered: bool) -> void:
-	_left.visible = not covered
+	_top.visible = not covered
 	_dot.visible = not covered
 	_orders.visible = not covered
 	_station.visible = not covered
@@ -432,13 +436,7 @@ func show_state(s: Dictionary, covered: bool) -> void:
 	if _radio.visible:
 		_radio.queue_redraw()
 	_health.value = s["hp"]
-	_clock.text = s["clock"]
-	_clock.add_theme_color_override("font_color", s["clock_color"])
-	_status.text = s["status"]
-	_pressure.value = s["pressure"]
-	_pressure_fill.bg_color = s["pressure_color"]
-	_fire.value = s["fire"]
-	_tender.value = s["tender"]
+	_money.text = s["money"]
 	_station.text = s["station"]
 	_prompt.text = "" if covered else s["prompt"]
 	_orders.text = s["orders"]

@@ -3,7 +3,7 @@ extends RefCounted
 ## internetten katılanlarda gelen paketlerdeki tuşlar.
 
 const KEYS := ["interact", "primary", "secondary", "heal", "whistle", "reg_up", "reg_down", "brake_up", "brake_down",
-		"drop", "pistol", "slot1", "slot2", "slot3", "slot4"]
+		"drop", "pistol", "slot1", "slot2", "slot3", "slot4", "crouch"]
 
 var remote := false
 var ui := false               # karşı tarafta bir ekran açık

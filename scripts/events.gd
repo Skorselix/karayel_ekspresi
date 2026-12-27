@@ -137,18 +137,23 @@ func _remove_thief() -> void:
 
 ## Oyuncu hırsıza E bastı.
 func confront(aimed: bool) -> void:
-	if thief == null or thief_state in ["surrender", "down"] or standoff == thief:
+	if thief == null or thief_state in ["surrender", "cuffed", "down"] or standoff == thief:
 		return
 	if _rng.randf() > (SURRENDER_AIMED if aimed else SURRENDER):
 		start_standoff(thief)
+		return
+	if held != null:
+		day.notify("Önce elindekini kelepçele!")
 		return
 	thief.stop()
 	thief.face_rail(day.who().pos)
 	thief.hands_up = true
 	thief_state = "surrender"
 	_recover()
-	day.reward(8, "Hırsız suçüstü yakalandı")
-	day.notify("“Aman vurma makinist bey! Teslim oluyorum.” Sıradaki durakta jandarma alacak.", 6.0)
+	held = thief
+	held_left = HOLD_TIME
+	cuffing = 0.0
+	day.notify("“Aman vurma makinist bey! Teslim oluyorum.”  E'yi BASILI TUT: kelepçele.", 5.0)
 
 
 func _recover() -> void:
@@ -164,25 +169,13 @@ func on_departure() -> void:
 	_troubles.clear()
 	for seat in train.seats:
 		var person = seat["person"]
-		if person != null and person.papers["problem"] == "wanted" and person.status in ["new", "ok", "rejected"]:
+		if person != null and person.papers["problem"] == "wanted" and person.papers["wanted"]["kind"] != "katil" and person.status in ["new", "ok", "rejected"]:      # katil: murder.gd
 			_troubles.append([person, _rng.randf_range(TROUBLE_AT.x, TROUBLE_AT.y)])
 
 
 func make_trouble(person) -> bool:
 	var info: Dictionary = person.papers["wanted"]
 	match info["kind"]:
-		"katil":
-			if rampage != null or standoff != null:
-				return false
-			day.orders.cancel_for(person)
-			rampage = person
-			_hp = KILLER_HP
-			_kill_left = 3.0
-			aim_left = AIM_TIME
-			person.draw_weapon()
-			person.get_up()
-			_alarm.play()
-			day.notify("SİLAH SESLERİ! Seri katil yolculara ateş açtı! (%s)" % train.car_title(person.seat["car_no"]), 7.0)
 		"hirsiz":
 			if thief != null:
 				return false
@@ -210,6 +203,21 @@ func make_trouble(person) -> bool:
 			day.fine(FINE_DESERTER, "Savaş kaçağı imdat frenini çekip kaçtı")
 			day.remove_person(person)
 	return true
+
+
+## Suçüstü yakalanan katil silahına sarılır, koridorda herkese ateş eder.
+func start_rampage(person, text: String) -> void:
+	if rampage != null or standoff != null:
+		return
+	day.orders.cancel_for(person)
+	rampage = person
+	_hp = KILLER_HP
+	_kill_left = 3.0
+	aim_left = AIM_TIME
+	person.draw_weapon()
+	person.get_up()
+	_alarm.play()
+	day.announce(text, 7.0)
 
 
 func _update_troubles(delta: float) -> void:
@@ -287,7 +295,7 @@ func _sees_player(shooter) -> Variant:
 func _fire_at_player(shooter, target) -> void:
 	_alarm.play()
 	shooter.muzzle()
-	if _rng.randf() < (HIT_MOVING if target.moving else HIT_STILL):
+	if _rng.randf() < (HIT_MOVING if target.moving else HIT_STILL) * (0.45 if target.crouch else 1.0):
 		day.player_hit(_rng.randf_range(HURT.x, HURT.y), target)
 	else:
 		day.tell(target, "Kurşun sıyırıp geçti!", 1.5)
@@ -361,7 +369,15 @@ func cuff(delta: float) -> void:
 	held = null
 	cuffing = 0.0
 	person.put_cuffs()
+	if person == thief:
+		thief_state = "cuffed"
+		if person.papers.has("wanted"):
+			day.cross_out(person, "YAKALANDI")
+		person.set_marker("KELEPÇELİ", Color(0.6, 0.85, 1.0))
+		day.reward(8, "Hırsız suçüstü yakalandı, kelepçelendi")
+		return
 	person.status = "arrested"
+	day.cross_out(person, "YAKALANDI")
 	person.set_marker("KELEPÇELİ", Color(0.6, 0.85, 1.0))
 	day.notify("Kelepçelendi: %s. Sıradaki durakta jandarmaya teslim edilecek." % person.papers["wanted"]["name"], 6.0)
 
@@ -404,6 +420,7 @@ func on_shot(person) -> bool:
 		rampage = null
 		person.fall()
 		person.evaluated = true
+		day.cross_out(person, "ÖLDÜRÜLDÜ")
 		day.stats["caught"] += 1
 		day.reward(KILLER_REWARD, "Seri katil etkisiz hale getirildi")
 		return true
@@ -411,6 +428,7 @@ func on_shot(person) -> bool:
 		standoff = null
 		person.fall()
 		person.evaluated = true
+		day.cross_out(person, "ÖLDÜRÜLDÜ")
 		day.stats["caught"] += 1
 		day.reward(15, "Silahlı şahıs etkisiz hale getirildi")
 		day.notify("Şahıs etkisiz. Sıradaki durakta jandarma alacak.", 5.0)
@@ -448,6 +466,9 @@ func update(delta: float) -> void:
 			var slipped = held
 			held = null
 			slipped.hands_up = false
+			if slipped == thief:
+				thief_state = "loot"
+				_loot_left = 6.0
 			day.notify("Fazla bekledin!", 2.0)
 			start_standoff(slipped)
 
@@ -497,6 +518,7 @@ func guards_shot(person) -> void:
 	_alarm.play()
 	person.fall()
 	person.evaluated = true
+	day.cross_out(person, "ÖLDÜRÜLDÜ")
 	day.stats["caught"] += 1
 	day.announce("Jandarma ateş etti: saldırgan etkisiz!", 5.0)
 
@@ -508,19 +530,21 @@ func on_station() -> void:
 	if rampage != null:                   # jandarma pencereden vurur
 		rampage.fall()
 		rampage.evaluated = true
+		day.cross_out(rampage, "ÖLDÜRÜLDÜ")
 		rampage = null
 		day.notify("Jandarma katili perondan vurdu.", 5.0)
 	if held != null:                      # kelepçe yetişmedi ama jandarma kapıda
 		held.hands_up = false
-		held.status = "rejected"
+		if held != thief:
+			held.status = "rejected"
 		held = null
 	if standoff != null and standoff != thief:
 		guards_shot(standoff)            # perondaki jandarma pencereden vurur
 		standoff = null
 	if thief == null:
 		return
-	if thief_state in ["surrender", "down"]:
-		if thief_state == "surrender" and thief.papers.has("wanted"):
+	if thief_state in ["surrender", "cuffed", "down"]:
+		if thief_state != "down" and thief.papers.has("wanted"):
 			day.reward(day.WANTED_REWARD, "%s (aranan hırsız) teslim edildi" % thief.papers["wanted"]["name"])
 		day.notify("Jandarma hırsızı depodan teslim aldı.")
 		_remove_thief()

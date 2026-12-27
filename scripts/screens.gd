@@ -4,19 +4,21 @@ extends CanvasLayer
 const UI = preload("res://scripts/ui.gd")
 const Data = preload("res://scripts/data.gd")
 const Draw = preload("res://scripts/drawings.gd")
+const Papers = preload("res://scripts/papers.gd")
 
 const HOWTO := """W A S D: yürü   Shift: koş   E / sol tık: kullan   Tab: bütün ipuçları
-1: tabanca   2 3 4: yanındaki eşyalar   Q: bırak   Esc: ayarlar ve ses
+1: tabanca   2 3 4: yanındaki eşyalar   Q: bırak   C: çömel   J: dedektif defteri   Esc: ayarlar
 R / F: gaz   T / G: fren   H ya da düdük ipi (kabinde): kapıları kapat
 
-Ocağı %50–80 dolu tut. Basınç kırmızıysa vanayla boşalt.
+Kabindeki küreği al, ocağı %50–80 dolu tut. Basınç kırmızıysa vanayla boşalt.
 Kırmızı lamba yanınca o parçaya git, küçük tamir oyununu oyna.
 Evrakta iki bilgiye tıkla, uyuşuyor mu gör. Valizleri de ara.
 Yolculara yemek ve mal sat: para trenin kasasına girer.
 Duraklarda mal o kasadan alınır. Sefer kotasını doldur!
 Artan parayla Haydarpaşa'daki Cer Atölyesi'nden treni yükselt.
-Yol kapalıysa haritada sapmayı işaretle, makasta dur, in, kolu çevir.
-Pusuda bütün ışıkları söndür, mikrofondan “Yere yatın” de.
+Yol kapalıysa sapmaya geç ya da önünde dur, in, kürekle temizle.
+Pusuyu telsiz söyler: “Yere yatın” de, ışıkları söndür, C ile çömel.
+Seri katili kanıtlardan bul: cesedi incele, yolcuları sorgula.
 Kırılan camları tahtayla kapat, yolcular üşümesin.
 Son durakta perondaki arabana bin, eve git."""
 
@@ -26,6 +28,9 @@ var kind := ""
 
 var _root: Control
 var _buttons: Array = []
+var _scroll: ScrollContainer
+var _box: VBoxContainer
+var _foot: VBoxContainer
 var _mouse_before := Input.MOUSE_MODE_VISIBLE
 
 
@@ -55,14 +60,53 @@ func begin(the_kind: String, bg: Color, width: float, backdrop: float = 0.62) ->
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_root.add_child(center)
 	var sheet := UI.panel(center, bg, UI.INK.lightened(0.15), 24)
-	var box := UI.vbox(sheet, 10)
+	var scroll := ScrollContainer.new()      # uzun sayfa ekrana sığmazsa tekerlekle kayar
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	sheet.add_child(scroll)
+	var box := UI.vbox(scroll, 10)
 	box.custom_minimum_size = Vector2(width, 0)
+	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_scroll = scroll
+	_box = box
+	box.minimum_size_changed.connect(_fit)
+	get_viewport().size_changed.connect(_fit)
+	_fit()
 	return box
+
+
+## Sayfanın yüksekliği: içeriği kadar, ama ekrandan taşmadan.
+func _fit() -> void:
+	if _scroll == null or not is_instance_valid(_scroll):
+		return
+	var need := _box.get_combined_minimum_size()
+	var room := get_viewport().get_visible_rect().size.y - 76.0 - (_foot.get_combined_minimum_size().y + 12.0 if _foot != null and is_instance_valid(_foot) else 0.0)
+	_scroll.custom_minimum_size = Vector2(need.x + (14.0 if need.y > room else 0.0), minf(need.y, room))
+
+
+## Düğmeler hep görünsün diye kayan kısmın altında durur.
+func _footer() -> VBoxContainer:
+	var sheet := _scroll.get_parent()
+	sheet.remove_child(_scroll)
+	var all := UI.vbox(sheet, 12)
+	all.add_child(_scroll)
+	_foot = UI.vbox(all, 6)
+	_foot.minimum_size_changed.connect(_fit)
+	return _foot
+
+
+func _input(event: InputEvent) -> void:
+	if not is_open or _scroll == null or not is_instance_valid(_scroll):
+		return
+	if event is InputEventKey and event.pressed and event.keycode in [KEY_DOWN, KEY_UP, KEY_PAGEDOWN, KEY_PAGEUP]:
+		_scroll.scroll_vertical += (60 if event.keycode in [KEY_DOWN, KEY_UP] else 300) * (1 if event.keycode in [KEY_DOWN, KEY_PAGEDOWN] else -1)
 
 
 ## actions: [[yazı, Callable]] — düğmeye basılınca sayfa kapanır, sonra Callable çalışır.
 func buttons(box: VBoxContainer, actions: Array) -> void:
-	var row := UI.hbox(box, 14)
+	var holder: VBoxContainer = box
+	if box == _box and not kind in ["title", "menu", "friends", "room", "wait", "date"]:
+		holder = _foot if _foot != null else _footer()
+	var row := UI.hbox(holder, 14)
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	for entry: Array in actions:
 		var action: Callable = entry[1]
@@ -88,6 +132,10 @@ func close() -> void:
 	is_open = false
 	kind = ""
 	_buttons.clear()
+	if get_viewport().size_changed.is_connected(_fit):
+		get_viewport().size_changed.disconnect(_fit)
+	_scroll = null
+	_foot = null
 	_root.queue_free()
 	_root = null
 	if is_inside_tree():
@@ -113,7 +161,6 @@ func message_page(the_kind: String, title: String, body: String, actions: Array,
 	UI.label(box, title, 28, ink, HORIZONTAL_ALIGNMENT_CENTER)
 	UI.rule(box, ink)
 	UI.text(box, body, 19, ink, 660)
-	UI.rule(box, ink)
 	buttons(box, actions)
 
 
@@ -153,7 +200,7 @@ func newspaper(day: Dictionary, extras: Array, done: Callable = Callable()) -> v
 ## Yeni gün: karanlıkta tarih belirir, birkaç saniye sonra kendiliğinden geçer.
 func date_card(day_no: int, date: Array, done: Callable) -> void:
 	var box := begin("date", Color.TRANSPARENT, 900, 1.0)
-	(box.get_parent() as PanelContainer).add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+	(box.get_parent().get_parent() as PanelContainer).add_theme_stylebox_override("panel", StyleBoxEmpty.new())
 	UI.label(box, "%d. GECE" % day_no, 22, Color(0.7, 0.66, 0.55), HORIZONTAL_ALIGNMENT_CENTER)
 	UI.label(box, UI.upper(Data.date_text(date)), 58, Color(0.95, 0.9, 0.78), HORIZONTAL_ALIGNMENT_CENTER)
 	UI.label(box, "Haydarpaşa", 24, Color(0.7, 0.66, 0.55), HORIZONTAL_ALIGNMENT_CENTER)
@@ -185,7 +232,7 @@ func rules(day: Dictionary, wanted: Array, done: Callable = Callable()) -> void:
 	if day["problems"].has("wanted"):
 		var names := PackedStringArray()
 		for person: Dictionary in wanted:
-			names.append("%s (%s)" % [person["name"], person["crime"]])
+			names.append("%s (%s)" % [Papers.title(person), person["crime"]])
 		UI.text(box, "ARANANLAR: " + (" • ".join(names) if not names.is_empty() else "ilanlar interkomun altındaki yazıcıdan çıkar"),
 				17, UI.RED_INK, 860)
 	UI.rule(box)
@@ -200,6 +247,6 @@ func rules(day: Dictionary, wanted: Array, done: Callable = Callable()) -> void:
 		cell.add_child(seal)
 		UI.text(cell, Data.NATIONS[id]["name"], 13, UI.INK, 114, HORIZONTAL_ALIGNMENT_CENTER)
 	UI.rule(box)
-	UI.text(box, "Cezalar: kontrolsüz yolcu 4 kr (evrakı bozuksa 6 kr daha) • bozuk evraka izin 10 kr • yersiz indirme 8 kr • yangın 8 kr\nBoş yere silah doğrultma 5 kr • silahsıza ateş 25 kr • suçsuza ateş 50 kr (ikincisi Divan-ı Harp)",
+	UI.text(box, "Cezalar: hiç bakılmayan bozuk evrak 4 kr • bozuk evraka izin 10 kr • yersiz indirme 8 kr • yangın 8 kr\nBoş yere silah doğrultma 5 kr • silahsıza ateş 25 kr • suçsuza ateş 50 kr (ikincisi Divan-ı Harp)",
 			13, UI.INK, 860)
 	buttons(box, [["Kapat", done]])

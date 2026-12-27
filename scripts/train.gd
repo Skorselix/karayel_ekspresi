@@ -26,6 +26,10 @@ const DOOR_TIME := 0.33           # vagon kapılarının açılma / kapanma sür
 const SHAKE_TIME := 1.6
 const DOOR_DB := -1.5               # kapı sesinin yüksekliği
 const PLATFORM_DOOR_TIME := 0.67   # peron kapıları
+const FUSE_SAVING := 0.025         # kapalı her sigorta kömürü bu oranda azaltır
+const SHOVELS := 2                 # kabinde asılı kürek sayısı
+const PUFF_FIRST := 0.9            # durduktan kaç sn sonra buhar üfler
+const PUFF_EVERY := Vector2(7.0, 15.0)   # dururken aralıkları
 const MAX_HOLES := 60             # en çok kaç kurşun deliği görünür
 const TAIL_BRAKE := 2.6           # kopan vagonların kendi freni (m/sn²)
 
@@ -109,7 +113,13 @@ var platform_walk: Array[Rect2] = []   # duraktayken yürünebilen peron
 var platform_blocks: Array[Rect2] = []
 var halls := {}                   # durak -> {walk, blocks, roofs}: binaların içi (durak ortasına göre x, z)
 var roofs := PackedVector4Array([Vector4.ZERO, Vector4.ZERO, Vector4.ZERO])
-var gen_label: Label3D            # jeneratörün göstergesi
+var gen_needle: Node3D            # jeneratörün göstergesi: 0–100
+var shovels := SHOVELS            # kabinde asılı duranlar
+var shovel_models: Array = []
+var trays := {}                   # koltuk sırası -> [durum, mal]: "open" boş bekliyor, "food" yeniyor, "trash" çöp
+var _tray_nodes := {}
+var bin_label: Label3D            # çöp kutusunun üstündeki temizlik yazısı
+var bin_fill: Node3D
 var gen_wheel: Node3D
 var radio_lamp: MeshInstance3D
 var map_paper: MeshInstance3D
@@ -165,6 +175,12 @@ var _whistle_steam: CPUParticles3D
 var _fault_steam: CPUParticles3D
 var _cyl_steam: Array = []
 var _snd_clack: AudioStreamPlayer
+var _snd_vent: AudioStreamPlayer
+var _snd_puff: AudioStreamPlayer
+var _vent_level := 0.0
+var _puff_in := -1.0
+var _puff := 0.0
+var _puff_steam: Array = []
 var _snd_shovel: AudioStreamPlayer
 var _snd_crash: AudioStreamPlayer
 
@@ -363,6 +379,11 @@ func set_fuse(id: String, on: bool) -> void:
 	_snd_clack.play()
 
 
+## Kapalı sigortalar jeneratörün yükünü, o da kömürü azaltır.
+func fuse_saving() -> float:
+	return 1.0 - FUSE_SAVING * fuses.values().count(false)
+
+
 func coal_share() -> float:
 	return firebox / FIREBOX_CAPACITY
 
@@ -383,18 +404,12 @@ func _update_power(delta: float) -> void:
 	if share < LOW_POWER:      # düşük güçte ışıklar kısılır ve titrer
 		strength = lerpf(0.4, 0.85, clampf((share - NO_POWER) / (LOW_POWER - NO_POWER), 0.0, 1.0))
 		strength *= 0.88 + 0.12 * sin(_time * 21.0) * sin(_time * 3.7)
-	if gen_label != null:
-		if not has_power():
-			gen_label.text = "GÜÇ YOK" if not broken["jenerator"] else "BOZUK"
-			gen_label.modulate = Color(1.0, 0.25, 0.15)
-		elif share < LOW_POWER:
-			gen_label.text = "DÜŞÜK GÜÇ\n%%%d" % roundi(share * 100.0)
-			gen_label.modulate = Color(1.0, 0.7, 0.2)
-		else:
-			gen_label.text = "GÜÇ TAMAM\n%%%d" % roundi(share * 100.0)
-			gen_label.modulate = Color(0.45, 1.0, 0.5)
-		if has_power():
-			gen_wheel.rotation.x += delta * 14.0 * strength
+	var goal := lerpf(2.2, -2.2, clampf(share, 0.0, 1.0) if not broken["jenerator"] else 0.0)
+	if share < LOW_POWER and has_power():      # düşük güçte ibre titrer
+		goal += 0.05 * sin(_time * 21.0)
+	gen_needle.rotation.z = lerp_angle(gen_needle.rotation.z, goal, minf(delta * 4.0, 1.0))
+	if has_power():
+		gen_wheel.rotation.x += delta * 14.0 * strength
 	for entry: Dictionary in lights:
 		var on := powered(entry["fuse"])
 		var lamp: Light3D = entry["lamp"]
@@ -540,6 +555,54 @@ func rail_of(point: Vector3) -> Vector2:
 	return best
 
 
+# ---------------------------------------------------------------- koltuk tepsileri
+
+## Tepsinin durumu: "" kapalı, "open" sipariş bekliyor, "food" üstünde yemek var, "trash" çöp kaldı.
+func set_tray(index: int, state: String, item: String = "") -> void:
+	if state == "" and not trays.has(index):
+		return
+	if _tray_nodes.has(index):
+		_tray_nodes[index].queue_free()
+		_tray_nodes.erase(index)
+		for i in range(interactables.size() - 1, -1, -1):
+			if interactables[i].get("tray", -1) == index:
+				interactables.remove_at(i)
+	if state == "":
+		trays.erase(index)
+		return
+	trays[index] = [state, item]
+	var seat: Dictionary = seats[index]
+	var node := U.node(seat["car"], seat["table"])
+	if not seat.get("fixed", false):      # sehpası yoksa öndeki koltuğun sırtından açılır
+		U.box(node, Vector3(0.36, 0.018, 0.27), Vector3(0, -0.009, 0), U.mat(Color(0.5, 0.31, 0.16), 0.5))
+		U.box(node, Vector3(0.38, 0.03, 0.015), Vector3(0, 0.0, 0.135), U.mat(Color(0.32, 0.18, 0.08), 0.5))
+		for x: float in [-0.17, 0.17]:
+			U.box(node, Vector3(0.012, 0.012, 0.3), Vector3(x, -0.09, -0.01), U.mat(Color(0.75, 0.6, 0.25), 0.35, 0.8), Vector3(0.6, 0, 0))
+	if state == "food":
+		Goods.make(node, item, Vector3.ZERO)
+	elif state == "trash":
+		var paper := U.mat(Color(0.82, 0.78, 0.68), 1.0)
+		U.sphere(node, 0.035, Vector3(-0.07, 0.025, 0.03), paper).scale = Vector3(1.2, 0.75, 0.9)
+		U.sphere(node, 0.028, Vector3(0.0, 0.02, -0.05), paper)
+		U.cyl(node, 0.07, 0.01, Vector3(0.07, 0.006, 0.01), U.mat(Color(0.9, 0.89, 0.85), 0.4))
+		U.box(node, Vector3(0.05, 0.012, 0.02), Vector3(0.075, 0.018, 0.0), U.mat(Color(0.45, 0.28, 0.12)), Vector3(0, 0.7, 0))
+		for i in 5:
+			U.box(node, Vector3(0.012, 0.008, 0.012), Vector3(-0.12 + i * 0.05, 0.004, 0.08 - 0.03 * (i % 3)), U.mat(Color(0.6, 0.4, 0.18)), Vector3(0, i, 0))
+	U.bake(node, [], false)
+	_tray_nodes[index] = node
+	if state != "food":
+		interactables.append({"node": U.node(node, Vector3(0, 0.05, 0)), "radius": 0.2, "kind": "tray", "tray": index})
+
+
+func trash_count() -> int:
+	return trays.values().filter(func(t): return t[0] == "trash").size()
+
+
+func show_shovels() -> void:
+	for i in shovel_models.size():
+		shovel_models[i].visible = i < shovels
+
+
 # ---------------------------------------------------------------- kapılar
 
 func add_door(car: Node3D, node: Node3D, z: float, slide: Vector3, group: String, auto_close: bool, anchor: Node3D) -> void:
@@ -571,6 +634,9 @@ func auto_close_doors(players: Array, walkers: Array = []) -> void:
 	for door in doors:
 		if door["open"] and door["auto"] and not near.has(door["group"]):
 			door["open"] = false
+	for door in side_doors:      # dış kapı: yanında kimse yoksa ve inen kalmadıysa kapanır
+		if door["open"] and not held and not players.any(func(s): return absf(s - float(door["s"])) < 2.6):
+			door["open"] = false
 
 
 func set_platform_doors(open: bool) -> void:
@@ -587,7 +653,9 @@ func set_platform_doors(open: bool) -> void:
 				here = i
 		platform_walk.append(Rect2(1.98, center - track.PLATFORM_FRONT + 0.5, 3.95, track.PLATFORM_FRONT + track.PLATFORM_BACK - 1.0))
 		for door: Dictionary in side_doors:
-			platform_walk.append(Rect2(1.1, float(door["s"]) - 0.42, 1.2, 0.84))
+			door["open"] = false
+			if door["side"] > 0.0:
+				platform_walk.append(Rect2(1.1, float(door["s"]) - 0.42, 1.2, 0.84))
 		if halls.has(here):
 			for r: Rect2 in halls[here]["walk"]:
 				platform_walk.append(Rect2(r.position + Vector2(0, center), r.size))
@@ -605,6 +673,11 @@ func is_locked() -> bool:
 	return platform_doors_open or _side_amount > 0.02 or held
 
 
+## Dış kapıyı elle açar ya da kapatır (duraktayken hepsi zaten açıktır).
+func toggle_side(index: int) -> void:
+	side_doors[index]["open"] = not side_doors[index]["open"]
+
+
 func _update_doors(delta: float) -> void:
 	var heard := INF      # hareket eden en yakın kapı
 	var opening := true
@@ -618,6 +691,13 @@ func _update_doors(delta: float) -> void:
 		door["amount"] = move_toward(door["amount"], 1.0 if door["open"] else 0.0, delta / DOOR_TIME)
 		var node: Node3D = door["node"]
 		node.position = door["closed"] + door["slide"] * float(door["amount"])
+	for door in side_doors:
+		if door["open"] != door["was"]:
+			door["was"] = door["open"]
+			var away := absf(listener_s - float(door["s"]))
+			if away < heard:
+				heard = away
+				opening = door["open"]
 	if platform_doors_open != _side_was:
 		_side_was = platform_doors_open
 		heard = minf(heard, 2.0)
@@ -628,9 +708,11 @@ func _update_doors(delta: float) -> void:
 		sound.play()
 	_side_amount = move_toward(_side_amount, 1.0 if platform_doors_open else 0.0, delta / PLATFORM_DOOR_TIME)
 	for door in side_doors:
-		var node: Node3D = door["node"]
-		node.position = door["closed"] + Vector3(0.1 * minf(_side_amount * 4.0, 1.0), 0,
-				float(door["toward"]) * 0.9 * _side_amount)
+		door["amount"] = move_toward(door["amount"], 1.0 if door["open"] else 0.0, delta / DOOR_TIME)
+		var k := maxf(door["amount"], _side_amount if door["side"] > 0.0 else 0.0)
+		if k != door["shown"]:
+			door["shown"] = k
+			door["node"].position = door["closed"] + Vector3(0.1 * signf(door["side"]) * minf(k * 4.0, 1.0), 0, float(door["toward"]) * 0.9 * k)
 
 
 # ---------------------------------------------------------------- kumandalar
@@ -719,7 +801,7 @@ func _update_physics(delta: float) -> void:
 		distance = fposmod(distance + step, track.length)
 		_travel += step
 		return
-	firebox = maxf(firebox - lerpf(BURN_IDLE, BURN_FULL, regulator) * (0.8 if has("kazan") else 1.0) * delta, 0.0)
+	firebox = maxf(firebox - lerpf(BURN_IDLE, BURN_FULL, regulator) * (0.8 if has("kazan") else 1.0) * fuse_saving() * delta, 0.0)
 	# Buhar dengesi: kömür %50–80 arasında basınç yeşilde durur. Fazlası kırmızıya iter, azı çekişi düşürür.
 	var heat := clampf(firebox / 45.0, 0.0, 1.0) * 0.79 + clampf((firebox - 45.0) / 45.0, 0.0, 1.0) * 0.12
 	var produced := heat * (0.17 + 0.53 * regulator) * (0.9 if door_open else 1.0)
@@ -1036,8 +1118,48 @@ func _make_effects() -> void:
 	_snd_clack = Sfx.player(self, Sfx.clack(), -10.0)
 	_snd_shovel = Sfx.player(self, Sfx.noise_burst(0.45, 8.0, 0.55, 0.8), -6.0)
 	_snd_crash = Sfx.player(self, Sfx.file("carpma"), -1.0)
+	_snd_vent = Sfx.player(self, Sfx.file("buhar", true), -80.0, "Lokomotif")
+	_snd_puff = Sfx.player(self, Sfx.file("buhar_ufleme"), -80.0, "Lokomotif")
+	for side: float in [-1.0, 1.0]:      # dururken tekerlerin arasından üflenen buhar
+		for z: float in [-3.4, -1.0]:
+			var p := _particles(loco, Vector3(1.2 * side, 0.45, z), 26, 1.6, Color(0.96, 0.97, 1.0, 0.8), 0.2)
+			p.direction = Vector3(side, 0.12, -0.2)
+			p.spread = 22.0
+			p.gravity = Vector3(0, 0.7, 0)
+			p.initial_velocity_min = 2.2
+			p.initial_velocity_max = 4.2
+			_puff_steam.append(p)
 	_snd_open = Sfx.player(self, Sfx.file("kapi_ac"), DOOR_DB)
 	_snd_close = Sfx.player(self, Sfx.file("kapi_kapat"), DOOR_DB)
+
+
+## Dinleyenin lokomotife uzaklığına göre ses payı (0..1).
+func _near_loco() -> float:
+	return clampf(1.0 - (listener_s - 9.0) / 65.0, 0.12, 1.0)
+
+
+## Vana açıkken tıslayan buhar; tren dururken arada bir üfleme (önce durur durmaz).
+func _update_steam(delta: float) -> void:
+	_vent_level = move_toward(_vent_level, 1.0 if _vent.emitting and pressure > 0.6 else 0.0, delta * (9.0 if _vent.emitting else 4.0))
+	if _vent_level > 0.01:
+		_snd_vent.volume_db = linear_to_db(_vent_level * _near_loco()) - 5.0
+		if not _snd_vent.playing:
+			_snd_vent.play()
+	elif _snd_vent.playing:
+		_snd_vent.stop()
+	if absf(speed) > 0.4:
+		_puff_in = PUFF_FIRST
+	elif pressure > 2.0:
+		_puff_in -= delta
+		if _puff_in <= 0.0:
+			_puff_in = _rng.randf_range(PUFF_EVERY.x, PUFF_EVERY.y)
+			_puff = 1.1
+			_snd_puff.volume_db = linear_to_db(_near_loco()) - 6.0
+			_snd_puff.pitch_scale = _rng.randf_range(0.88, 1.08)
+			_snd_puff.play()
+	_puff = maxf(_puff - delta, 0.0)
+	for p: CPUParticles3D in _puff_steam:
+		p.emitting = _puff > 0.0
 
 
 func _update_effects(delta: float) -> void:
@@ -1055,6 +1177,7 @@ func _update_effects(delta: float) -> void:
 		spots[id]["label"].visible = broken[id]
 	shake = maxf(shake - delta, 0.0)
 	_whistle_steam.emitting = whistling and pressure > 1.0
+	_update_steam(delta)
 	for p in _cyl_steam:
 		p.emitting = regulator > 0.05 and absf(speed) < 5.0 and pressure > 3.0
 
@@ -1084,7 +1207,7 @@ func net_fast_apply(s: Array) -> void:
 ## Yalnız değişince giden durum.
 func net_state() -> Dictionary:
 	return {"owned": owned.duplicate(), "wagons": cars.filter(func(c): return c.has("id")).map(func(c): return [c["id"], c.has("hang")]), "fuses": fuses.duplicate(), "broken": broken.duplicate(), "count": count.duplicate(),
-			"bolts": bolts.map(func(b): return b["out"]), "doors": doors.map(func(d): return d["open"]),
+			"bolts": bolts.map(func(b): return b["out"]), "doors": doors.map(func(d): return d["open"]), "sides": side_doors.map(func(d): return d["open"]), "trays": trays.duplicate(), "shovels": shovels,
 			"joints": joints.map(func(j): return j["bolts"].map(func(b): return b["state"])),
 			"platform": platform_doors_open, "split": split, "touching": touching, "door": door_open, "vent": venting,
 			"whistle": whistling, "dir": direction, "held": held, "panes": panes.map(func(p): return p["state"]),
@@ -1113,6 +1236,16 @@ func net_apply(s: Dictionary) -> void:
 		bolts[i]["out"] = s["bolts"][i]
 	for i in doors.size():
 		doors[i]["open"] = s["doors"][i]
+	for i in side_doors.size():
+		side_doors[i]["open"] = s["sides"][i]
+	for i: int in trays.keys():
+		if not s["trays"].has(i):
+			set_tray(i, "")
+	for i: int in s["trays"]:
+		if trays.get(i, []) != s["trays"][i]:
+			set_tray(i, s["trays"][i][0], s["trays"][i][1])
+	shovels = s["shovels"]
+	show_shovels()
 	for i in joints.size():
 		for k in 4:
 			joints[i]["bolts"][k]["state"] = s["joints"][i][k]

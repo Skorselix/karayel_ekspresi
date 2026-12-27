@@ -6,9 +6,12 @@ const Data = preload("res://scripts/data.gd")
 const Talk = preload("res://scripts/talk.gd")
 
 const SPY_SHARE := 0.4            # sorunluların ne kadarı evrakı temiz casus
-const WEAPON_CHANCE := 0.12       # evrakı temiz ama valizinde ruhsatsız silah
+const WEAPON_SHARE := 0.14        # sorunluların ne kadarı temiz evraklı ama valizinde ruhsatsız silah taşıyor
 const PERMIT_CHANCE := 0.07       # ruhsatlı silah: suçsuz
-const PROBLEM_CHANCE := 0.42      # sorunlu yolcu oranı
+const PROBLEM_CHANCE := 0.15      # sorunlu yolcu oranı (tek tek üretilenlerde; kalabalığın payı boarding.gd'de)
+const MARK_CHANCE := 0.3          # yüzünde ben ya da yara izi olanlar
+## Yüzdeki değişmeyen iz: kılık değiştiren de bunu gizleyemez.
+const MARKS := ["", "sol yanağında ben", "sağ yanağında ben", "kaşında yara izi", "yanağında yara izi"]
 const HAIR_NAMES := ["siyah", "kumral", "sarı", "kır"]
 
 
@@ -23,7 +26,34 @@ static func random_look(rng: RandomNumberGenerator) -> Dictionary:
 		"skin": rng.randi_range(0, 3),
 		"shirt": rng.randi_range(0, 7),
 		"pants": rng.randi_range(0, 3),
+		"mark": rng.randi_range(1, 4) if rng.randf() < MARK_CHANCE else 0,
 	}
+
+
+## Kılık değiştirir: saçını boyar, bıyık, sakal ya da gözlükten bir ikisini değiştirir. Cinsiyet, ten ve iz kalır.
+static func disguise(look: Dictionary, rng: RandomNumberGenerator) -> Dictionary:
+	var out := look.duplicate()
+	while mini(out["hair"], 2) == mini(look["hair"], 2):      # siyah beyaz fotoğrafta da belli olsun
+		out["hair"] = rng.randi_range(0, 3)
+	var parts: Array = ["glasses"] if look["female"] else ["glasses", "mustache", "beard"]
+	for i in (1 if look["female"] else 2):
+		var what: String = parts.pop_at(rng.randi() % parts.size())
+		out[what] = not look[what]
+	return out
+
+
+## Gerçeğine çok benzeyen ad: "Hasan oğlu Mehmet" → "Hasan oğlu Mahmut", "Karl Weber" → "Karl Wegner".
+static func similar_name(name: String, rng: RandomNumberGenerator) -> String:
+	var words := name.split(" ")
+	var able: Array = range(words.size()).filter(func(i): return Data.TWINS.has(words[i]) or Data.TWINS.has(words[i].trim_suffix("a")))
+	if able.is_empty():
+		return name + " "
+	var at: int = able[rng.randi() % able.size()]
+	if Data.TWINS.has(words[at]):
+		words[at] = _pick(Data.TWINS[words[at]], rng)
+	else:      # Petrova, Volkova...
+		words[at] = str(_pick(Data.TWINS[words[at].trim_suffix("a")], rng)) + "a"
+	return " ".join(words)
 
 
 static func _pick(list: Array, rng: RandomNumberGenerator) -> Variant:
@@ -88,16 +118,18 @@ static func _allowed_nation(rng: RandomNumberGenerator, banned: Array) -> String
 
 ## day: Data.DAYS'ten biri. from: biniş durağı. destinations: gidilebilecek duraklar.
 ## wanted: boş değilse bu yolcu aranan kişidir.
+## forced: "-" şansa bağlı, "temiz", "bozuk" (rastgele bir sorun) ya da sorunun adı.
 static func make(rng: RandomNumberGenerator, look: Dictionary, day: Dictionary, from: String,
 		destinations: Array, wanted: Dictionary = {}, forced: String = "-") -> Dictionary:
 	var problem := ""
-	if forced != "-":
+	if not forced in ["-", "temiz", "bozuk"]:
 		problem = forced
 	elif not wanted.is_empty():
 		problem = "wanted"
-	elif rng.randf() < PROBLEM_CHANCE:
+	elif forced == "bozuk" or (forced == "-" and rng.randf() < PROBLEM_CHANCE):
 		var choices: Array = day["problems"].filter(func(p): return p != "wanted" and p != "spy")
-		problem = "spy" if rng.randf() < SPY_SHARE else _pick(choices, rng)
+		var luck := rng.randf()
+		problem = "spy" if luck < SPY_SHARE else ("weapon" if luck < SPY_SHARE + WEAPON_SHARE else _pick(choices, rng))
 	if problem == "enemy" and day["banned"].is_empty():
 		problem = "expired"
 
@@ -113,10 +145,12 @@ static func make(rng: RandomNumberGenerator, look: Dictionary, day: Dictionary, 
 			name = random_name(rng, nation, female)
 		if not wanted["alias"]:
 			name = wanted["name"]
+		elif not wanted.get("secret", false):      # sahte ad gerçeğini andırır
+			name = similar_name(wanted["name"], rng)
 	var today: int = to_days(day["date"])
 
 	var photo := {"female": female, "hair": look["hair"], "mustache": look["mustache"],
-			"beard": look["beard"], "glasses": look["glasses"], "skin": look["skin"]}
+			"beard": look["beard"], "glasses": look["glasses"], "skin": look["skin"], "mark": look.get("mark", 0)}
 	var p := {
 		"problem": problem,
 		"nation": nation,
@@ -137,8 +171,7 @@ static func make(rng: RandomNumberGenerator, look: Dictionary, day: Dictionary, 
 		"expired":
 			p["expiry"] = from_days(today - rng.randi_range(3, 400))
 		"name":
-			while p["ticket_name"] == name:
-				p["ticket_name"] = random_name(rng, nation, female)
+			p["ticket_name"] = similar_name(name, rng)
 		"date":
 			p["ticket_date"] = from_days(today - rng.randi_range(1, 40))
 		"photo":
@@ -163,12 +196,8 @@ static func make(rng: RandomNumberGenerator, look: Dictionary, day: Dictionary, 
 
 	# Valiz: çoğu yolcunun vardır; bazılarının dibinde silah ya da gizli belge saklıdır
 	var inside := ""
-	if problem == "" and forced == "-":
-		var luck := rng.randf()
-		if luck < WEAPON_CHANCE:
-			problem = "weapon"
-		elif luck < WEAPON_CHANCE + PERMIT_CHANCE:
-			inside = "ruhsatli"
+	if problem == "" and forced in ["-", "temiz"] and rng.randf() < PERMIT_CHANCE:
+		inside = "ruhsatli"
 	if problem == "weapon":
 		inside = "silah"
 	elif problem == "spy" and rng.randf() < 0.55:
@@ -177,7 +206,7 @@ static func make(rng: RandomNumberGenerator, look: Dictionary, day: Dictionary, 
 		inside = "silah"
 	p["problem"] = problem
 	p["inside"] = inside
-	p["bag"] = inside != "" or rng.randf() < 0.7
+	p["bag"] = inside != "" or rng.randf() < 0.32
 
 	# Bazı casuslar silahlıdır: indirmeye kalkarsan tabanca çekerler
 	if day["problems"].has("wanted"):
@@ -201,8 +230,25 @@ static func wanted_person(rng: RandomNumberGenerator, day: Dictionary, alias: bo
 		look = random_look(rng)
 		while look["female"]:
 			look = random_look(rng)
-	return {"nation": nation, "look": look, "name": random_name(rng, nation, look["female"]), "alias": alias,
-			"kind": kind, "crime": _pick(KINDS[kind]["crimes"], rng), "desc": describe(look), "caught": false}
+	return {"nation": nation, "look": look, "photo": look, "name": random_name(rng, nation, look["female"]), "alias": alias,
+			"kind": kind, "crime": _pick(KINDS[kind]["crimes"], rng), "desc": describe(look), "caught": "", "secret": false}
+
+
+## Adı bilinmeyen seri katil: elde yalnız eski bir fotoğrafı var, kılığını değiştirmiş.
+static func secret_killer(rng: RandomNumberGenerator, day: Dictionary) -> Dictionary:
+	var person := wanted_person(rng, day, true, "katil")
+	var old: Dictionary = person["look"].duplicate()
+	old["mark"] = rng.randi_range(1, 4)
+	person["photo"] = old
+	person["look"] = disguise(old, rng)
+	person["desc"] = describe(old)
+	person["secret"] = true
+	return person
+
+
+## İlanda görünen ad.
+static func title(person: Dictionary) -> String:
+	return "ADI BİLİNMİYOR" if person.get("secret", false) and person["caught"] == "" else person["name"]
 
 
 ## Aranma sebepleri. Kelepçelenmezse her tür başka bir bela çıkarır (events.gd).

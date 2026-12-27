@@ -9,6 +9,7 @@ const Passenger = preload("res://scripts/passenger.gd")
 # --- Zorluk ayarları ---
 const CHANCE := 0.7              # bir ayakta yol olayı çıkma ihtimali (ilk ayakta hep çıkar)
 const CLEAR_TIME := 8.0          # kütük / taş temizleme, ray onarma (E basılı, sn)
+const DIG_FAR := 33.0            # engelin bu kadar yakınında durmak yeter: gerisi yürünür (m)
 const SOFT_HIT := 3.0            # m/sn: bundan yavaşsa çarpma hasarsız
 const ICE_SPEED := 9.8           # m/sn (35 km/sa): buzda bunun üstü kaydırır
 const ICE_GRACE := 3.0
@@ -18,12 +19,12 @@ const SOUND := "res://sesler/telsiz.ogg"
 const SOUND_DB := -20.0
 
 const CALL := {
-	"kutuk": "{a} rayına fırtınadan kütük devrilmiş, yol kapalı.\n\n{b} sapmasını haritada işaretle. {p} biterken makasın önünde dur, inip kolu elle çevir. {n} başında ana hatta dönersin.",
+	"kutuk": "{a} rayına fırtınadan kütük devrilmiş, yol kapalı.\n\n{b} sapmasını haritada işaretle. {p} biterken makasın önünde dur, inip kolu elle çevir. {n} başında ana hatta dönersin. Ya da kütüğün önünde dur, kürekle yoldan çek.",
 	"haydut": "{a} civarında haydutlar yolu kesmiş, rayları söküyorlar.\n\nSakın girme! {b} sapmasını haritada işaretle, makasın önünde dur, inip kolu elle çevir. {n} başında ana hatta dönersin.",
 	"kopru": "Gece deprem oldu. {a} üstündeki köprü YIKIK!\n\n{b} sapmasındaki köprü sağlam: haritada işaretle, makasın önünde dur, inip kolu elle çevir. {n} başında ana hatta dönersin.",
 	"hava": "{a} rayına HAVA SALDIRISI ihtimali var, düşman tayyareleri havada.\n\nMümkünse {b} sapmasını haritada işaretle, makasın önünde dur, inip kolu elle çevir. Girersen ışıkları söndür, yolculara “Sıkı tutunun” de.",
 	"buz": "{a} rayı baştan başa buz tutmuş. O blokta sapma yok.\n\nTabelayı görünce hızını 35 km/sa altına indir. Fren de zor tutar, erken davran.",
-	"heyelan": "{a} ortasında heyelan var, rayda taşlar duruyor. Dolaşacak yol yok.\n\nYavaş yaklaş ve taşların önünde dur. Burundaki geçitten kendin temizleyeceksin.",
+	"heyelan": "{a} ortasında heyelan var, rayda taşlar duruyor. Dolaşacak yol yok.\n\nTaşlara değmeden önünde dur, kürekle in ve yolu aç.",
 }
 const CHATTER := ["Hat açık görünüyor Karayel. Yolunuz açık olsun.",
 		"Önünüzdeki hat temiz. Fırtına batıdan geliyor, feneri açık tutun.",
@@ -44,13 +45,14 @@ var blocked := false             # tren engelin önünde duruyor
 
 var marks: Array = []            # haritada işaretlenen sapmalar
 var turning := 0.0
-var _call_text := ""
+var calls: Array = []            # telsizde bekleyenler [metin, konu]; konu: "event", "raid" ya da ""
 var _near_told := -1
 var _chatter_in := -1.0
 var _rob_left := 0.0
 var _slip := 0.0
 var _obstacle: Node3D
 var _bandits: Array = []
+var _piles: Array = []
 var _radio: AudioStreamPlayer
 var _first := true
 var _last_type := ""
@@ -111,6 +113,10 @@ func plan(leg: int, type: String, index: int = -1) -> void:
 			"call": leg * track.LEG_BLOCKS + maxi(0, index - 3), "state": "planned", "known": false, "real": type != "hava" or _rng.randf() < AIR_REAL}
 	_obstacle = U.node(self)
 	_obstacle.transform = track.line_transform(at, -1)
+	if type in ["kutuk", "heyelan", "haydut"]:      # yanına yürüyüp temizlenir
+		for x: float in [-1.7, 1.7]:
+			var spot := U.node(_obstacle, Vector3(x, 0.55, 0))
+			train.interactables.append({"node": spot, "radius": 1.35, "kind": "clear", "ground": true})
 	match type:
 		"kutuk":
 			_make_log()
@@ -137,9 +143,11 @@ func _make_log() -> void:
 func _make_rocks() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 8
+	for i in 4:      # temizlendikçe öbek öbek eksilir
+		_piles.append(U.node(_obstacle))
 	for i in 26:
 		var size := rng.randf_range(0.35, 1.1)
-		U.box(_obstacle, Vector3(size, size * 0.8, size), Vector3(rng.randf_range(-3.5, 1.6), size * 0.35 + rng.randf_range(0.0, 0.3), rng.randf_range(-2.2, 2.2)),
+		U.box(_piles[i % 4], Vector3(size, size * 0.8, size), Vector3(rng.randf_range(-3.5, 1.6), size * 0.35 + rng.randf_range(0.0, 0.3), rng.randf_range(-2.2, 2.2)),
 				U.mat(Color(0.36, 0.34, 0.31).darkened(rng.randf() * 0.3), 1.0), Vector3(rng.randf() * 3.0, rng.randf() * 3.0, rng.randf() * 3.0))
 	U.bake(_obstacle, [], false)
 
@@ -174,8 +182,12 @@ func finish() -> void:
 	clearing = 0.0
 	_slip = 0.0
 	_rob_left = 0.0
+	_piles.clear()
 	if train != null:
 		train.grip = 1.0
+		for i in range(train.interactables.size() - 1, -1, -1):      # engelin tutamakları
+			if train.interactables[i]["kind"] == "clear" and train.interactables[i].has("ground"):
+				train.interactables.remove_at(i)
 	for child in get_children():
 		if child is Node3D:
 			child.queue_free()
@@ -185,31 +197,49 @@ func finish() -> void:
 
 # ---------------------------------------------------------------- telsiz
 
-func _call(text: String) -> void:
-	_call_text = text
+func _call(text: String, about: String = "") -> void:
+	calls.append([text, about])
 	calling = true
-	_radio.play()
 
 
-func hang_up() -> void:
-	calling = false
-	_radio.stop()
+## about verilirse yalnız o konudaki çağrı düşer.
+func hang_up(about: String = "*") -> void:
+	calls = calls.filter(func(c): return about != "*" and c[1] != about)
+	calling = not calls.is_empty()
+
+
+## Telsizin sesi ve lambası: kabinin elektriği yoksa ikisi de susar.
+func _ring_radio() -> void:
+	var on: bool = calling and train.powered("kabin")
+	if on and not _radio.playing:      # cevap verilene kadar cızırdar
+		_radio.play()
+	elif not on and _radio.playing:
+		_radio.stop()
+	train.radio_lamp.visible = on and fmod(Time.get_ticks_msec() / 1000.0, 0.6) < 0.35
 
 
 func answer() -> void:
 	if day.guest:
 		day.net.act("radio")
 		return
+	if not train.powered("kabin"):
+		day.notify(day.NO_POWER % "Telsiz", 4.0)
+		return
 	if not calling:
-		if not event.is_empty() and event["known"]:
+		if not day.war.raid.is_empty() and day.war.raid.get("known", false):
+			day.notify("Son çağrı: %s — PUSU." % track.block_name(day.war.raid["block"]), 5.0)
+		elif not event.is_empty() and event["known"]:
 			day.notify("Son çağrı: %s — %s." % [track.block_name(event["block"]), TITLES[event["type"]]], 5.0)
 		else:
 			day.notify("Telsizde yalnız cızırtı var.")
 		return
-	hang_up()
-	if not event.is_empty():
+	var call: Array = calls.pop_front()
+	calling = not calls.is_empty()
+	if call[1] == "event" and not event.is_empty():
 		event["known"] = true
-	day.page("radio", "TELSİZ — MERKEZ", _call_text, "Anlaşıldı, tamam")
+	elif call[1] == "raid" and not day.war.raid.is_empty():
+		day.war.raid["known"] = true
+	day.page("radio", "TELSİZ — MERKEZ", call[0], "Anlaşıldı, tamam")
 
 
 func _event_text() -> String:
@@ -289,10 +319,7 @@ func _ahead(at: float) -> float:
 
 
 func update(delta: float) -> void:
-	_radio.stream_paused = false
-	if calling and not _radio.playing:      # cevap verilene kadar cızırdar
-		_radio.play()
-	train.radio_lamp.visible = calling and fmod(Time.get_ticks_msec() / 1000.0, 0.6) < 0.35
+	_ring_radio()
 	if day.phase != "driving":
 		return
 	if _chatter_in > 0.0:
@@ -303,10 +330,10 @@ func update(delta: float) -> void:
 		return
 	if event["state"] == "planned" and _ahead(track.block_start(event["call"])) <= 0.0:
 		event["state"] = "called"
-		_call(_event_text())
+		_call(_event_text(), "event")
 	var d := _ahead(event["at"])
 	if calling and d < -5.0:
-		hang_up()
+		hang_up("event")
 	if event["type"] == "buz":
 		_update_ice(delta)
 		return
@@ -347,7 +374,7 @@ func _update_obstacle(d: float) -> void:
 	_hold(event["at"] - 1.6)
 	if hit < SOFT_HIT:
 		train.jolt(0.2)      # hafif dokunuş
-		day.notify("%s önünde durdun. Burundaki geçitten E basılı tutup temizle." % ("Kütüğün" if event["type"] == "kutuk" else "Taşların"), 6.0)
+		day.notify("%s önünde durdun. Küreği al, trenden in ve temizle." % ("Kütüğün" if event["type"] == "kutuk" else "Taşların"), 6.0)
 		return
 	day.faults.crash(2 + clampi(int(hit / 5.0), 0, 3))
 	day.fx_all("flash")
@@ -355,17 +382,38 @@ func _update_obstacle(d: float) -> void:
 	finish()
 
 
+## Engel önümüzde ve yanına yürünecek kadar yakın mı?
+func can_clear() -> bool:
+	return not event.is_empty() and event["type"] in ["kutuk", "heyelan", "haydut"] and not on_bypass() and absf(train.speed) < 0.1 \
+			and _ahead(event["at"]) < DIG_FAR + 3.0 and _ahead(event["at"]) > -8.0 and _rob_left <= 0.0 and (event["type"] != "haydut" or event["state"] == "robbed")
+
+
+## Kütük ve taş kürek ister; sökük ray elle döşenir.
+func needs_shovel() -> bool:
+	return event.get("type", "") != "haydut"
+
+
 func clear_track(delta: float) -> void:
-	if not blocked:
+	if not can_clear():
 		return
 	clearing += delta
+	_show_piles()
 	if clearing >= CLEAR_TIME:
 		day.announce("Raylar onarıldı, yol açık." if event["type"] == "haydut" else "Yol temizlendi, devam!", 4.0)
 		finish()
 
 
-func clear_prompt() -> String:
-	var what: String = {"kutuk": "kütüğü yoldan çek", "heyelan": "taşları temizle", "haydut": "rayı onar"}.get(event.get("type", ""), "")
+## Temizlendikçe taşlar eksilir.
+func _show_piles() -> void:
+	for i in _piles.size():
+		if is_instance_valid(_piles[i]):
+			_piles[i].visible = clearing < CLEAR_TIME * (i + 1) / 5.0
+
+
+func clear_prompt(shovel: bool) -> String:
+	if needs_shovel() and not shovel:
+		return "%s: önce kabindeki küreği al" % ("Kütük" if event.get("type", "") == "kutuk" else "Taşlar")
+	var what: String = {"kutuk": "kütüğü kürekle yoldan it", "heyelan": "taşları kürekle", "haydut": "rayı onar"}.get(event.get("type", ""), "")
 	return "[E] BASILI TUT: %s  %%%d" % [what, roundi(clearing / CLEAR_TIME * 100.0)]
 
 
@@ -413,7 +461,7 @@ func _robbed() -> void:
 		lost += train.take_stock(id, ceili(train.count[id] * 0.5))
 	var loot: int = clampi(day.cash / 3, 0, 25)
 	day.pay_cash(loot, "Haydutlar aldı")
-	day.notify("Haydutlar %d parça mal ve kasadan %d kr götürdü. Sökük raya yanaş, burundan onar." % [lost, loot], 9.0)
+	day.notify("Haydutlar %d parça mal ve kasadan %d kr götürdü. Sökük raya yanaş, in ve rayı onar." % [lost, loot], 9.0)
 	for p in _bandits:
 		if is_instance_valid(p):
 			p.queue_free()
@@ -471,7 +519,7 @@ func _update_ice(delta: float) -> void:
 # ---------------------------------------------------------------- internet
 
 func net_state() -> Dictionary:
-	return {"event": event, "calling": calling, "text": _call_text, "blocked": blocked, "sides": track.side_on.duplicate(), "marks": marks.duplicate()}
+	return {"event": event, "calling": calling, "blocked": blocked, "clearing": snappedf(clearing, 0.2), "sides": track.side_on.duplicate(), "marks": marks.duplicate()}
 
 
 ## Katılan oyuncuda: engeli kurar, telsizi çalar, makasları çevirir.
@@ -489,13 +537,10 @@ func net_apply(state: Dictionary) -> void:
 		event = now
 	blocked = state["blocked"]
 	marks = state["marks"]
-	if state["calling"] and not calling:
-		_call(state["text"])
-	elif not state["calling"] and calling:
-		hang_up()
+	calling = state["calling"]
+	clearing = state["clearing"]
+	_show_piles()
 
 
 func net_update() -> void:
-	if calling and not _radio.playing:
-		_radio.play()
-	train.radio_lamp.visible = calling and fmod(Time.get_ticks_msec() / 1000.0, 0.6) < 0.35
+	_ring_radio()

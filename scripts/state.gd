@@ -24,6 +24,8 @@ var rent_missed := 0
 var caught_total := 0
 var slipped_yesterday := 0
 var caught_yesterday := 0
+var quota_missed := 0         # kota kaç sefer dolmadı (üçüncüde işten atılırsın)
+var quota_short := 0          # dünkü eksik (0: kota tamamdı)
 var cash := 0                 # trenin kasasında biriken (kota düştükten sonra)
 var owned: Array = []         # Cer Atölyesi'nden alınanlar
 
@@ -41,6 +43,8 @@ func new_game() -> void:
 	caught_total = 0
 	slipped_yesterday = 0
 	caught_yesterday = 0
+	quota_missed = 0
+	quota_short = 0
 	cash = 0
 	owned = []
 	family = [
@@ -51,7 +55,7 @@ func new_game() -> void:
 	]
 
 
-const KEYS := ["day", "money", "family", "hunger", "cold", "rent_missed", "caught_total", "slipped_yesterday", "caught_yesterday", "cash", "owned"]
+const KEYS := ["day", "money", "family", "hunger", "cold", "rent_missed", "caught_total", "slipped_yesterday", "caught_yesterday", "cash", "owned", "quota_missed", "quota_short"]
 
 
 ## Evin durumu: arkadaşların ekranına gider.

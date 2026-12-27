@@ -44,6 +44,35 @@ const NATIONS := {
 		"last": ["Volkov", "Sokolov", "Orlov", "Morozov", "Popov"], "female_suffix": "a"},
 }
 
+## Birbirine karıştırılan adlar: sahte ad gerçeğini andırsın diye.
+const TWINS := {
+	"Mehmet": ["Mahmut", "Memduh"], "Ahmet": ["Hikmet", "Ahmed"], "Mustafa": ["Muzaffer", "Mustafi"], "Hasan": ["Hasip", "İhsan"],
+	"Hüseyin": ["Hüsnü", "Hüsamettin"], "Ali": ["Adil", "Vali"], "İbrahim": ["İbrahimi", "Rahim"], "Osman": ["Orhan", "Numan"],
+	"Kamil": ["Kemal", "Cemil"], "Rıza": ["Riza", "Rıfat"], "Salih": ["Sabih", "Talih"], "Yusuf": ["Yunus", "Yesuf"],
+	"Fatma": ["Fadime", "Fatime"], "Ayşe": ["Aişe", "Ayşen"], "Zeynep": ["Zeyneb", "Zeyna"], "Naciye": ["Nadiye", "Raciye"],
+	"Müzeyyen": ["Müzehher", "Müyesser"], "Saadet": ["Seadet", "Sadet"], "Nimet": ["Nimed", "Hikmet"], "Leman": ["Leyman", "Neman"],
+	"Şükriye": ["Şükrüye", "Şevkiye"], "Nazife": ["Nafize", "Nazike"],
+	"Karl": ["Kurt", "Carl"], "Otto": ["Odo", "Otho"], "Hans": ["Franz", "Heinz"], "Friedrich": ["Frederik", "Diedrich"], "Wilhelm": ["Willem", "Wilfried"],
+	"Ernst": ["Horst", "Ernest"], "Anna": ["Hanna", "Anne"], "Greta": ["Grete", "Gerta"], "Frieda": ["Friede", "Elfrieda"], "Martha": ["Marta", "Bertha"], "Elsa": ["Else", "Ilsa"],
+	"Weber": ["Wegner", "Weger"], "Schmidt": ["Schmitt", "Schmied"], "Becker": ["Beckers", "Becher"], "Wagner": ["Wegner", "Wegener"],
+	"Hoffmann": ["Hofmann", "Kaufmann"], "Krüger": ["Kröger", "Krieger"],
+	"Josef": ["Jozef", "Johann"], "Ferenc": ["Lorenc", "Ferencz"], "Anton": ["Antal", "Andor"], "László": ["Lázár", "Laszlo"], "Viktor": ["Vilmos", "Hektor"],
+	"Maria": ["Mária", "Marta"], "Katalin": ["Katarin", "Kathlin"], "Theresia": ["Therese", "Terezia"], "Ilona": ["Ilonka", "Helona"], "Rosa": ["Rosza", "Rosina"],
+	"Novak": ["Nowak", "Kovak"], "Horváth": ["Horvat", "Horvay"], "Gruber": ["Huber", "Grüber"], "Kovács": ["Kovách", "Takács"], "Steiner": ["Stein", "Steininger"],
+	"Georgi": ["Gergi", "Grigor"], "İvan": ["İvaylo", "Yovan"], "Dimitar": ["Dimitri", "Dimo"], "Nikola": ["Nikolay", "Nikolas"], "Petar": ["Petko", "Peter"],
+	"Yordanka": ["Yordana", "Bogdanka"], "Elena": ["Elina", "Helena"], "Rositsa": ["Rosina", "Ruzhitsa"], "Penka": ["Penko", "Stenka"],
+	"Petrov": ["Petkov", "Peshev"], "Ivanov": ["Yovanov", "Ivanchev"], "Dimitrov": ["Dimov", "Dimitrev"], "Stoyanov": ["Stoychev", "Stoimenov"], "Kolev": ["Kotev", "Kostev"],
+	"John": ["Jon", "Johan"], "William": ["Wiliam", "Wilmer"], "George": ["Georg", "Gregor"], "Arthur": ["Artur", "Archer"], "Thomas": ["Tomas", "Tobias"],
+	"Mary": ["Marie", "May"], "Florence": ["Flora", "Clarence"], "Edith": ["Judith", "Edie"], "Alice": ["Alise", "Elise"], "Dorothy": ["Dorothea", "Doris"],
+	"Harris": ["Harrison", "Haris"], "Walker": ["Waker", "Wacker"], "Turner": ["Tanner", "Turney"], "Bennett": ["Benett", "Barnett"], "Clarke": ["Clark", "Clerk"],
+	"Jean": ["Jan", "Jules"], "Pierre": ["Piers", "Perrin"], "Louis": ["Lucas", "Luis"], "Henri": ["Henry", "Hervé"], "Marcel": ["Marc", "Michel"],
+	"Marie": ["Maria", "Margot"], "Jeanne": ["Jeannette", "Joanne"], "Louise": ["Louisa", "Lucie"], "Camille": ["Camilla", "Cécile"], "Odette": ["Colette", "Odile"],
+	"Martin": ["Marten", "Morin"], "Bernard": ["Benard", "Renard"], "Dubois": ["Dubos", "Dupois"], "Laurent": ["Lorent", "Florent"], "Moreau": ["Morel", "Marceau"],
+	"Sergey": ["Sergi", "Andrey"], "Nikolay": ["Nikola", "Nikita"], "Aleksey": ["Aleksandr", "Aleksi"], "Pavel": ["Pavlo", "Savel"],
+	"Olga": ["Helga", "Olya"], "Tatyana": ["Tatyona", "Tanya"], "Vera": ["Veta", "Varya"], "Nina": ["Nika", "Inna"],
+	"Volkov": ["Volkin", "Volgov"], "Sokolov": ["Sokolin", "Sobolev"], "Orlov": ["Orlin", "Oslov"], "Morozov": ["Marozov", "Morozin"], "Popov": ["Papov", "Pobov"],
+}
+
 const LINE := ["Haydarpaşa", "İzmit", "Eskişehir"]
 
 const RULES := {
@@ -74,7 +103,7 @@ const PROBLEM_TEXT := {
 
 const DAYS := [
 	{
-		"date": [6, 11, 1914], "boarders": 5, "thief": 0.0,
+		"date": [6, 11, 1914], "thief": 0.0,
 		"banned": ["ing", "fra", "rus"],
 		"problems": ["expired", "name", "date", "enemy", "spy", "wanted"],
 		"headline": "İNGİLTERE VE FRANSA DA HARP İLAN ETTİ!",
@@ -83,11 +112,11 @@ const DAYS := [
 				"avu": "Sırbistan ve Galiçya'da çarpışıyor.", "bul": "Tarafsız.", "ing": "Irak sahiline asker çıkarıyor.",
 				"fra": "Marne'dan sonra siperde.", "rus": "Kafkas hududunda taarruzda."},
 		"small": ["Haydarpaşa'da askeri sevkiyat sürüyor.", "Fırıncılar: \"Un pahalandı, ekmek de pahalanacak.\""],
-		"briefing": "Makinist, burası Umum Müdürlük. Harp hali ilan edildi.\n\nBundan böyle trene binen HERKES, yerine oturduktan sonra senin kontrolünden geçecek: kimlik ve bilet. Sorunlu olanı İNDİR, sıradaki durakta jandarma alır. Kontrol etmediğin her yolcu için ceza kesilir.\n\nBugün Rusya, İngiltere ve Fransa tebaası trende kalmayacak. Evrakı temiz olan da casus olabilir: herkese en az bir soru sor, sözü tutmayanı indir. Kurallar cep defterinde (C).",
+		"briefing": "Makinist, burası Umum Müdürlük. Harp hali ilan edildi.\n\nBundan böyle trene binen HERKES, yerine oturduktan sonra senin kontrolünden geçecek: kimlik ve bilet. Sorunlu olanı İNDİR, sıradaki durakta jandarma alır. Kontrol etmediğin her yolcu için ceza kesilir.\n\nBugün Rusya, İngiltere ve Fransa tebaası trende kalmayacak. Evrakı temiz olan da casus olabilir: herkese en az bir soru sor, sözü tutmayanı indir. Kurallar emir defterinde (K).",
 		"midday": "Makinist, İzmit'ten bildiriyorlar: işini sıkı tut. Vaktinde varmazsan maaşından keseriz.",
 	},
 	{
-		"date": [8, 1, 1915], "boarders": 5, "thief": 0.6,
+		"date": [8, 1, 1915], "thief": 0.6,
 		"banned": ["ing", "fra", "rus"],
 		"problems": ["expired", "name", "date", "enemy", "photo", "station", "spy", "wanted"],
 		"headline": "KAFKASLARDA ŞİDDETLİ KIŞ MUHAREBELERİ",
@@ -100,7 +129,7 @@ const DAYS := [
 		"midday": "Hatta hırsız türemiş. Depo vagonunu gözle. Beylik tabancan belinde (X); ama sakın suçsuza doğrultma.",
 	},
 	{
-		"date": [19, 3, 1915], "boarders": 6, "thief": 0.6,
+		"date": [19, 3, 1915], "thief": 0.6,
 		"banned": ["ing", "fra", "rus"],
 		"problems": ["expired", "name", "date", "enemy", "photo", "station", "seal", "city", "spy", "wanted"],
 		"headline": "ÇANAKKALE GEÇİLMEZ!",
@@ -113,7 +142,7 @@ const DAYS := [
 		"midday": "",
 	},
 	{
-		"date": [15, 10, 1915], "boarders": 6, "thief": 0.6,
+		"date": [15, 10, 1915], "thief": 0.6,
 		"banned": ["ing", "fra", "rus"],
 		"problems": ["expired", "name", "date", "enemy", "photo", "station", "seal", "city", "spy", "wanted"],
 		"headline": "BULGARİSTAN SAFIMIZDA!",
@@ -126,7 +155,7 @@ const DAYS := [
 		"midday": "",
 	},
 	{
-		"date": [10, 1, 1916], "boarders": 6, "thief": 0.7,
+		"date": [10, 1, 1916], "thief": 0.7,
 		"banned": ["ing", "fra", "rus"],
 		"problems": ["expired", "name", "date", "enemy", "photo", "station", "seal", "city", "spy", "wanted"],
 		"headline": "DÜŞMAN ÇANAKKALE'DEN ÇEKİLDİ!",
@@ -139,7 +168,7 @@ const DAYS := [
 		"midday": "",
 	},
 	{
-		"date": [30, 4, 1916], "boarders": 7, "thief": 0.7,
+		"date": [30, 4, 1916], "thief": 0.7,
 		"banned": ["ing", "fra", "rus"],
 		"problems": ["expired", "name", "date", "enemy", "photo", "station", "seal", "city", "spy", "wanted"],
 		"headline": "KÛTÜ'L-AMÂRE'DE BÜYÜK ZAFER!",
@@ -152,7 +181,7 @@ const DAYS := [
 		"midday": "",
 	},
 	{
-		"date": [17, 3, 1917], "boarders": 7, "thief": 0.7,
+		"date": [17, 3, 1917], "thief": 0.7,
 		"banned": ["ing", "fra", "rus"],
 		"problems": ["expired", "name", "date", "enemy", "photo", "station", "seal", "city", "spy", "wanted"],
 		"headline": "RUSYA'DA İHTİLAL! ÇAR TAHTTAN ÇEKİLDİ",
@@ -165,7 +194,7 @@ const DAYS := [
 		"midday": "",
 	},
 	{
-		"date": [4, 3, 1918], "boarders": 7, "thief": 0.7,
+		"date": [4, 3, 1918], "thief": 0.7,
 		"banned": ["ing", "fra"],
 		"problems": ["expired", "name", "date", "enemy", "photo", "station", "seal", "city", "spy", "wanted"],
 		"headline": "RUSYA İLE SULH İMZALANDI",
@@ -178,7 +207,7 @@ const DAYS := [
 		"midday": "",
 	},
 	{
-		"date": [30, 9, 1918], "boarders": 7, "thief": 0.8,
+		"date": [30, 9, 1918], "thief": 0.8,
 		"banned": ["ing", "fra", "bul"],
 		"problems": ["expired", "name", "date", "enemy", "photo", "station", "seal", "city", "spy", "wanted"],
 		"headline": "BULGARİSTAN MÜTAREKE İMZALADI",
@@ -191,7 +220,7 @@ const DAYS := [
 		"midday": "",
 	},
 	{
-		"date": [31, 10, 1918], "boarders": 7, "thief": 0.8,
+		"date": [31, 10, 1918], "thief": 0.8,
 		"banned": [],
 		"problems": ["expired", "name", "date", "photo", "station", "seal", "city", "spy", "wanted"],
 		"headline": "MONDROS'TA MÜTAREKE İMZALANDI",

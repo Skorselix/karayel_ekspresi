@@ -5,17 +5,19 @@ const U = preload("res://scripts/util.gd")
 const Goods = preload("res://scripts/goods.gd")
 const Sfx = preload("res://scripts/sfx.gd")
 
-const MAX_ORDERS := 3          # aynı anda en fazla sipariş (VIP ve bar birer tane artırır)
+const MAX_ORDERS := 4          # aynı anda en fazla sipariş (VIP ve bar birer tane artırır)
 const PATIENCE := 160.0        # yolcunun bekleme süresi (sn), 1. gün
 const PATIENCE_STEP := 3.5     # her gün bu kadar kısalır
 const FIRST_ORDER := 10.0
-const INTERVAL := Vector2(20.0, 36.0)
+const INTERVAL := Vector2(17.0, 31.0)
+const EAT_TIME := Vector2(14.0, 24.0)   # tepsideki yemeğin bitmesi (sn)
 
 signal message(text: String)
 signal expired(item: String)
 
 var train
 var list: Array = []           # {person, item, time, label}
+var meals: Array = []          # tepsisinden yiyenler [yolcu, koltuk sırası, kalan sn]
 var money := 0                 # bahşişler: makinistin kendi kazancı
 var sold := 0                  # satışlar: trenin kasası
 var delivered := 0
@@ -33,6 +35,7 @@ func setup(the_train) -> void:
 
 ## driving: tren yolda mı (durakta sabır işlemez), moving: ilerliyor mu (dururken yeni sipariş gelmez).
 func update(delta: float, driving: bool = true, moving: bool = true) -> void:
+	_update_meals(delta)
 	if not driving:
 		return
 	for order: Dictionary in list.duplicate():
@@ -53,7 +56,7 @@ func create_order(item: String = "") -> Dictionary:
 	var candidates: Array = []
 	for seat in train.seats:
 		var person = seat["person"]
-		if person != null and person.status == "ok" and person.is_seated() and person.order.is_empty() and not person.duck_goal:
+		if person != null and person.status in ["new", "ok"] and person.is_seated() and person.order.is_empty() and not person.duck_goal and not person.eating and not person.armed_now:
 			candidates.append(person)
 			if person.rich:      # zenginler daha sık ister
 				candidates.append(person)
@@ -63,6 +66,11 @@ func create_order(item: String = "") -> Dictionary:
 	if item == "":
 		var menu: Array = (Goods.SOLD_RICH if chosen.rich else Goods.SOLD).filter(func(id): return train.unlocked(id))
 		item = menu.pick_random()
+	var place: int = train.seats.find(chosen.seat)
+	if not item in Goods.BY_HAND:      # yemek isteyen önündeki tepsiyi açar
+		if train.trays.get(place, ["", ""])[0] == "trash":
+			return {}      # önündeki çöp toplanmadan yemek istemez
+		train.set_tray(place, "open")
 	var text := "%s istiyorum!" % Goods.ITEMS[item]["name"]
 	var label := U.label(chosen.head, text, Vector3(0, 0.4, 0), 0.0024, Vector3.ZERO, Color(1.0, 0.86, 0.2))
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
@@ -87,8 +95,27 @@ func deliver(order: Dictionary) -> Array:
 	sold += price
 	money += tip
 	delivered += 1
+	var person = order["person"]
+	var place: int = train.seats.find(person.seat)
 	_remove(order)
+	if not order["item"] in Goods.BY_HAND and place >= 0:
+		train.set_tray(place, "food", order["item"])
+		person.eating = true
+		meals.append([person, place, randf_range(EAT_TIME.x, EAT_TIME.y)])
 	return [price, tip]
+
+
+## Yemeği biten (ya da kalkıp giden) çöpünü tepside bırakır.
+func _update_meals(delta: float) -> void:
+	for meal: Array in meals.duplicate():
+		meal[2] -= delta
+		var here: bool = is_instance_valid(meal[0]) and train.seats[meal[1]]["person"] == meal[0] and meal[0].status in ["new", "ok", "rejected"]
+		if meal[2] > 0.0 and here:
+			continue
+		if is_instance_valid(meal[0]):
+			meal[0].eating = false
+		train.set_tray(meal[1], "trash")
+		meals.erase(meal)
 
 
 func _remove(order: Dictionary) -> void:
@@ -97,6 +124,9 @@ func _remove(order: Dictionary) -> void:
 	if is_instance_valid(label):
 		label.queue_free()
 	order["person"].order = {}
+	var place: int = train.seats.find(order["person"].seat)
+	if place >= 0 and train.trays.get(place, ["", ""])[0] == "open":
+		train.set_tray(place, "")
 
 
 func describe(order: Dictionary) -> String:

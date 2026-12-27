@@ -11,10 +11,11 @@ const Compare = preload("res://scripts/compare.gd")
 const GOLD := Color(0.95, 0.62, 0.08)
 const COLORS := {"bad": Color(0.6, 0.07, 0.05, 0.95), "ok": Color(0.1, 0.36, 0.16, 0.95), "info": Color(0.16, 0.24, 0.4, 0.95),
 		"none": Color(0.2, 0.2, 0.22, 0.95)}
-const BUTTONS := ["Neden gidiyorsun?", "Nerede ineceksin?", "Kendinden bahset", "Valizindeki ne?"]
+const BUTTONS := ["Neden gidiyorsun?", "Nerede ineceksin?", "Kendinden bahset", "Valizindeki ne?", "Cinayet anında ne gördün?"]
 
 signal decided(approve: bool)
 signal closed
+signal asked(index: int)
 
 var is_open := false
 var person = null
@@ -27,7 +28,7 @@ var _day_data: Dictionary
 var _picked: Array = []          # seçili bilgiler (en çok iki)
 var _keep := ""                  # yaş hesabında elde kalan bilgi
 var _greeting: Label
-var _answers: Array = []         # üç cevap yazısı
+var _answers := {}               # soru sırası -> cevap yazısı
 var _banner: PanelContainer
 var _banner_text: Label
 
@@ -172,21 +173,26 @@ func _build_talk(p: Dictionary) -> void:
 	bottom.offset_left = -290
 	bottom.offset_right = 320
 	bottom.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	bottom.offset_top = -324 if p.has("found") else -270
+	var rows: Array = [0, 1, 2]
+	if p.has("found"):
+		rows.append(3)
+	if p.has("murder"):
+		rows.append(4)
+	bottom.offset_top = -108 - 54 * rows.size()
 	bottom.offset_bottom = -12
 	var box := UI.vbox(bottom, 6)
 	_greeting = UI.text(box, "“%s”" % p["greeting"], 17, Color(1.0, 0.93, 0.7), 580, HORIZONTAL_ALIGNMENT_CENTER)
-	for i in (4 if p.has("found") else 3):
+	for i: int in rows:
 		var row := UI.hbox(box, 8)
 		var b := UI.button(row, BUTTONS[i], ask.bind(i), Color(0.2, 0.26, 0.4))
 		b.custom_minimum_size = Vector2(178, 46)
-		b.add_theme_font_size_override("font_size", 17)
+		b.add_theme_font_size_override("font_size", 17 if i < 4 else 14)
 		var cell: PanelContainer = _pickable(row, "say%d" % i, 6) if i < 3 else UI.panel(row, Color(0.35, 0.16, 0.08, 0.6), Color.TRANSPARENT, 6)
 		cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		cell.custom_minimum_size = Vector2(390, 46)
 		var line := UI.text(cell, "", 16, Color(1.0, 0.95, 0.82), 370)
 		line.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		_answers.append(line)
+		_answers[i] = line
 		if p["asked"].has(i):
 			line.text = "“%s”" % p["answers"][i]
 		else:
@@ -249,6 +255,8 @@ func ask(index: int) -> void:
 	if not is_open:
 		return
 	var p: Dictionary = person.papers
+	if not _answers.has(index):
+		return
 	var text: String = p["answers"][index]
 	if p["asked"].has(index):
 		var times: int = p.get("again", 0)
@@ -256,6 +264,7 @@ func ask(index: int) -> void:
 		text = "%s %s" % [Talk.AGAIN[times % Talk.AGAIN.size()], text]
 	else:
 		p["asked"].append(index)
+		asked.emit(index)
 	_answers[index].text = "“%s”" % text
 
 
