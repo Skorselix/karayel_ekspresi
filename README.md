@@ -187,7 +187,12 @@ Kelepçelemezsen tren yola çıktıktan 80–150 saniye sonra bela çıkarır (i
 | Seri katil | Kimse bakmazken yolcu öldürür (aşağıya bak) |
 | Hırsız | Depoya gidip bir rafı soyar |
 | Düşman ajanı | Sigortaları indirir, makineyi bozar |
-| Savaş kaçağı | İmdat frenini çekip trenden atlar (ceza 8) |
+| Savaş kaçağı | İmdat frenini çeker, tren durunca atlayıp kırlara koşar. Yakalayamazsan ceza 8 |
+
+**Kaçak atlarsa:** tabancanı al, tren durunca in, peşinden koş (atladıktan sonra 80 saniyen var, bu arada yol süresi durur).
+Tabanca elindeyken 9 metreye kadar yaklaşınca ona bakıp **E**: "Dur!". Yakından daha çok sözünü dinler. Teslim olunca
+yanına gidip **E'yi basılı tut**, kelepçele. Peşinden gelir; sen trene binince o da koltuğuna oturur, sıradaki durakta teslim edilir
+(25 kr). Bacağından vurursan da durur; ikinci kurşun öldürür. Treni kaldırırsan kaçar gider.
 
 ## Seri katil ve dedektiflik
 
@@ -342,6 +347,12 @@ başlamadan ve sefer bitince çalışır; para trenin kasasından çıkar.
 Ustalar trene gelir, takar, gider. **Yeni vagonu** yan hattan buharlı vinç getirip trenin arkasına indirir;
 sen gidip kavramanın **dört cıvatasını** sıkınca trene eklenir.
 
+### Vagon düzeni
+
+Ustabaşının kataloğunda sağ üstteki **Vagon düzeni** düğmesi vagonların sırasını açar. Oklarla öne ya da arkaya al, **Uygula**'ya bas.
+Vinç yeri değişen vagonları kaldırıp yeni yerine koyar, ötekiler araya kayar. Bu sırada vagonlarda kimse olmamalı, perondan izle.
+Sonra yeni bağlanan her kavramanın dört cıvatasını sık; hepsi sıkılmadan tren kalkmaz. Sıra kaydedilir, ertesi gün de öyle başlarsın.
+
 ## VIP ve bar
 
 Zenginler silindir şapkalıdır, yalnız VIP salonuna ve bara oturur. Havyar, çikolata, puro, içki ve pahalı
@@ -456,13 +467,15 @@ Eski kayıtta VIP, çelik levha, buzdolabı gibi şeyler varsa gereken lokomotif
 ## Yük teslimatı
 
 **Yük vagonunu** alınca her durakta perondaki **YÜK MEMURU**'ndan (E) bir iş seçebilirsin. Para varınca trenin kasasına girer.
+Yükü **buharlı vinç** üç parçada vagona kaldırır, varınca yine vinç indirir (13 saniye kadar; tren bekler, durak süresi durur).
+Yük vagonun iki yanını dört sıra doldurur, ortasından geçilir.
 Geç kalırsan ya da kırılacak yükle çarpışırsan yarısı ödenir. Ağır yükten önce seyir defterine bak.
 
 ## Dış kapılar
 
 Yolcu vagonlarının iki yanındaki, valiz, depo ve bar vagonlarının sağındaki dış kapılar her zaman **E** ile açılır.
 Düdükten sonra ya da kalkıp peronda yeniden durunca dış kapıyı açıp perona inebilirsin; bekleme süresi kaldığı yerden işler.
-Yerde trenin 130 m ilerisine, 100 m gerisine ve rayın 15 m yanına kadar yürüyebilirsin.
+Yerde trenin 130 m ilerisine, 100 m gerisine ve rayın 15 m yanına kadar yürüyebilirsin (durakların ve köprünün yanı dardır).
 Tren **dururken** kapı eşiğine bakıp **E** ile inersin; trenin çevresinde yürüyüp herhangi bir kapıdan binebilirsin.
 
 ## Pusu, karartma ve megafon
@@ -569,8 +582,9 @@ gidişatını oradan öğrenirsin.
 - Kabinde değilken vagonlardaki **imdat freni** ile treni durdurabilirsin.
 - Yolcular, evrakına bakılmamış olanlar da, tren **ilerlerken** sipariş verir. Durağa 250 m kala yeni sipariş gelmez, eskiler durur. Götürmezsen ceza yok; götürürsen para
   yalnız trenin kasasına girer. **Bahşişi yalnız VIP yolcu verir:** 20 sn içinde 4 kr, 40 sn'de 3, 60 sn'de 2, 90 sn'de 1. Siparişi bekleyen yolcunun evrakına da bakabilirsin.
-- **Tepsi:** yemek ya da içecek isteyen yolcu, öndeki koltuğun sırtındaki tepsiyi açar. Tepsiye (ya da yolcuya) bakıp **E**
-  ile koy; yolcu yere yatmışken de olur. Gazete, battaniye, yastık ve puro eline verilir.
+- **Tepsi:** bir şey isteyen yolcu, öndeki koltuğun sırtındaki tepsiyi açar. Tepsiye (ya da yolcuya) bakıp **E**
+  ile koy; yolcu yere yatmışken de olur. Gazete, battaniye, yastık ve puro da tepsiye konur; yolcu birazdan alır, çöp bırakmaz.
+  Yalnız yatak yolcunun kendisine verilir.
 - **Çöp:** yemeğini bitiren çöpünü tepside bırakır. **E** ile topla (en çok 8), depo vagonunun arkasındaki **büyük çöp
   kutusuna** at. Dörtten fazla çöp kalırsa temizlik puanı düşer; kutunun üstünde ve durak raporunda yazar.
 
@@ -608,7 +622,10 @@ Oyun her günün **başında** kendiliğinden kaydedilir. Gün ortasında ya da 
 | Pusu ihtimali ve süresi, bombalar, üşüme | `scripts/war.gd` en üstteki sabitler |
 | Yükseltmelerin fiyatı ve açıklaması | `scripts/upgrades.gd` |
 | Kokteyl tarifleri, hangi malın ne istediği | `scripts/goods.gd` → `DRINKS`, `NEEDS` |
-| Haydarpaşa garı, ustalar, vinç | `scripts/workshop.gd` |
+| Haydarpaşa garı, ustalar, vagon düzeni | `scripts/workshop.gd` |
+| Vinç | `scripts/crane.gd` |
+| Yük işleri, vincin yüklemesi | `scripts/freight.gd` |
+| Savaş kaçağı: süre, mesafe, durma ihtimali | `scripts/runaway.gd` en üstteki sabitler |
 | Tamir oyunları | `scripts/repair_ui.gd` |
 | Valizde silah ihtimali | `scripts/papers.gd` → `WEAPON_SHARE`, `PERMIT_CHANCE` |
 | Zorluklar: doluluk | `scripts/state.gd` → `LEVELS` |

@@ -157,9 +157,9 @@ func _spawn_one(index: int, who: Dictionary, all_wanted: Array, rich: bool, kind
 		dests = [dests[-1]]
 	var names: Array = dests.map(func(i): return track.stations[i]["name"])
 	# Kapıların denk geleceği yerlerin civarında beklerler
-	var along: float = _rng.randf_range(-24.0, 7.0)
-	if rich:      # VIP salonu en arkada
-		along = -_rng.randf_range(54.0, 82.0 if train.has_wagon("bar") else 68.0)
+	var mine: Array = train.passenger_cars().filter(func(i): return train.cars[i].get("rich", false) == rich)
+	var car: Dictionary = train.cars[mine[_rng.randi() % mine.size()]] if not mine.is_empty() else train.cars[2]
+	var along: float = train.stop_mid - float(car["start"]) - float(car["length"]) / 2.0 + _rng.randf_range(-8.0, 7.0)
 	var xf: Transform3D = track.transform_at(center + along)
 	var look := Papers.random_look(_rng)
 	if not who.is_empty():

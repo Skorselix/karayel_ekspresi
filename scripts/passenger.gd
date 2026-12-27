@@ -23,6 +23,7 @@ var look: Dictionary = {}
 var seat: Dictionary = {}     # ayrılan koltuk
 var order: Dictionary = {}    # bekleyen sipariş (boşsa yok)
 var papers: Dictionary = {}   # kimlik ve bilet
+var crown := 0.0              # şapka payı: işaret ve sipariş yazısı üstünde durur
 var rich := false             # VIP yolcu (look["rich"])
 var status := "new"           # new, ok, rejected, arrested, wounded, down
 var healed_status := "ok"     # yarası sarılınca döneceği durum
@@ -101,6 +102,7 @@ func setup(rng: RandomNumberGenerator, sitting: bool, the_look: Dictionary = {})
 	look = the_look if not the_look.is_empty() else Papers.random_look(rng)
 	var female: bool = look["female"]
 	rich = look.get("rich", false)
+	crown = 0.17 if rich else (0.09 if look.get("enemy", false) else 0.0)
 	tall = 0.64 if look.get("child", false) else 1.0
 	scale = Vector3.ONE * tall
 	var uniform: bool = look.get("uniform", false)
@@ -384,9 +386,10 @@ func set_marker(text: String, color: Color = Color.WHITE) -> void:
 			_marker = null
 		return
 	if _marker == null:
-		_marker = U.label(head, text, Vector3(0, 0.27, 0), 0.0035)
+		_marker = U.label(head, text, Vector3(0, 0.27 + crown, 0), 0.0035)
 		_marker.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		_marker.visibility_range_end = 11.0      # uzaktakilerin işareti çizilmez
+	_marker.visibility_range_end = 11.0 if text != "KAÇAK" else 130.0      # uzaktakilerin işareti çizilmez
+	_marker.pixel_size = 0.0035 if text != "KAÇAK" else 0.009
 	_marker.text = text
 	_marker.modulate = color
 
@@ -521,8 +524,8 @@ const RIDE := 512
 const SLEEP := 1024
 
 
-## parent: 0.. vagon numarası, -1 dünya. Trende yürüyenler (hırsız) raylı konumla gider.
-func net_state(parent: int) -> Array:
+## parent: vagonun kimliği, "" dünya. Trende yürüyenler (hırsız) raylı konumla gider.
+func net_state(parent: String) -> Array:
 	var bits := 0
 	if (is_walking() and _delay <= 0.0 and _sit <= 0.0 and _fall <= 0.0) or (mounted and gallop > 0.3):
 		bits |= MOVING

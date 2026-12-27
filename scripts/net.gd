@@ -5,7 +5,7 @@ extends Node
 ## İnternetten bağlantı Cloudflare "Quick Tunnel" ile kurulur: hesap ve ücret gerekmez.
 ## Oda sahibinin bilgisayarında "cloudflared" programı bulunmalıdır.
 
-const VERSION := 17               # herkes aynı sürümü kullanmalı
+const VERSION := 18               # herkes aynı sürümü kullanmalı
 const PORT := 7777
 const MAX_PLAYERS := 6
 const TICK := 0.05                # konumlar saniyede 20 kez
@@ -321,6 +321,9 @@ func _do(player, what: String, data: Variant) -> void:
 		"fixed":
 			if data is String:
 				day.act(player, what, data)
+		"order":
+			if data is Array and data.all(func(t): return t is String):
+				day.act(player, what, data)
 		"buy", "drink", "clue":
 			if data is String:
 				day.act(player, what, data)
@@ -421,10 +424,10 @@ func _host_tick(slow: bool) -> void:
 				_next += 1
 			var id: int = _ids[person]
 			alive.append(id)
-			var parent := -1
+			var parent := ""
 			for i in day.train.cars.size():
 				if day.train.cars[i]["node"] == person.get_parent():
-					parent = i
+					parent = day.train.cars[i]["tag"]
 			parts["l%d" % id] = person.look
 			parts["p%d" % id] = person.net_state(parent)
 		parts["alive"] = alive
@@ -585,7 +588,8 @@ func _take_state(day, data: Array) -> void:
 		if key.begins_with("p") and _people.has(int(key.substr(1))):
 			var person = _people[int(key.substr(1))]
 			var state: Array = parts[key]
-			var home: Node = day.crowd if state[0] < 0 else day.train.cars[state[0]]["node"]
+			var car: Dictionary = day.train.car_tagged(state[0]) if state[0] != "" else {}
+			var home: Node = day.crowd if car.is_empty() else car["node"]
 			if person.get_parent() != home:
 				person.reparent(home)
 				if person.puppet:

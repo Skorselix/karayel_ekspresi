@@ -29,7 +29,7 @@ const COLD_EVERY := 45.0
 const FINE_COLD := 3
 
 const SAYS := [["yat", "YERE YATIN!"], ["tutun", "SIKI TUTUNUN!"], ["kalk", "TEHLİKE GEÇTİ, YERİNİZE OTURUN"]]
-const LIGHT_CAR := {"kabin": 0, "fener": 0, "v1": 2, "v2": 3, "valiz": 4, "personel": 5, "depo": 6}
+const LIGHT_CAR := {"kabin": 0, "fener": 0}      # gerisi vagonun kendi adı
 
 var active := true                # test için kapatılabilir
 var day
@@ -264,6 +264,8 @@ func _boom_all(at: Vector3, kind: String) -> void:
 func _car_of(fuse: String) -> int:
 	if LIGHT_CAR.has(fuse):
 		return LIGHT_CAR[fuse]
+	if train.index_of(fuse) > 0:
+		return train.index_of(fuse)
 	for i in train.cars.size():
 		if train.Loads.FUSE_OF.get(train.cars[i].get("id", ""), "") == fuse:
 			return i

@@ -28,6 +28,7 @@ signal burned_down
 
 var day
 var train
+var _near_fire: CPUParticles3D
 var slots: Array = []
 var fire := 0.0             # 0: yangın yok
 var tubes := TUBES
@@ -41,6 +42,13 @@ var _alarm: AudioStreamPlayer
 var _crackle: AudioStreamPlayer
 var _crackle_in := 0.0
 var _warned := 0
+
+
+## Vagonların sırası değişti: komşu vagona sıçrayan alev yeni komşuda çıkar.
+func move_fire() -> void:
+	var next: Node3D = train.cars[train.KITCHEN - 1]["node"]
+	if _near_fire.get_parent() != next:
+		_near_fire.reparent(next, false)
 
 
 func setup(the_day) -> void:
@@ -67,6 +75,8 @@ func setup(the_day) -> void:
 	for spot: Array in at:
 		var p: CPUParticles3D = _puff(spot[0], spot[1], 26, 0.7, Color(1.0, 0.45, 0.08), 0.13)
 		p.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+		if spot[0] == behind:
+			_near_fire = p
 		p.emission_box_extents = Vector3(0.3, 0.05, 0.4)
 		var ramp := Gradient.new()
 		ramp.set_color(0, Color(1.0, 0.9, 0.35, 0.95))

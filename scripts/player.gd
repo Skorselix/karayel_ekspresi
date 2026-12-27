@@ -397,7 +397,7 @@ func _platform_beside(s: float) -> bool:
 
 ## Ray kenarı: trenin iki yanı, önü ve arkası.
 func _on_field(p: Vector2) -> bool:
-	if p.x > 0.0 and _platform_beside(p.y):
+	if train.yard or (p.x > 0.0 and _platform_beside(p.y)):
 		return false
 	if absf(p.x) - BODY < FIELD_IN - 0.01 and p.y >= -1.9 and p.y <= train.total_length + train.lag + 1.7:
 		return false
@@ -413,8 +413,11 @@ func _tight(s: float) -> bool:
 	var at := fposmod(train.distance - s, track.length)
 	if track.block_of(at) % track.LEG_BLOCKS == track.BRIDGE_BLOCK and absf(fposmod(at - track.first_block, track.block_length) - track.block_length / 2.0) < 9.0:
 		return true
-	var d := wrapf(at - float(track.stations[0]["offset"]), -track.length / 2.0, track.length / 2.0)
-	return d > -track.SIDING - 5.0 and d < track.PLATFORM_FRONT
+	for i in track.stations.size():
+		var d := wrapf(at - float(track.stations[i]["offset"]), -track.length / 2.0, track.length / 2.0)
+		if d > -(track.SIDING + 5.0 if i == 0 else track.PLATFORM_BACK) and d < track.PLATFORM_FRONT:
+			return true
+	return false
 
 
 func can_stand(p: Vector2) -> bool:
@@ -424,6 +427,8 @@ func can_stand(p: Vector2) -> bool:
 	if up:
 		return [Vector2(-BODY, -BODY), Vector2(BODY, -BODY), Vector2(-BODY, BODY), Vector2(BODY, BODY)].all(func(c):
 			return train.deck_walk.any(func(r): return r.has_point(p + c)))
+	if train.yard and p.x < 1.75 and p.y > 8.0:      # vinç vagonları taşıyor
+		return false
 	for block in train.blocks:
 		if block.intersects(body):
 			return false
@@ -928,11 +933,11 @@ func _ignored(it: Dictionary) -> bool:
 		"fix":
 			return not train.broken[it["what"]]
 		"joint":
-			return train.joints[it["joint"]]["bolts"][it["bolt"]]["state"] == 0
+			return int(it["joint"]) < 0 or train.joints[it["joint"]]["bolts"][it["bolt"]]["state"] == 0
 		"window":
 			return train.panes[it["index"]]["state"] != 1
 		"cross":
-			return not train.gap_open(it["joint"]) or train.hanging(it["joint"]) or it["front"] != (pos.y < float(train.joints[it["joint"]]["from"]) + 1.2)
+			return int(it["joint"]) < 0 or not train.gap_open(it["joint"]) or train.hanging(it["joint"]) or it["front"] != (pos.y < float(train.joints[it["joint"]]["from"]) + 1.2)
 		"seat":
 			return not seat.is_empty()
 	return false
@@ -949,7 +954,7 @@ func _find_target() -> void:
 		var node: Node3D = it["node"]
 		var p := node.global_position
 		var t := (p - origin).dot(dir)
-		if t < 0.1 or t > REACH:
+		if t < 0.1 or t > (float(it["far"]) if armed and it.has("far") else REACH):
 			continue
 		var miss := (origin + dir * t).distance_to(p)
 		if miss > float(it["radius"]) or _ignored(it) or (not it.has("platform") and not it.has("ground") and _behind_closed_door(it, p)):
@@ -1184,6 +1189,9 @@ func slots_state() -> Array:
 
 
 func _use_passenger(person) -> void:
+	if person == day.runaway.person and person != day.events.held:
+		day.runaway.call_out(self)
+		return
 	if person == day.events.thief:
 		day.events.confront(armed)
 		return
@@ -1774,6 +1782,8 @@ func _tray_prompt(index: int) -> String:
 
 
 func _passenger_prompt(person) -> String:
+	if person == day.runaway.person and person != day.events.held:
+		return day.runaway.prompt(self)
 	if person == day.events.thief:
 		if person == day.events.held:
 			return "[E] BASILI TUT: kelepçele  %%%d" % roundi(day.events.cuffing / day.events.CUFF_TIME * 100.0)

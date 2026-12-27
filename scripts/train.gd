@@ -11,9 +11,9 @@ const Loads = preload("res://scripts/loads.gd")
 
 # --- Oyunu kolaylaştırmak / zorlaştırmak için bu değerlerle oynayabilirsin ---
 const WAGON_COUNT := 2            # yolcu vagonu sayısı
-const LUGGAGE := 2 + WAGON_COUNT  # valiz vagonunun sırası
-const KITCHEN := LUGGAGE + 1      # personel vagonunun sırası
-const STORAGE := KITCHEN + 1      # depo vagonunun sırası
+## Vagonların kimliği, baştaki sırayla. Sonradan alınanlar (vip, bar, yuk) arkaya eklenir; sıra Cer Atölyesi'nde değişir.
+const TAGS := ["v1", "v2", "valiz", "personel", "depo"]
+const TAG_NAME := {"tender": "kömür vagonu", "v1": "1. vagon", "v2": "2. vagon", "valiz": "valiz", "personel": "personel", "depo": "depo", "vip": "VIP", "bar": "bar", "yuk": "yük"}
 const MAX_PRESSURE := 14.0        # bar
 const FIREBOX_CAPACITY := 90.0    # ocağa sığan kömür (kg)
 const TENDER_CAPACITY := 200.0    # kömür vagonunun kapasitesi (kg)
@@ -46,7 +46,13 @@ var fridge_place := {}            # kaşarın buzdolabındaki yeri
 var cupboard_place := {}          # ... tel dolaptaki yeri
 var fuse_nodes := {}              # panelde sonradan eklenen sigortalar
 var fault_nodes := {}
-var tail := {}                    # en arka vagonun balkonu {node, walk}
+var LUGGAGE := 4                  # valiz vagonunun trendeki sırası
+var KITCHEN := 5                  # personel vagonunun
+var STORAGE := 6                  # depo vagonunun
+var own_walk: Array[Rect2] = []   # vagonların kendi yürünen yerleri (arkalarındaki geçit ve balkon ayrı)
+var stop_mid := 0.0               # durunca perona ortalanan yer (trenin burnundan)
+var yard := false                 # vinç vagonların yerini değiştiriyor: trene girilmez
+var _rear_walk = null             # kurulurken: arka parçanın yürünen yerleri
 var cars: Array = []              # {node, start, length}  yolcu vagonlarında: no, doors, rich; vinçteyken: hang
 var doors: Array = []             # ara kapılar
 var joints: Array = []            # vagon kavramaları {car, name, from, to, bridge, bolts: [{node, mark, home, state, hits, time}]}
@@ -217,8 +223,11 @@ func setup(the_track) -> void:
 	at += Builder.LUGGAGE_LENGTH + GAP
 	_add_car(at, Builder.KITCHEN_LENGTH)
 	_add_car(at + Builder.KITCHEN_LENGTH + GAP, Builder.STORAGE_LENGTH)
-	var last: Dictionary = cars[cars.size() - 1]
-	total_length = float(last["start"]) + float(last["length"])
+	for i in TAGS.size():
+		cars[2 + i]["tag"] = TAGS[i]
+	cars[0]["tag"] = "loco"
+	cars[1]["tag"] = "tender"
+	stop_mid = (float(cars[2]["start"]) + float(cars[3]["start"]) + float(cars[3]["length"])) / 2.0
 
 	Builder.build_loco(self, cars[0]["node"])
 	Builder.build_tender(self, cars[1]["node"])
@@ -226,18 +235,13 @@ func setup(the_track) -> void:
 	for i in WAGON_COUNT:
 		# Her kapı ayrı açılır: vagondan çıkıp açık geçitten ötekine girilir
 		Builder.build_wagon(self, cars[2 + i]["node"], colors[i % colors.size()], i + 1, "v%d_on" % (i + 1), "v%d_arka" % (i + 1))
-	Builder.build_luggage(self, cars[LUGGAGE]["node"], "valiz_on", "valiz_arka")
+	Builder.build_luggage(self, cars[4]["node"], "valiz_on", "valiz_arka")
 	Builder.build_kitchen(self, cars[KITCHEN]["node"], "personel_on", "personel_arka")
 	Builder.build_storage(self, cars[STORAGE]["node"], "depo_on", "balkon")
 
 	# Loko ile kömür vagonu arası sabittir; ötekiler köprülü açık geçit
-	walk.append(Rect2(-0.46, Builder.LOCO_LENGTH - 0.12, 0.92, 0.74))
-	var names := ["kömür vagonu – 1. vagon"]
-	for i in range(1, WAGON_COUNT):
-		names.append("%d. vagon – %d. vagon" % [i, i + 1])
-	names.append_array(["%d. vagon – valiz" % WAGON_COUNT, "valiz – personel", "personel – depo"])
-	for i in joints.size():
-		_finish_joint(i, names[i])
+	own_walk.append(Rect2(-0.46, Builder.LOCO_LENGTH - 0.12, 0.92, 0.74))
+	_link_up()
 
 	# Sabit parçaları birleştir: vagon başına yüzlerce çizim yerine birkaç tane
 	var keep: Array = [intercom_lamp, beam_haze, radio_lamp, map_paper]
@@ -383,14 +387,7 @@ func attach_wagon(id: String) -> int:
 	var length: float = {"vip": Builder.WAGON_LENGTH, "bar": Builder.BAR_LENGTH, "yuk": Builder.FLAT_LENGTH}[id]
 	_add_car(float(before["start"]) + float(before["length"]) + GAP, length)
 	cars[index]["id"] = id
-	total_length = float(cars[index]["start"]) + length
-	# Son vagonun balkonu sökülür, yerine kavrama ve geçit gelir
-	for r: Rect2 in tail["walk"]:
-		walk.erase(r)
-	tail["node"].queue_free()
-	var link := U.node(before["node"])
-	Builder._coupling(self, link, float(before["length"]) / 2.0)
-	U.bake(link)
+	cars[index]["tag"] = id
 	if Loads.FUSE_OF.has(id):
 		fuses[Loads.FUSE_OF[id]] = true
 	if id == "yuk":
@@ -400,7 +397,7 @@ func attach_wagon(id: String) -> int:
 	else:
 		Builder.build_bar(self, cars[index]["node"], "bar_on", "bar_arka")
 	U.bake(cars[index]["node"])
-	_finish_joint(joints.size() - 1, "%s – %s" % ["depo" if index == STORAGE + 1 else SHORT[before["id"]], SHORT[id]])
+	_link_up()      # son vagonun balkonunun yerine kavrama ve geçit gelir
 	if id == "yuk" and not cargo.is_empty():
 		set_cargo(cargo)
 	if platform_doors_open:
@@ -410,12 +407,122 @@ func attach_wagon(id: String) -> int:
 	return index
 
 
+## Vagonların şu anki sırası (lokomotif ve kömür vagonu hariç).
+func order() -> Array:
+	return cars.slice(2).map(func(c): return c["tag"])
+
+
+## O sıradaki vagonların başladığı yerler: kimlik -> s
+func starts_for(tags: Array) -> Dictionary:
+	var out := {}
+	var at := 9.5 + Builder.TENDER_LENGTH + GAP
+	for tag: String in tags:
+		out[tag] = at
+		at += float(car_tagged(tag)["length"]) + GAP
+	return out
+
+
+func car_tagged(tag: String) -> Dictionary:
+	for c in cars:
+		if c.get("tag", "") == tag:
+			return c
+	return {}
+
+
+func index_of(tag: String) -> int:
+	return cars.find(car_tagged(tag))
+
+
+## Vagonları yeni sıraya dizer: s'ye bağlı her şey vagonuyla birlikte kayar. Listede olmayanlar arkada kalır.
+func arrange(tags: Array) -> void:
+	var list: Array = tags.filter(func(t): return index_of(t) > 1)
+	for tag: String in order():
+		if not list.has(tag):
+			list.append(tag)
+	if list == order():
+		return
+	var spans: Array = []      # [eski baş, eski son, kayma]
+	var to := starts_for(list)
+	for tag: String in list:
+		var c := car_tagged(tag)
+		spans.append([float(c["start"]) - GAP / 2.0, float(c["start"]) + float(c["length"]) + GAP / 2.0, float(to[tag]) - float(c["start"])])
+	var shift := func(s: float) -> float:
+		for span: Array in spans:
+			if s >= span[0] and s < span[1]:
+				return span[2]
+		return 0.0
+	var move := func(r: Rect2) -> Rect2:
+		return Rect2(r.position + Vector2(0, shift.call(r.get_center().y)), r.size)
+	for i in own_walk.size():
+		own_walk[i] = move.call(own_walk[i])
+	for i in blocks.size():
+		blocks[i] = move.call(blocks[i])
+	for i in cargo_blocks.size():
+		cargo_blocks[i] = move.call(cargo_blocks[i])
+	for i in deck_walk.size():
+		deck_walk[i] = move.call(deck_walk[i])
+	for door: Dictionary in doors:
+		door["rect"] = move.call(door["rect"])
+		door["s"] = float(door["s"]) + float(shift.call(float(door["s"])))
+	for door: Dictionary in side_doors:
+		door["s"] = float(door["s"]) + float(shift.call(float(door["s"])))
+	for it: Dictionary in interactables:      # oturulacak yerler
+		if it.has("stand"):
+			var by: float = shift.call((it["pos"] as Vector2).y)
+			it["pos"] += Vector2(0, by)
+			it["stand"] += Vector2(0, by)
+	var before: Array = cars.duplicate()
+	var sorted: Array = cars.slice(0, 2)
+	for tag: String in list:
+		sorted.append(car_tagged(tag))
+	for tag: String in list:
+		car_tagged(tag)["start"] = to[tag]
+	cars.assign(sorted)
+	for hole: Array in holes:
+		hole[0] = cars.find(before[hole[0]])
+	_link_up()
+	if docked:
+		dock(true)
+	_place_cars()
+
+
+## Kavramalar, geçitler ve en arkadaki balkon vagonların sırasına göre kurulur.
+func _link_up() -> void:
+	joints.clear()
+	walk.assign(own_walk)
+	for i in range(1, cars.size()):
+		var rear: Dictionary = cars[i]["rear"]
+		var last := i == cars.size() - 1
+		rear["link"].visible = not last
+		rear["tail"].visible = last
+		var middle := float(cars[i]["start"]) + float(cars[i]["length"]) / 2.0
+		for w: Array in rear["tail_walk" if last else "walk"]:
+			walk.append(Rect2(w[0], middle + w[2], w[1] - w[0], w[3] - w[2]))
+		if not last:
+			joints.append(rear["joint"])
+	for i in joints.size():
+		_finish_joint(i, "%s – %s" % [TAG_NAME[cars[i + 1]["tag"]], TAG_NAME[cars[i + 2]["tag"]]])
+	for it: Dictionary in interactables:
+		if it.has("rear"):      # bu vagonun arkasındaki kavrama (en arkadaysa yok)
+			it["joint"] = _index_with(it["rear"]) - 1 if _index_with(it["rear"]) < cars.size() - 1 else -1
+		elif it.has("front_of"):
+			it["joint"] = _index_with(it["front_of"]) - 2
+	total_length = float(cars[-1]["start"]) + float(cars[-1]["length"])
+	LUGGAGE = index_of("valiz")
+	KITCHEN = index_of("personel")
+	STORAGE = index_of("depo")
+
+
+func _index_with(node: Node3D) -> int:
+	for i in cars.size():
+		if cars[i]["node"] == node or cars[i]["node"] == node.get_parent():
+			return i
+	return -1
+
+
 ## Yolcu taşıyan vagonların sırası.
 func passenger_cars() -> Array:
 	return range(cars.size()).filter(func(i): return cars[i].has("no") and not cars[i].has("hang"))
-
-
-const SHORT := {"vip": "VIP", "bar": "bar", "yuk": "yük"}
 
 
 func car_title(no: int) -> String:
@@ -548,15 +655,17 @@ func set_cargo(load: Dictionary) -> void:
 	if cargo_node == null:
 		return
 	for child in cargo_node.get_children():
+		cargo_node.remove_child(child)
 		child.queue_free()
 	if cargo.is_empty():
 		return
-	var pile := U.node(cargo_node)
-	Builder.cargo_model(pile, cargo["kind"], cargo["weight"])
-	U.bake(pile, [], false)
+	for k in Builder.CHUNKS:      # vinç parça parça kaldırır (freight.gd)
+		var pile := U.node(cargo_node)
+		Builder.cargo_chunk(pile, cargo["kind"], k)
+		U.bake(pile)
 	var c: float = _car_center(cargo_node.get_parent())
 	for side: float in [-1.0, 1.0]:
-		var r := Rect2(-1.4 if side < 0.0 else 0.55, c - 3.9, 0.85, 7.8)
+		var r := Rect2(-1.4 if side < 0.0 else 0.55, c - 4.4, 0.85, 8.8)
 		blocks.append(r)
 		cargo_blocks.append(r)
 
@@ -575,7 +684,10 @@ func _car_center(node: Node3D) -> float:
 
 
 func add_walk(car: Node3D, x0: float, x1: float, z0: float, z1: float) -> void:
-	walk.append(Rect2(x0, _car_center(car) + z0, x1 - x0, z1 - z0))
+	if _rear_walk != null:
+		_rear_walk.append([x0, x1, z0, z1])
+		return
+	own_walk.append(Rect2(x0, _car_center(car) + z0, x1 - x0, z1 - z0))
 
 
 func add_block(car: Node3D, x0: float, x1: float, z0: float, z1: float) -> void:
@@ -654,8 +766,7 @@ func passenger_count() -> int:
 
 ## Yolcu vagonlarının orta noktasının hat üzerindeki yeri (durak kontrolü için).
 func wagons_offset() -> float:
-	var last: Dictionary = cars[1 + WAGON_COUNT]
-	return distance - (float(cars[2]["start"]) + float(last["start"]) + float(last["length"])) / 2.0
+	return distance - stop_mid
 
 
 ## Dünya noktasının trenin burnundan geriye doğru uzaklığı.
@@ -1030,7 +1141,7 @@ func gap_open(index: int) -> bool:
 
 ## Bu kavramanın arkasındaki vagon hâlâ vinçte mi?
 func hanging(index: int) -> bool:
-	return index >= 0 and index < joints.size() and cars[index + 2].has("hang")
+	return index >= 0 and index < joints.size() and (cars[index + 2].has("hang") or cars[index + 1].has("hang") or cars[index + 2].has("slide") or cars[index + 1].has("slide"))
 
 
 ## Trende nerede duruluyor: "loko", "tender", "gecit" (açık), "vagon"
@@ -1068,6 +1179,8 @@ func _place_cars() -> void:
 				var force := pow(clampf(shake / SHAKE_TIME, 0.0, 1.0), 1.4) * shake_force
 				node.transform = node.transform * Transform3D(Basis.from_euler(Vector3(sin(age * 17.0) * 0.012, 0, sin(age * 13.0 + i) * 0.03) * force),
 						Vector3(0, absf(sin(age * 11.0)) * 0.17 * force, 0))
+		if c.has("slide"):      # sıra değişirken yerine doğru kayan vagon
+			node.transform = node.transform * Transform3D(Basis(), Vector3(0, 0, c["slide"]))
 		if c.has("hang"):      # vinçteki vagon
 			node.transform = node.transform * Transform3D(Basis.from_euler(Vector3(0, 0, float(c.get("sway", 0.0)))), c["hang"])
 
@@ -1357,7 +1470,7 @@ func net_fast_apply(s: Array) -> void:
 
 ## Yalnız değişince giden durum.
 func net_state() -> Dictionary:
-	return {"owned": owned.duplicate(), "wagons": cars.filter(func(c): return c.has("id")).map(func(c): return [c["id"], c.has("hang")]), "fuses": fuses.duplicate(), "broken": broken.duplicate(), "count": count.duplicate(),
+	return {"owned": owned.duplicate(), "wagons": cars.filter(func(c): return c.has("id")).map(func(c): return [c["id"], c.has("hang")]), "order": order(), "yard": yard, "fuses": fuses.duplicate(), "broken": broken.duplicate(), "count": count.duplicate(),
 			"bolts": bolts.map(func(b): return b["out"]), "doors": doors.map(func(d): return d["open"]), "sides": side_doors.map(func(d): return d["open"]), "trays": trays.duplicate(), "shovels": shovels,
 			"joints": joints.map(func(j): return j["bolts"].map(func(b): return b["state"])),
 			"platform": platform_doors_open, "dock": docked, "split": split, "touching": touching, "door": door_open, "vent": venting,
@@ -1372,6 +1485,8 @@ func net_apply(s: Dictionary) -> void:
 			cars[index]["hang"] = Vector3(-14.0, 0.0, 0.0)
 		elif not entry[1]:
 			cars[index].erase("hang")
+	arrange(s["order"])
+	yard = s["yard"]
 	if owned != s["owned"]:
 		owned = s["owned"].duplicate()
 		refresh_kit()

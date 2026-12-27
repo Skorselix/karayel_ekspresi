@@ -199,9 +199,7 @@ func make_trouble(person) -> bool:
 			day.notify("SABOTAJ! Ajan hatları kesti: vagonlar karardı, makine hasarlı!", 7.0)
 			_troubles.append([person, 120.0])
 		"firari":
-			train.emergency_brake()
-			day.fine(FINE_DESERTER, "Savaş kaçağı imdat frenini çekip kaçtı")
-			day.remove_person(person)
+			return day.runaway.start(person)
 	return true
 
 
@@ -232,7 +230,7 @@ func _update_troubles(delta: float) -> void:
 			continue
 		entry[1] -= delta
 		if entry[1] <= 0.0:
-			if person.is_seated() and make_trouble(person):
+			if person.is_seated() and not day.runaway.active() and make_trouble(person):
 				_troubles.erase(entry)
 			else:
 				entry[1] = 5.0
@@ -379,6 +377,9 @@ func cuff(delta: float) -> void:
 	person.status = "arrested"
 	day.cross_out(person, "YAKALANDI")
 	person.set_marker("KELEPÇELİ", Color(0.6, 0.85, 1.0))
+	if person == day.runaway.person:
+		day.runaway.cuffed(day.who())
+		return
 	day.notify("Kelepçelendi: %s. Sıradaki durakta jandarmaya teslim edilecek." % person.papers["wanted"]["name"], 6.0)
 
 
@@ -466,6 +467,9 @@ func update(delta: float) -> void:
 			var slipped = held
 			held = null
 			slipped.hands_up = false
+			if slipped == day.runaway.person:
+				day.runaway.slipped()
+				return
 			if slipped == thief:
 				thief_state = "loot"
 				_loot_left = 6.0

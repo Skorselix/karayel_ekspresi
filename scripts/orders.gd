@@ -11,6 +11,7 @@ const PATIENCE_STEP := 3.5     # her gün bu kadar kısalır
 const FIRST_ORDER := 5.0
 const INTERVAL := Vector2(10.0, 18.0)   # bütün zorluklarda aynı
 const RETRY := 3.0             # isteyecek kimse yoksa bu kadar sonra yeniden bakılır
+const TAKE_TIME := 9.0            # yemek dışındakiler tepside bu kadar durur, sonra yolcu alır
 const EAT_TIME := Vector2(14.0, 24.0)   # tepsideki yemeğin bitmesi (sn)
 
 const TIPS := [[20.0, 4], [40.0, 3], [60.0, 2], [90.0, 1]]   # VIP bahşişi: bu kadar sn içinde kaç kr
@@ -69,6 +70,7 @@ func create_order(item: String = "") -> Dictionary:
 	var clean := candidates.filter(func(p): return train.trays.get(train.seats.find(p.seat), ["", ""])[0] != "trash")
 	if not clean.is_empty():
 		candidates = clean
+	candidates = candidates.filter(func(p): return train.trays.get(train.seats.find(p.seat), ["", ""])[0] != "food")      # önüne koyduğumuzu daha almadı
 	if candidates.is_empty():
 		return {}
 	var chosen = candidates.pick_random()
@@ -79,12 +81,13 @@ func create_order(item: String = "") -> Dictionary:
 		var menu: Array = (Goods.SOLD_RICH if chosen.rich else Goods.SOLD).filter(func(id): return train.unlocked(id))
 		item = menu.pick_random()
 	var place: int = train.seats.find(chosen.seat)
-	if not item in Goods.BY_HAND:      # yemek isteyen önündeki tepsiyi açar
-		if train.trays.get(place, ["", ""])[0] == "trash":
-			return {}      # önündeki çöp toplanmadan yemek istemez
+	var messy: bool = train.trays.get(place, ["", ""])[0] == "trash"
+	if messy and not item in Goods.BY_HAND:
+		return {}      # önündeki çöp toplanmadan yemek istemez
+	if not messy and item != "yatak":      # sipariş veren önündeki tepsiyi açar
 		train.set_tray(place, "open")
 	var text := "%s istiyorum!" % Goods.ITEMS[item]["name"]
-	var label := U.label(chosen.head, text, Vector3(0, 0.4, 0), 0.0024, Vector3.ZERO, Color(1.0, 0.86, 0.2))
+	var label := U.label(chosen.head, text, Vector3(0, 0.4 + chosen.crown, 0), 0.0024, Vector3.ZERO, Color(1.0, 0.86, 0.2))
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	var order := {"person": chosen, "item": item, "time": patience * (1.3 if train.has("koltuk") else 1.0), "label": label, "age": 0.0}
 	chosen.order = order
@@ -119,8 +122,11 @@ func deliver(order: Dictionary) -> Array:
 	var person = order["person"]
 	var place: int = train.seats.find(person.seat)
 	_remove(order)
-	if not order["item"] in Goods.BY_HAND and place >= 0:
+	if place >= 0 and order["item"] != "yatak" and train.trays.get(place, ["", ""])[0] != "trash":
 		train.set_tray(place, "food", order["item"])
+		if order["item"] in Goods.BY_HAND:      # gazeteyi, battaniyeyi birazdan alır
+			meals.append([person, place, TAKE_TIME])
+			return [price, tip]
 		person.eating = true
 		meals.append([person, place, randf_range(EAT_TIME.x, EAT_TIME.y)])
 	return [price, tip]
@@ -135,7 +141,7 @@ func _update_meals(delta: float) -> void:
 			continue
 		if is_instance_valid(meal[0]):
 			meal[0].eating = false
-		train.set_tray(meal[1], "trash")
+		train.set_tray(meal[1], "" if train.trays.get(meal[1], ["", ""])[1] in Goods.BY_HAND else "trash")
 		meals.erase(meal)
 
 

@@ -301,7 +301,8 @@ static func _porch(train, car: Node3D, half: float, end: float) -> void:
 	else:
 		train.add_walk(car, -1.15, 1.15, -half - 0.85, -half + 0.02)
 	var entry := _interact(train, car, Vector3(0, FLOOR + 0.75, (half + 1.15) * end), 0.5, "cross")
-	entry["joint"] = train.joints.size() - (0 if end > 0.0 else 1)
+	entry["joint"] = 0
+	entry["rear" if end > 0.0 else "front_of"] = car
 	entry["front"] = end > 0.0
 
 
@@ -325,18 +326,25 @@ static func _coupling(train, car: Node3D, half: float) -> void:
 			var mark := U.label(anchor, "!", Vector3(0, 0.22, 0), 0.006, Vector3.ZERO, Color(1.0, 0.6, 0.15))
 			mark.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 			mark.visible = false
-			train.interactables.append({"node": anchor, "radius": 0.24, "kind": "joint", "joint": train.joints.size(), "bolt": bolts.size()})
+			train.interactables.append({"node": anchor, "radius": 0.24, "kind": "joint", "rear": car, "joint": 0, "bolt": bolts.size()})
 			bolts.append({"node": bolt, "mark": mark, "home": home, "state": 0, "hits": 0, "time": 0.0})
 	_porch(train, car, half, 1.0)
 	train.joints.append({"bolts": bolts})
 
 
-## Trenin en arkasındaki balkon: arkaya vagon gelince sökülür.
-static func _tail(train, car: Node3D, half: float) -> void:
-	var node := U.node(car)
-	var from: int = train.walk.size()
-	_balcony(train, node, half)
-	train.tail = {"node": node, "walk": train.walk.slice(from)}
+## Vagonun arkası iki türlü kurulur: ardında vagon varsa kavrama ve geçit, en arkadaysa balkon görünür.
+static func _rear(train, car: Node3D, half: float) -> void:
+	var link := U.node(car)
+	train._rear_walk = []
+	_coupling(train, link, half)
+	var walk: Array = train._rear_walk
+	var back := U.node(car)
+	train._rear_walk = []
+	_balcony(train, back, half)
+	for c: Dictionary in train.cars:
+		if c["node"] == car:
+			c["rear"] = {"link": link, "walk": walk, "tail": back, "tail_walk": train._rear_walk, "joint": train.joints.pop_back()}
+	train._rear_walk = null
 
 
 static func _balcony(train, car: Node3D, half: float) -> void:
@@ -1165,7 +1173,7 @@ static func build_tender(train, car: Node3D) -> void:
 	train.add_walk(car, -1.38, -0.49, -half, half - 0.08)
 	train.add_walk(car, -1.38, 1.38, 1.99, half - 0.08)
 	train.add_walk(car, -0.52, 0.52, half - 0.3, half + 0.05)
-	_coupling(train, car, half)
+	_rear(train, car, half)
 
 
 # ---------------------------------------------------------------- yolcu vagonu
@@ -1211,10 +1219,7 @@ static func build_wagon(train, car: Node3D, color: Color, number: int, front_gro
 
 	_end_walls(car, half, outer)
 	_porch(train, car, half, -1.0)
-	if rich:      # yeni vagon hep en arkaya gelir
-		_tail(train, car, half)
-	else:
-		_coupling(train, car, half)
+	_rear(train, car, half)
 	var door_paint := U.mat(color.darkened(0.15), 0.5, 0.2)
 	_end_door(train, car, -half + 0.11, door_paint, front_group, true)
 	_end_door(train, car, half - 0.11, door_paint, rear_group, true)
@@ -1558,7 +1563,7 @@ static func build_bar(train, car: Node3D, front_group: String, rear_group: Strin
 	_side_door(train, car, 1.0, door_z, U.mat(Color(0.08, 0.14, 0.24), 0.3, 0.3))
 	_end_walls(car, half, outer)
 	_porch(train, car, half, -1.0)
-	_tail(train, car, half)
+	_rear(train, car, half)
 	var door_paint := U.mat(Color(0.04, 0.07, 0.13), 0.3, 0.3)
 	_end_door(train, car, -half + 0.11, door_paint, front_group, true)
 	_end_door(train, car, half - 0.11, door_paint, rear_group, true)
@@ -1636,12 +1641,12 @@ static func build_flat(train, car: Node3D) -> void:
 	for side: float in [-1.0, 1.0]:
 		U.box(car, Vector3(0.05, 0.4, FLAT_LENGTH), Vector3(1.48 * side, FLOOR + 0.2, 0), U.mat(Color(0.3, 0.33, 0.24), 0.7))
 		for i in 7:
-			U.box(car, Vector3(0.08, 1.05, 0.09), Vector3(1.48 * side, FLOOR + 0.52, -4.6 + i * 1.53), iron)
+			U.box(car, Vector3(0.08, 1.75, 0.09), Vector3(1.49 * side, FLOOR + 0.87, -4.6 + i * 1.53), iron)
 		U.label(car, "YÜK", Vector3(1.52 * side, FLOOR + 0.2, -0.1), 0.009, Vector3(0, PI / 2 * side, 0), CREAM)
 	for x: float in [-0.52, 0.52]:      # geçidin kenarları
 		U.box(car, Vector3(0.04, 0.05, FLAT_LENGTH - 0.3), Vector3(x, FLOOR + 0.03, 0), iron)
 	_porch(train, car, half, -1.0)
-	_tail(train, car, half)
+	_rear(train, car, half)
 	for z: float in [-3.0, 3.0]:
 		_bogie(train, car, z)
 	train.cargo_node = U.node(car)
@@ -1649,45 +1654,87 @@ static func build_flat(train, car: Node3D) -> void:
 	train.add_walk(car, -0.48, 0.48, -half, half)
 
 
-## Vagonun iki yanına dizilen yük. weight arttıkça yığın büyür.
-static func cargo_model(n: Node3D, kind: String, weight: int) -> void:
+const CHUNKS := 3                # yük kaç parçada kaldırılır
+const CHUNK := 2.92              # bir parçanın vagon boyunca uzunluğu
+
+
+## Yükün bir parçası (k. bölüm): vagonun iki yanını doldurur, üst üste dört sıra; ortası geçit.
+static func cargo_chunk(n: Node3D, kind: String, k: int) -> void:
 	var rng := RandomNumberGenerator.new()
-	rng.seed = weight * 7 + kind.length()
+	rng.seed = k * 13 + kind.length()
 	var rope := U.mat(Color(0.62, 0.52, 0.34), 1.0)
-	var rows := clampi(roundi(weight / 3.4), 2, 7)
+	var iron := U.mat(IRON, 0.5, 0.5)
+	var from := (k - CHUNKS / 2.0) * CHUNK + 0.03
+	var size := CHUNK - 0.06
+	var mid := from + size / 2.0
+	var top := 2.1      # yığının boyu (halat üstünden geçer)
 	for side: float in [-1.0, 1.0]:
-		for i in rows:
-			var at := Vector3(0.98 * side, FLOOR, -3.4 + i * 6.8 / maxf(rows - 1, 1))
+		var x := 1.0 * side      # yığının ortası; 0.58–1.42 arası dolu
+		U.box(n, Vector3(0.86, 0.06, size), Vector3(x, FLOOR + 0.03, mid), U.mat(Color(0.35, 0.24, 0.14), 0.95))
+		for layer in 4:
 			match kind:
 				"cuval":
-					for k in 5:
-						var sack := U.sphere(n, 0.27, at + Vector3([-0.2, 0.2, 0.0, -0.15, 0.17][k], [0.17, 0.17, 0.47, 0.17, 0.45][k], [-0.2, -0.17, -0.1, 0.24, 0.2][k]), U.mat(Color(0.78, 0.7, 0.52).darkened(rng.randf() * 0.15), 1.0))
-						sack.scale = Vector3(1.0, 0.68, 1.25)
+					for z in 4:
+						for a in 2:
+							var sack := U.sphere(n, 0.25, Vector3(x - 0.21 + a * 0.42, FLOOR + 0.24 + layer * 0.43, from + 0.36 + z * 0.71 + (0.05 if layer % 2 else -0.05)),
+									U.mat(Color(0.8, 0.72, 0.54).darkened(rng.randf() * 0.22), 1.0))
+							sack.scale = Vector3(0.88, 1.0, 1.5)
+					top = 1.8
 				"kereste":
-					for k in 6:
-						U.cyl(n, 0.13, 1.0, at + Vector3(-0.28 + (k % 3) * 0.28, 0.14 + 0.25 * (k / 3), 0), U.mat(Color(0.5, 0.33, 0.17).darkened(rng.randf() * 0.2), 0.95), Vector3(PI / 2, 0, 0), -1.0, 10)
+					for a in 3:
+						for b in 2:
+							U.cyl(n, 0.135, size - rng.randf() * 0.12, Vector3(x - 0.28 + a * 0.28 , FLOOR + 0.2 + (layer * 2 + b) * 0.255, mid), U.mat(Color(0.52, 0.34, 0.18).darkened(rng.randf() * 0.25), 0.95), Vector3(PI / 2, 0, 0), -1.0, 10)
+							for end: float in [-1.0, 1.0]:      # kesik uçlar açık renk
+								U.cyl(n, 0.11, 0.01, Vector3(x - 0.28 + a * 0.28, FLOOR + 0.2 + (layer * 2 + b) * 0.255, mid + end * (size / 2.0 + 0.001)), U.mat(Color(0.82, 0.62, 0.38), 0.9), Vector3(PI / 2, 0, 0), -1.0, 10)
+					top = 2.15
 				"fici":
-					for k in 2:
-						U.cyl(n, 0.2, 0.66, at + Vector3(-0.2 + k * 0.4, 0.33, 0.06 * k), U.mat(Color(0.42, 0.26, 0.13), 0.7), Vector3.ZERO, -1.0, 14)
-						for y: float in [0.12, 0.54]:
-							U.cyl(n, 0.21, 0.04, at + Vector3(-0.2 + k * 0.4, y, 0.06 * k), U.mat(IRON, 0.5, 0.5), Vector3.ZERO, -1.0, 14)
+					for z in 4:      # yatık varil
+						var at := Vector3(x, FLOOR + 0.34 + layer * 0.55, from + 0.36 + z * 0.71)
+						U.cyl(n, 0.3, 0.8, at, U.mat(Color(0.44, 0.27, 0.13).darkened(rng.randf() * 0.2), 0.7), Vector3(0, 0, PI / 2), -1.0, 14)
+						for e: float in [-0.27, 0.0, 0.27]:
+							U.cyl(n, 0.31, 0.04, at + Vector3(e, 0, 0), iron, Vector3(0, 0, PI / 2), -1.0, 14)
+					top = 2.35
 				"sandik":
-					U.box(n, Vector3(0.78, 0.62, 0.8), at + Vector3(0, 0.31, 0), U.mat(Color(0.35, 0.38, 0.22), 0.9))
-					for z: float in [-0.25, 0.25]:
-						U.box(n, Vector3(0.8, 0.64, 0.06), at + Vector3(0, 0.31, z), U.mat(Color(0.25, 0.27, 0.15), 0.9))
-					U.box(n, Vector3(0.5, 0.34, 0.5), at + Vector3(0, 0.79, 0.03), U.mat(Color(0.35, 0.38, 0.22), 0.9), Vector3(0, rng.randf() * 0.4, 0))
+					for z in 3:
+						var at := Vector3(x, FLOOR + 0.33 + layer * 0.52, from + 0.48 + z * 0.95)
+						var paint := U.mat(Color(0.35, 0.38, 0.22).darkened(rng.randf() * 0.2), 0.9)
+						U.box(n, Vector3(0.82, 0.5, 0.92), at, paint)
+						for e: float in [-0.34, 0.34]:
+							U.box(n, Vector3(0.85, 0.52, 0.07), at + Vector3(0, 0, e), U.mat(Color(0.22, 0.24, 0.13), 0.9))
+						for s: float in [-1.0, 1.0]:
+							U.box(n, Vector3(0.01, 0.12, 0.3), at + Vector3(0.421 * s, 0.05, 0), U.mat(Color(0.85, 0.8, 0.55), 0.9))
+					top = 2.14
 				"cam":
-					U.box(n, Vector3(0.72, 0.9, 0.62), at + Vector3(0, 0.45, 0), U.mat(Color(0.62, 0.48, 0.3), 1.0))
-					U.box(n, Vector3(0.74, 0.1, 0.64), at + Vector3(0, 0.62, 0), U.mat(Color(0.75, 0.1, 0.06), 0.8))
+					for z in 4:
+						var at := Vector3(x, FLOOR + 0.33 + layer * 0.52, from + 0.36 + z * 0.71)
+						U.box(n, Vector3(0.8, 0.5, 0.66), at, U.mat(Color(0.7, 0.54, 0.34).darkened(rng.randf() * 0.2), 1.0))
+						U.box(n, Vector3(0.82, 0.09, 0.68), at + Vector3(0, 0.02, 0), U.mat(Color(0.75, 0.1, 0.06), 0.8))
+					top = 2.14
 				"makine":
-					U.box(n, Vector3(0.7, 0.16, 0.9), at + Vector3(0, 0.08, 0), U.mat(Color(0.4, 0.25, 0.13), 0.9))
-					U.cyl(n, 0.3, 0.5, at + Vector3(0, 0.46, 0), U.mat(STEEL, 0.35, 0.8), Vector3(0, 0, PI / 2), -1.0, 16)
-					U.cyl(n, 0.12, 0.72, at + Vector3(0, 0.46, 0), U.mat(BRASS, 0.35, 0.85), Vector3(0, 0, PI / 2), -1.0, 12)
+					for z in 2:
+						var at := Vector3(x, FLOOR + 0.06 + layer * 0.55, from + 0.75 + z * 1.4)
+						for e: float in [-0.5, 0.5]:
+							U.box(n, Vector3(0.84, 0.1, 0.12), at + Vector3(0, 0.05, e), U.mat(Color(0.4, 0.25, 0.13), 0.9))
+						if (z + layer) % 2 == 0:
+							U.cyl(n, 0.22, 1.24, at + Vector3(-0.2, 0.32, 0), U.mat(STEEL, 0.35, 0.8), Vector3(PI / 2, 0, 0), -1.0, 16)
+							U.cyl(n, 0.22, 1.24, at + Vector3(0.21, 0.32, 0), U.mat(STEEL.darkened(0.25), 0.35, 0.8), Vector3(PI / 2, 0, 0), -1.0, 16)
+						else:
+							U.box(n, Vector3(0.8, 0.43, 1.2), at + Vector3(0, 0.32, 0), U.mat(Color(0.16, 0.26, 0.2), 0.5, 0.5))
+							for e: float in [-0.35, 0.0, 0.35]:
+								U.cyl(n, 0.15, 0.84, at + Vector3(0, 0.33, e), U.mat(BRASS, 0.35, 0.85), Vector3(0, 0, PI / 2), -1.0, 14)
+					top = 2.3
 				"balya":
-					for k in 2:
-						U.box(n, Vector3(0.76, 0.42, 0.78), at + Vector3(0, 0.21 + k * 0.42, 0), U.mat(Color(0.9, 0.88, 0.82).darkened(0.06 * k), 1.0), Vector3(0, 0.1 * k, 0))
-						U.box(n, Vector3(0.78, 0.44, 0.04), at + Vector3(0, 0.21 + k * 0.42, 0.16), rope)
-		U.cyl(n, 0.02, 7.6, Vector3(0.98 * side, FLOOR + 1.02 if kind in ["sandik", "cam", "balya"] else FLOOR + 0.75, 0), rope, Vector3(PI / 2, 0, 0), -1.0, 6)
+					for z in 3:
+						var at := Vector3(x, FLOOR + 0.33 + layer * 0.52, from + 0.48 + z * 0.95)
+						U.box(n, Vector3(0.82, 0.5, 0.9), at, U.mat(Color(0.93, 0.91, 0.85).darkened(rng.randf() * 0.16), 1.0), Vector3(0, rng.randf_range(-0.03, 0.03), 0))
+						for e: float in [-0.25, 0.25]:
+							U.box(n, Vector3(0.84, 0.52, 0.04), at + Vector3(0, 0, e), rope)
+					top = 2.14
+		for z: float in [0.22, 0.78]:      # yığını saran halatlar
+			var at := from + size * z
+			U.box(n, Vector3(0.88, 0.03, 0.05), Vector3(x, FLOOR + top + 0.02, at), rope)
+			for e: float in [-0.44, 0.44]:
+				U.box(n, Vector3(0.03, top, 0.05), Vector3(x + e, FLOOR + top / 2.0, at), rope)
 
 
 # ---------------------------------------------------------------- valiz vagonu
@@ -1728,7 +1775,7 @@ static func build_luggage(train, car: Node3D, front_group: String, rear_group: S
 	_side_door(train, car, 1.0, 0.001, U.mat(Color(0.38, 0.42, 0.26), 0.7))
 	_end_walls(car, half, outer)
 	_porch(train, car, half, -1.0)
-	_coupling(train, car, half)
+	_rear(train, car, half)
 	var door_paint := U.mat(Color(0.24, 0.27, 0.15), 0.6)
 	_end_door(train, car, -half + 0.11, door_paint, front_group, true)
 	_end_door(train, car, half - 0.11, door_paint, rear_group, true)
@@ -1790,7 +1837,7 @@ static func build_kitchen(train, car: Node3D, front_group: String, rear_group: S
 
 	_end_walls(car, half, outer)
 	_porch(train, car, half, -1.0)
-	_coupling(train, car, half)
+	_rear(train, car, half)
 	var door_paint := U.mat(Color(0.1, 0.16, 0.3), 0.5, 0.2)
 	_end_door(train, car, -half + 0.11, door_paint, front_group, true)
 	_end_door(train, car, half - 0.11, door_paint, rear_group, true)
@@ -2151,7 +2198,7 @@ static func build_storage(train, car: Node3D, front_group: String, rear_group: S
 	_washer(train, car, Vector3(-1.08, FLOOR, 1.05))
 
 	_megaphone(train, car, half)
-	_tail(train, car, half)
+	_rear(train, car, half)
 	for z: float in [-3.0, 3.0]:
 		_bogie(train, car, z)
 

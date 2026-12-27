@@ -7,6 +7,7 @@ const Passenger = preload("res://scripts/passenger.gd")
 const Builder = preload("res://scripts/train_builder.gd")
 const Upgrades = preload("res://scripts/upgrades.gd")
 const Sfx = preload("res://scripts/sfx.gd")
+const Crane = preload("res://scripts/crane.gd")
 
 const Y := 1.3                   # zemin (peronla aynı)
 const HIGH := 5.4                # duvar yüksekliği
@@ -14,9 +15,7 @@ const WORK_TIME := 6.0           # işçilerin çekiç salladığı süre (sn)
 const PACE := 4.6                # işçilerin yürüyüşü (m/sn)
 const DESK := Vector3(9.6, Y, -8.2)
 const GATE := Vector3(6.0, Y, -11.0)         # atölyenin perona açılan kapısı
-const SIDE_X := -5.2             # yeni vagonun geldiği yan hat
-const CRANE_X := -9.8            # vincin kendi hattı
-const BOOM := 13.0
+const SIDE_X := Crane.SIDE_X     # yeni vagonun geldiği yan hat
 ## Vinç: [bitiş anı (sn)] sırasıyla: vagon gelir, kanca iner, kalkar, trene döner, iner, kanca çekilir
 const T_ROLL := 6.0
 const T_HOOK := 7.5
@@ -25,6 +24,7 @@ const T_SWING := 14.0
 const T_LOWER := 17.0
 const T_END := 19.0
 const LIFT := 3.4
+const SLIDE_TIME := 3.0          # sıra değişirken yerinde kalan vagonların kayması (sn)
 
 var day
 var train
@@ -37,16 +37,10 @@ var _homes: Array = []
 var _walking: Array = []         # trenin içinde yürüyen işçiler
 var _hits := 0.0
 var _sparks: Array = []
-var _crane: Node3D
-var _jib: Node3D
-var _rope: MeshInstance3D
-var _hook: Node3D
-var _slings: Node3D
-var _crane_z := 74.0             # vincin durak ortasına göre yeri
+var crane                        # crane.gd; yük teslimatı da bunu kullanır
+var _resting := false
 var _landed := false
-var _flood: OmniLight3D
 var _hammer: AudioStreamPlayer
-var _steam: CPUParticles3D
 var _people: Array = []
 var _rng := RandomNumberGenerator.new()
 
@@ -61,13 +55,15 @@ func setup(the_day) -> void:
 	_build_walls()
 	_build_hall()
 	_build_shop()
-	_build_siding()
+	Crane.rails(track, self, track.stations[0]["offset"], [Crane.SIDE_X, Crane.CRANE_X], track.SIDING)
 	U.bake(_root)
-	_build_crane()
+	crane = Crane.new()
+	add_child(crane)
+	crane.setup(track, train)
+	crane.rest(float(track.stations[0]["offset"]) - 74.0)
 	_plan_walk()
 	_hammer = Sfx.player(self, Sfx.clack(), -5.0)
 	_hammer.pitch_scale = 1.9
-	_steam = train._particles(_crane, Vector3(-1.2, 3.6, 1.4), 24, 1.6, Color(0.9, 0.9, 0.92, 0.6), 0.16)
 	for i in 3:
 		var p: CPUParticles3D = train._particles(self, Vector3.ZERO, 16, 0.35, Color(1.0, 0.75, 0.25), 0.02)
 		p.spread = 60.0
@@ -385,108 +381,6 @@ func _build_shop() -> void:
 	U.cyl(_root, 0.09, 0.3, Vector3(16.2, Y + 0.6, -7.7), iron, Vector3(0, 0, PI / 2), 0.02, 10)
 
 
-## Vagonların geldiği yan hat ve vincin kendi rayları (trenin solunda, geride).
-func _build_siding() -> void:
-	var center: float = track.stations[0]["offset"]
-	var steel: StandardMaterial3D = U.mat(Color(0.42, 0.42, 0.45), 0.36, 0.8)
-	var gravel: StandardMaterial3D = U.mat(Color(0.45, 0.42, 0.38), 0.99)
-	for x: float in [SIDE_X, CRANE_X]:
-		var gauge := 0.75 if x == SIDE_X else 1.3
-		var from: float = center - track.SIDING
-		var to := center - 44.0
-		var rails: Array = []
-		for side: float in [-gauge, gauge]:
-			var at: float = x + side
-			rails.append([Vector2(at - 0.05, 0.2), Vector2(at - 0.05, 0.35), Vector2(at + 0.05, 0.35), Vector2(at + 0.05, 0.2)])
-		track._extrude([[Vector2(x - gauge - 1.0, 0.0), Vector2(x - gauge - 0.6, 0.1), Vector2(x + gauge + 0.6, 0.1), Vector2(x + gauge + 1.0, 0.0)]], gravel, from, to, 10.0, 260.0, -1, self)
-		track._extrude(rails, steel, from, to, 6.0, 260.0, -1, self)
-		var sleeper := BoxMesh.new()
-		sleeper.size = Vector3(gauge * 2.0 + 0.9, 0.1, 0.24)
-		var list: Array = []
-		for k in int((to - from) / 0.9):
-			var t: Transform3D = track.transform_at(from + k * 0.9)
-			t.origin += t.basis.x * x + Vector3(0, 0.15, 0)
-			list.append(t)
-		track._multimesh(sleeper, U.mat(Color(0.28, 0.18, 0.1), 1.0), list, 200.0, false, self)
-
-
-# ---------------------------------------------------------------- buharlı vinç
-
-func _build_crane() -> void:
-	var red := U.mat(Color(0.62, 0.1, 0.07), 0.5, 0.2)
-	var iron := U.mat(Color(0.16, 0.16, 0.18), 0.5, 0.5)
-	var brass := U.mat(Color(0.85, 0.65, 0.22), 0.35, 0.85)
-	_crane = U.node(self)
-	U.box(_crane, Vector3(3.4, 0.35, 6.4), Vector3(0, 1.0, 0), iron)
-	for z: float in [-2.4, -1.2, 1.2, 2.4]:
-		for x: float in [-1.3, 1.3]:
-			U.cyl(_crane, 0.42, 0.14, Vector3(x, 0.77, z), iron, Vector3(0, 0, PI / 2), -1.0, 18)
-	U.cyl(_crane, 1.2, 0.3, Vector3(0, 1.3, 0), iron, Vector3.ZERO, -1.0, 24)
-	U.box(_crane, Vector3(4.2, 0.25, 2.6), Vector3(-0.4, 1.55, 0), red)
-	U.box(_crane, Vector3(1.5, 1.7, 1.9), Vector3(1.0, 2.5, 0), red)      # vinççi kabini
-	U.box(_crane, Vector3(1.52, 0.6, 1.5), Vector3(1.0, 2.8, 0), U.mat(Color(0.12, 0.16, 0.22), 0.1, 0.3))
-	U.box(_crane, Vector3(1.8, 0.1, 2.2), Vector3(1.0, 3.4, 0), iron)
-	U.cyl(_crane, 0.62, 1.9, Vector3(-1.4, 2.6, 0.5), iron, Vector3.ZERO, -1.0, 20)      # dik kazan
-	U.cyl(_crane, 0.64, 0.08, Vector3(-1.4, 3.2, 0.5), brass, Vector3.ZERO, -1.0, 20)
-	U.cyl(_crane, 0.16, 0.8, Vector3(-1.4, 3.9, 0.5), iron)
-	U.cyl(_crane, 0.35, 1.6, Vector3(-0.3, 2.2, 0), brass, Vector3(PI / 2, 0, 0), -1.0, 16)      # halat tamburu
-	U.sphere(_crane, 0.14, Vector3(1.8, 3.6, 0.8), U.glow(Color(1.0, 0.8, 0.45), 2.4))
-	var lamp := OmniLight3D.new()
-	lamp.position = Vector3(5.5, 8.0, 0)
-	lamp.light_color = Color(1.0, 0.85, 0.6)
-	lamp.light_energy = 9.0
-	lamp.omni_range = 24.0
-	lamp.distance_fade_enabled = true
-	lamp.distance_fade_begin = 90.0
-	_crane.add_child(lamp)
-	_flood = OmniLight3D.new()      # iş sürerken peron tarafından aydınlatır
-	_flood.position = Vector3(13.2, 7.5, -5.0)
-	_flood.light_color = Color(1.0, 0.88, 0.68)
-	_flood.light_energy = 6.0
-	_flood.omni_range = 19.0
-	_flood.visible = false
-	_crane.add_child(_flood)
-	U.bake(_crane)
-	_jib = U.node(_crane, Vector3(1.4, 1.7, 0))      # bom: +x yönünde uzanır, z ekseninde kalkar
-	for y: float in [-0.28, 0.28]:
-		for z: float in [-0.4, 0.4]:
-			U.box(_jib, Vector3(BOOM, 0.09, 0.09), Vector3(BOOM / 2.0, y, z), red)
-	for i in 13:
-		var x := 0.5 + i * 1.0
-		for z: float in [-0.4, 0.4]:
-			U.box(_jib, Vector3(1.15, 0.05, 0.05), Vector3(x, 0, z), red, Vector3(0, 0, 0.5 if i % 2 else -0.5))
-		U.box(_jib, Vector3(0.05, 0.05, 0.8), Vector3(x, 0.28, 0), red)
-		U.box(_jib, Vector3(0.05, 0.05, 0.8), Vector3(x, -0.28, 0), red)
-	U.cyl(_jib, 0.3, 0.3, Vector3(BOOM, 0, 0), brass, Vector3(PI / 2, 0, 0), -1.0, 18)
-	U.bake(_jib)
-	_rope = U.cyl(_crane, 0.035, 1.0, Vector3.ZERO, iron, Vector3.ZERO, -1.0, 6)
-	_hook = U.node(_crane)
-	U.box(_hook, Vector3(0.3, 0.4, 0.5), Vector3(0, 0.2, 0), brass)
-	U.box(_hook, Vector3(0.12, 0.12, 7.0), Vector3(0, -0.05, 0), iron)
-	U.bake(_hook)
-	_slings = U.node(_hook)
-	for z: float in [-3.4, 3.4]:
-		for side: float in [-1.0, 1.0]:
-			U.cyl(_slings, 0.025, 4.0, Vector3(0.8 * side, -1.9, z), iron, Vector3(0, 0, 0.42 * side), -1.0, 6)
-	U.bake(_slings)
-	_pose_crane(0.0, 0.0)
-
-
-## Vinci yerleştirir. tip: bom ucunun raya göre x'i (vincin kendisine göre), low: kancanın yüksekliği
-func _pose_crane(tip: float, hook_y: float, slings: bool = false) -> void:
-	var at: Transform3D = track.transform_at(float(track.stations[0]["offset"]) - _crane_z)
-	_crane.transform = at.translated_local(Vector3(CRANE_X, 0, 0))
-	var reach := maxf(tip - _jib.position.x, 1.0)
-	var angle := acos(clampf(reach / BOOM, -1.0, 1.0))
-	_jib.rotation.z = angle
-	var end := _jib.position + Vector3(cos(angle), sin(angle), 0) * BOOM
-	var y := hook_y if hook_y > 0.0 else end.y - 2.5
-	_hook.position = Vector3(end.x, y, 0)
-	_rope.position = Vector3(end.x, (end.y + y + 0.4) / 2.0, 0)
-	(_rope.mesh as CylinderMesh).height = maxf(end.y - y - 0.4, 0.1)
-	_slings.visible = slings
-
-
 # ---------------------------------------------------------------- yürünen yerler
 
 func _plan_walk() -> void:
@@ -530,6 +424,8 @@ func buy(id: String, player) -> void:
 func busy() -> String:
 	if job.is_empty() and queue.is_empty():
 		return ""
+	if job.get("state", "") == "bolts" and job["id"] == "duzen":
+		return "Gevşek kavramaları sık: " + ", ".join(loose().map(func(i): return train.joints[i]["name"]))
 	if job.get("state", "") == "bolts":
 		return "Yeni vagonun kavraması gevşek: 4 cıvatayı sık! (trenin en arkası)"
 	if job.get("state", "") == "back":
@@ -549,6 +445,7 @@ func _s(index: int, z: float = 0.0) -> float:
 ## İşin yeri: içeri girilecek kapının s'si (-1: dışarıda çalışılır) ve üç ustanın duracağı yerler (x, s).
 func _plan(id: String) -> Array:
 	var k: int = train.KITCHEN
+	var one: int = train.index_of("v1")
 	match id:
 		"buzdolabi":
 			return [_s(train.LUGGAGE), [Vector2(0.35, _s(k, 1.7)), Vector2(0.35, _s(k, 2.3)), Vector2(-0.3, _s(k, 1.2))]]
@@ -565,7 +462,7 @@ func _plan(id: String) -> Array:
 		"raf":
 			return [_s(train.STORAGE, 3.4), [Vector2(-0.35, _s(train.STORAGE, -2.6)), Vector2(-0.35, _s(train.STORAGE, -0.8)), Vector2(0.35, _s(train.STORAGE, -1.6))]]
 		"koltuk":
-			return [_s(2, 5.9), [Vector2(0.3, _s(2, 3.0)), Vector2(-0.3, _s(2, 0.4)), Vector2(0.3, _s(2, -2.2))]]
+			return [_s(one, 5.9), [Vector2(0.3, _s(one, 3.0)), Vector2(-0.3, _s(one, 0.4)), Vector2(0.3, _s(one, -2.2))]]
 		"zirh":
 			return [-1.0, [Vector2(2.3, _s(2, -2.0)), Vector2(2.3, _s(2, 2.0)), Vector2(2.3, _s(3, 0.0))]]
 		"tender":
@@ -575,6 +472,7 @@ func _plan(id: String) -> Array:
 
 func _start(id: String) -> void:
 	if id in Upgrades.CRANED:
+		day.freight.clear_left()
 		job = {"id": id, "state": "crane", "t": 0.0}
 		return
 	job = {"id": id, "state": "go", "t": 0.0, "there": 0}
@@ -642,7 +540,7 @@ func walkers() -> Array:
 
 
 func update(delta: float) -> void:
-	if job.is_empty() and not queue.is_empty():
+	if job.is_empty() and not queue.is_empty() and (day.freight.lift.is_empty() or not queue[0] in Upgrades.CRANED):
 		_start(queue.pop_front())
 	if not job.is_empty():
 		job["t"] += delta
@@ -657,7 +555,13 @@ func update(delta: float) -> void:
 				if int(job["there"]) >= _crew.size():
 					job = {}
 			"crane":
-				if job["t"] >= T_END and job["id"] == "yatak":
+				if job["id"] == "duzen":
+					if job["t"] >= _order_time():
+						job["state"] = "bolts"
+						train.yard = false
+						day.kitchen.move_fire()
+						day.announce("Vagonlar yerinde! Şimdi değişen %d kavramanın cıvatalarını sık." % new_links(job["from"], job["order"]).size(), 8.0)
+				elif job["t"] >= T_END and job["id"] == "yatak":
 					job = {}
 					train.deck_hang = null
 					train.add_upgrade("yatak")
@@ -667,9 +571,19 @@ func update(delta: float) -> void:
 					job["state"] = "bolts"
 					day.announce("Vagon indi! Kavramasını sıkıştır: trenin en arkasında 4 cıvata.", 8.0)
 			"bolts":
-				if train.joints[-1]["bolts"].all(func(b): return b["state"] == 0):
+				if loose().is_empty() and job["id"] == "duzen":
+					job = {}
+					day._bell.play()
+					day.announce("Tren yeni düzeniyle hazır!", 5.0)
+				elif loose().is_empty():
 					_joined(job["id"])
 	show_all(delta)
+
+
+## Atölye işinden sonra hâlâ gevşek duran kavramalar (kaçıncı kavrama).
+func loose() -> Array:
+	var list: Array = new_links(job["from"], job["order"]) if job.get("id", "") == "duzen" else [train.joints.size() - 1]
+	return list.filter(func(i): return train.joints[i]["bolts"].any(func(b): return b["state"] != 0))
 
 
 ## Yeni vagon bağlandı.
@@ -703,26 +617,30 @@ func show_all(delta: float) -> void:
 			var at: Vector2 = spots[i]
 			var reach := 0.55 if at.x > 0.0 and at.x < 2.0 else -0.55
 			_sparks[i].global_position = train.walker_transform(at.x + reach, at.y, Builder.FLOOR + 0.9 if absf(at.x) < 2.0 else 1.6).origin
-	_steam.emitting = state == "crane"
-	_flood.visible = state in ["crane", "bolts"]
-	if state == "crane" and job["id"] == "yatak":
-		_run_deck(job["t"])
-	elif state == "crane":
-		_run_crane(job["t"])
-	else:
-		_landed = false
-		if not _crane.has_meta("rest"):
-			_crane.set_meta("rest", true)
-			_pose_crane(-SIDE_X + 0.8, 0.0)
+	if state == "crane":
+		_resting = false
+		crane.work(true)
+		if job["id"] == "yatak":
+			_run_deck(job["t"])
+		elif job["id"] == "duzen":
+			_run_order(job["t"])
+		else:
+			_run_crane(job["t"])
+		return
+	_landed = false
+	if not _resting:
+		_resting = true
+		_tidy()
+		crane.rest(crane.at)
+	if day.freight.lift.is_empty():
+		crane.work(false, state == "bolts")
 
 
 ## Yataklı kat yan hattan kaldırılır, VIP salonunun üstüne iner.
 func _run_deck(t: float) -> void:
-	_crane.remove_meta("rest")
 	var index: int = train.cars.find(train.car_of("vip"))
 	if index < 0:
 		return
-	_crane_z = _s(index) - _center()
 	var down := -Builder.DECK + 0.1      # yan hattaki arabanın üstünde
 	var x := lerpf(SIDE_X, 0.0, smoothstep(T_LIFT, T_SWING, t))
 	var y := down
@@ -739,7 +657,7 @@ func _run_deck(t: float) -> void:
 		hook = top
 	elif t >= T_LOWER:
 		hook = lerpf(top, 9.0, smoothstep(T_LOWER, T_END, t))
-	_pose_crane(x - CRANE_X, hook, t >= T_HOOK and t < T_LOWER)
+	crane.pose(train.distance - _s(index), x, hook, t >= T_HOOK and t < T_LOWER)
 	if t < T_LOWER:
 		_landed = false
 	elif not _landed:
@@ -750,7 +668,6 @@ func _run_deck(t: float) -> void:
 
 
 func _run_crane(t: float) -> void:
-	_crane.remove_meta("rest")
 	var index: int = train.attach_wagon(job["id"])
 	var car: Dictionary = train.cars[index]
 	if not car.has("hang") and t < T_LOWER and not _landed:
@@ -758,7 +675,6 @@ func _run_crane(t: float) -> void:
 		for bolt: Dictionary in train.joints[-1]["bolts"]:
 			bolt["state"] = 1
 			bolt["time"] = 9999.0
-	_crane_z = _s(index) - _center()
 	var x := SIDE_X
 	var y := 0.0
 	var z := 0.0
@@ -784,7 +700,7 @@ func _run_crane(t: float) -> void:
 		hook = lerpf(5.1, 9.0, smoothstep(T_LOWER, T_END, t))
 	if t >= T_HOOK and t < T_LOWER:
 		hook = 5.1 + y
-	_pose_crane(x - CRANE_X, hook, slings)
+	crane.pose(train.distance - _s(index), x, hook, slings)
 	if t < T_LOWER:
 		car["hang"] = Vector3(x, y, z)
 		car["sway"] = sin(t * 1.9) * 0.02 if y > 0.1 else 0.0
@@ -796,14 +712,144 @@ func _run_crane(t: float) -> void:
 		train.refresh_kit()
 
 
+# ---------------------------------------------------------------- vagon düzeni
+
+## Vagonların sırası şu an değiştirilebilir mi? "" (evet) ya da sebebi.
+func order_why() -> String:
+	if closed_why() != "":
+		return closed_why()
+	if not job.is_empty() or not queue.is_empty():
+		return "Atölye şu an başka işle uğraşıyor, bitmesini bekle."
+	if day.guest:
+		return ""
+	if day.phase == "start" or day.boarding.active:
+		return "Yolcular daha yerleşiyor, birazdan."
+	if day.depot.busy or not day.freight.lift.is_empty():
+		return "Yükleme bitsin, sonra."
+	for p in day.players:
+		if p.on_ground or p.up or (not p.on_platform() and p.pos.y > 7.9):
+			return "Vagonlarda ya da ray kenarında kimse kalmasın."
+	return ""
+
+
+## Yerinden oynaması gereken en az vagon: sırası bozulmayan en uzun dizi yerinde kalır, gerisini vinç taşır.
+static func moved(from: Array, to: Array) -> Array:
+	var best: Array = []
+	for tag: String in to:      # best[i]: i. vagonda biten en uzun dizi
+		var mine: Array = []
+		for chain: Array in best:
+			if from.find(chain[-1]) < from.find(tag) and chain.size() > mine.size():
+				mine = chain
+		best.append(mine + [tag])
+	var keep: Array = []
+	for chain: Array in best:
+		if chain.size() > keep.size():
+			keep = chain
+	return to.filter(func(t): return not keep.has(t))
+
+
+## Yeni sırada başka vagona bağlanan kavramalar (kaçıncı kavrama).
+static func new_links(from: Array, to: Array) -> Array:
+	var a: Array = ["tender"] + from
+	var b: Array = ["tender"] + to
+	return range(to.size()).filter(func(i): return a.find(b[i]) + 1 != a.find(b[i + 1]))
+
+
+func reorder(tags: Array, player) -> void:
+	var from: Array = train.order()
+	var same: Array = tags.duplicate()
+	var now: Array = from.duplicate()
+	same.sort()
+	now.sort()
+	if same != now or tags == from:
+		return
+	var why := order_why()
+	if why != "":
+		day.tell(player, why, 4.0)
+		return
+	day.state.order = tags.duplicate()
+	day.freight.clear_left()
+	train.arrange(tags)
+	job = {"id": "duzen", "state": "crane", "t": 0.0, "from": from, "order": tags.duplicate()}
+	for i: int in new_links(from, tags):
+		for bolt: Dictionary in train.joints[i]["bolts"]:
+			bolt["state"] = 1
+			bolt["time"] = 9999.0
+	train.yard = true
+	day.announce("Vinç vagonların yerini değiştiriyor. Perondan izle, yaklaşma!", 5.0)
+
+
+## Bir vagonun kaldırılıp konması kaç saniye sürer.
+func _each() -> float:
+	return clampf(4.6 - 0.35 * moved(job["from"], job["order"]).size(), 2.6, 4.2)
+
+
+func _order_time() -> float:
+	return moved(job["from"], job["order"]).size() * 2.0 * _each() + SLIDE_TIME
+
+
+## Önce taşınacaklar yan hatta yeni yerlerinin hizasına konur, kalanlar kayar, sonra taşınanlar araya iner.
+func _run_order(t: float) -> void:
+	var old: Dictionary = train.starts_for(job["from"])
+	var new: Dictionary = train.starts_for(job["order"])
+	var list: Array = moved(job["from"], job["order"])
+	var each := _each()
+	var half := list.size() * each
+	var slid := smoothstep(half, half + SLIDE_TIME, t)
+	for tag: String in job["order"]:
+		if not list.has(tag):
+			train.car_tagged(tag)["slide"] = (float(old[tag]) - float(new[tag])) * (1.0 - slid)
+	var now := 0      # vincin uğraştığı vagon
+	if t < half:
+		now = int(t / each)
+	elif t >= half + SLIDE_TIME:
+		now = mini(int((t - half - SLIDE_TIME) / each), list.size() - 1)
+	for k in list.size():
+		var car: Dictionary = train.car_tagged(list[k])
+		var back := float(old[list[k]]) - float(new[list[k]])
+		var tall: bool = list[k] == "vip" and day.state.owned.has("yatak")
+		var lift := 3.6 if tall else 4.3
+		var out := clampf(t / each - k, 0.0, 1.0)
+		var into := clampf((t - half - SLIDE_TIME) / each - k, 0.0, 1.0)
+		var u := out if into <= 0.0 else into
+		var side := smoothstep(0.38, 0.7, u)
+		var x := SIDE_X * (side if into <= 0.0 else 1.0 - side)
+		var y := lift * (smoothstep(0.18, 0.38, u) - smoothstep(0.7, 0.9, u))
+		var z := back * (1.0 - smoothstep(0.34, 0.72, out))
+		if into >= 0.9:
+			car.erase("hang")
+			if not car.has("down"):
+				car["down"] = true
+				train._snd_clack.play()
+				train.jolt(0.2)
+		else:
+			car["hang"] = Vector3(x, y, z)
+			car["sway"] = sin(t * 1.9) * 0.02 if y > 0.1 else 0.0
+		if k == now:
+			var top := (7.4 if tall else 5.1) + y
+			var hook := lerpf(10.5, top, smoothstep(0.0, 0.18, u) - smoothstep(0.9, 1.0, u))
+			if u >= 1.0 or u <= 0.0:
+				hook = 10.5
+			var goal: float = train.distance - float(new[list[k]]) - float(car["length"]) / 2.0 - z
+			crane.pose(lerpf(crane.at, goal, minf(0.2 + smoothstep(0.0, 0.18, u), 1.0)), x, hook, u > 0.18 and u < 0.9)
+
+
+func _tidy() -> void:
+	for car: Dictionary in train.cars:
+		car.erase("slide")
+		car.erase("down")
+		car.erase("hang")
+
+
 # ---------------------------------------------------------------- internet
 
 func net_state() -> Dictionary:
-	return {"job": {} if job.is_empty() else {"id": job["id"], "state": job["state"], "t": snappedf(job["t"], 0.25)}, "owned": day.state.owned.duplicate()}
+	return {"job": {} if job.is_empty() else {"id": job["id"], "state": job["state"], "t": snappedf(job["t"], 0.25), "from": job.get("from", []), "order": job.get("order", [])}, "owned": day.state.owned.duplicate(), "lift": day.freight.net_state()}
 
 
 func net_apply(s: Dictionary) -> void:
 	day.state.owned = s["owned"].duplicate()
+	day.freight.net_apply(s["lift"])
 	var now: Dictionary = s["job"]
 	if now.is_empty() or job.get("id", "") != now["id"] or job.get("state", "") != now["state"]:
 		job = now.duplicate()

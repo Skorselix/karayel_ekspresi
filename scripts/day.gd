@@ -40,6 +40,7 @@ const Stories = preload("res://scripts/stories.gd")
 const StoryUi = preload("res://scripts/story_ui.gd")
 const Outpost = preload("res://scripts/outpost.gd")
 const Beds = preload("res://scripts/beds.gd")
+const Runaway = preload("res://scripts/runaway.gd")
 const Riders = preload("res://scripts/riders.gd")
 const Freight = preload("res://scripts/freight.gd")
 const FreightUi = preload("res://scripts/freight_ui.gd")
@@ -123,6 +124,7 @@ var clue_ui
 var case_ui
 var hygiene := 100.0         # vagonların temizlik puanı
 var riders
+var runaway                      # imdat frenini çekip kaçan savaş kaçağı
 var beds
 var stories                  # rüşvet teklifleri ve küçük hikâyeler
 var story_ui
@@ -189,6 +191,7 @@ func _ready() -> void:
 	for id: String in Upgrades.WAGONS:
 		if train.has(id):
 			train.attach_wagon(id)
+	train.arrange(state.order)
 	train.give_starters(train.count.keys())
 	train.refresh_kit()
 	train.distance = fposmod(float(track.stations[0]["offset"]) - train.wagons_offset(), track.length)
@@ -261,6 +264,9 @@ func _ready() -> void:
 	murder.setup(self)
 	clue_ui = ClueUi.new()
 	case_ui = CaseUi.new()
+	runaway = Runaway.new()
+	add_child(runaway)
+	runaway.setup(self)
 	riders = Riders.new()
 	add_child(riders)
 	riders.setup(self)
@@ -297,6 +303,7 @@ func _ready() -> void:
 	clue_ui.found.connect(func(data: String): _do_or_send("clue", data))
 	case_ui.marked.connect(func(number: int): _do_or_send("suspect", number); case_ui.update())
 	shop_ui.picked.connect(func(id: String): _do_or_send("buy", id))
+	shop_ui.ordered.connect(func(tags: Array): _do_or_send("order", tags))
 	bar_ui.finished.connect(func(id: String): _do_or_send("drink", id))
 	repair_ui.finished.connect(func(job: String): _do_or_send("fixed", job))
 	mic_ui.said.connect(func(index: int): _do_or_send("say", index))
@@ -549,6 +556,8 @@ func act(p, what: String, data: Variant) -> void:
 			murder.take_clue(str(data))
 		"freight":
 			freight.take(int(data), p)
+		"order":
+			workshop.reorder(data, p)
 		"story":
 			stories.choose(int(data), p)
 		"suspect":
@@ -671,7 +680,7 @@ func remove_friend(id: int) -> void:
 func _update_players(delta: float) -> void:
 	train.venting = false
 	train.whistling = false
-	train.held = players.any(func(p): return p.on_ground or (p.on_platform() and phase in ["leaving", "driving"])) or (phase == "leaving" and depot.busy)
+	train.held = players.any(func(p): return p.on_ground or (p.on_platform() and phase in ["leaving", "driving"])) or (phase == "leaving" and depot.busy) or runaway.waiting()
 	for p in players.duplicate():
 		actor = p
 		p.update(delta)
@@ -699,9 +708,10 @@ func depart() -> void:
 	if depot.busy:
 		notify("Hamallar hâlâ yüklüyor, biraz bekle.")
 		return
-	if workshop.busy() != "":
-		notify(workshop.busy(), 4.0)
-		return
+	for why: String in [workshop.busy(), freight.busy()]:
+		if why != "":
+			notify(why, 5.0)
+			return
 	train.set_platform_doors(false)
 	boarding.clear_fallen()
 	phase = "leaving"
@@ -893,7 +903,8 @@ func _process(delta: float) -> void:
 	train.kitchen_fault = kitchen.fire > 0.0 or kitchen.slots.any(func(slot): return slot["broken"])
 	train.update(delta)
 	if phase == "driving":
-		time_left -= delta
+		if not runaway.active():      # kovalamaca sürerken yol süresi durur
+			time_left -= delta
 		_check_station()
 		_check_redock(delta)
 		if screens.is_open and not net_on():
@@ -910,7 +921,7 @@ func _process(delta: float) -> void:
 			station_text = "Kapılar kapandı\nTreni kaldır: fren bırak (G), gaz aç (R)"
 		station_text += stories.hint()
 		var before := wait_left
-		if not no_rush:
+		if not no_rush and freight.lift.is_empty():      # vinç çalışırken süre durur
 			wait_left -= delta
 		if before > 15.0 and wait_left <= 15.0:
 			_bell.play()
@@ -935,10 +946,12 @@ func _process(delta: float) -> void:
 	faults.update(delta)
 	roads.update(delta)
 	war.update(delta)
+	runaway.update(delta)
 	riders.update(delta)
 	outpost.update(delta)
 	stories.update(delta)
 	beds.update(delta)
+	freight.update(delta)
 	freight_ui.update()
 	log_ui.update()
 	murder.update(delta)
@@ -985,6 +998,7 @@ func _guest_process(delta: float) -> void:
 	riders.show_all(delta)
 	outpost.show_all(delta)
 	stories.net_update(delta)
+	freight.net_update(delta)
 	freight_ui.update()
 	log_ui.update()
 	workshop.net_update(delta)
@@ -1364,6 +1378,8 @@ func shoot(origin: Vector3, direction: Vector3, shooter = player) -> void:
 	if events.thief != null and events.thief.status != "down":
 		targets.append(events.thief)
 
+	if runaway.active():
+		targets.append(runaway.person)
 	var outdoors: Array = boarding.shootable()      # perondakiler: aralarında vagon kapısı yok
 	var cavalry: Array = riders.targets()
 	cavalry.append_array(outpost.targets())
@@ -1378,7 +1394,7 @@ func shoot(origin: Vector3, direction: Vector3, shooter = player) -> void:
 			var t := (center - origin).dot(direction)
 			if t < 0.2 or t > best_t or (t > 16.0 and not person in cavalry) or (origin + direction * t).distance_to(center) > float(part[1]):
 				continue
-			if riders.outside(person) or outpost.men.any(func(m): return m["p"] == person):
+			if riders.outside(person) or (person == runaway.person and runaway.state in ["kos", "teslim", "donus"]) or outpost.men.any(func(m): return m["p"] == person):
 				if not shooter.clear_shot(center) or not outpost.sees(origin, center):
 					continue
 			elif not person in outdoors and not shooter.on_platform() and shooter.blocked_by_door(center):
@@ -1388,7 +1404,7 @@ func shoot(origin: Vector3, direction: Vector3, shooter = player) -> void:
 	if best == null:
 		notify("Kurşun boşa gitti.", 2.0)
 		return
-	if riders.on_shot(best) or outpost.on_shot(best) or events.on_shot(best):
+	if runaway.on_shot(best) or riders.on_shot(best) or outpost.on_shot(best) or events.on_shot(best):
 		return
 
 	if riders.active() and best.papers.get("problem", "") == "":      # çatışmada araya giren yolcu: yaralanır, cinayet sayılmaz
