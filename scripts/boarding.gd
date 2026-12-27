@@ -16,6 +16,7 @@ signal finished(alighted: int, boarded: int)
 var track
 var train
 var orders
+var luggage                      # luggage.gd
 var day_data: Dictionary
 var guards: Dictionary = {}      # durak numarası -> iki jandarma
 var waiting: Dictionary = {}     # durak numarası -> bekleyen yolcular
@@ -30,6 +31,7 @@ var _boarding := 0               # henüz kapıdan girmemiş
 var _alighted := 0
 var _boarded := 0
 var _close_timer := 0.0
+var _bag_time := 0.0
 var _rng := RandomNumberGenerator.new()
 
 
@@ -109,7 +111,7 @@ func spawn_waiting(index: int, count: int, wanted: Dictionary = {}, all_wanted: 
 	var special := _rng.randi_range(0, count - 1) if not wanted.is_empty() else -1
 	for n in count:
 		# Kapıların denk geleceği yerlerin civarında beklerler
-		var along: float = [-13.0, -1.0, 1.0, 13.0][_rng.randi() % 4] + _rng.randf_range(-3.0, 3.0)
+		var along: float = [-20.0, -12.0, -5.0, 3.0][_rng.randi() % 4] + _rng.randf_range(-3.0, 3.0)
 		var xf: Transform3D = track.transform_at(center + along)
 		var look := Papers.random_look(_rng)
 		var who: Dictionary = wanted if n == special else {}
@@ -121,9 +123,12 @@ func spawn_waiting(index: int, count: int, wanted: Dictionary = {}, all_wanted: 
 		var person := Passenger.new()
 		add_child(person)
 		person.setup(_rng, false, look)
+		look["case"] = _rng.randi_range(0, 4)
 		person.papers = Papers.make(_rng, look, day_data, track.stations[index]["name"], names, who)
 		if not who.is_empty():
 			person.papers["wanted"] = who
+		if person.papers["bag"]:
+			person.hold_case(true)
 		var to := names.find(person.papers["to"])
 		person.dest = dests[to] if to >= 0 else dests[_rng.randi() % dests.size()]
 		person.position = xf * Vector3(_rng.randf_range(2.8, 4.4), PLATFORM_Y, 0)
@@ -142,6 +147,7 @@ func start(index: int, leg: int) -> void:
 	_boarded = 0
 	arrested = 0
 	_close_timer = 0.0
+	_bag_time = 0.0
 	train.set_platform_doors(true)
 
 	var doors: Array = []
@@ -171,6 +177,7 @@ func start(index: int, leg: int) -> void:
 		if person.status in ["down", "wounded"]:      # sedyeyle alınır
 			seat["person"] = null
 			train.remove_talk(person)
+			luggage.take(person)
 			person.queue_free()
 			arrested += 1
 			continue
@@ -265,7 +272,10 @@ func _on_platform(person) -> void:
 	person.reparent(self)
 	var xf: Transform3D = track.transform_at(track.stations[_station]["offset"])
 	var here: Vector3 = xf.affine_inverse() * person.position
+	var bag: bool = luggage != null and luggage.has_bag(person)
 	if person.status in ["rejected", "arrested"]:
+		if bag:      # valizine jandarma el koyar
+			luggage.take(person)
 		arrested += 1
 		person.walk([
 			xf * Vector3(4.2, PLATFORM_Y, here.z),
@@ -273,6 +283,14 @@ func _on_platform(person) -> void:
 		], 1.3, person.queue_free)
 		return
 	var door_z := _rng.randf_range(-0.4, 0.4)
+	if bag:      # valiz vagonuna uğrar, valizini alır
+		var car: Node3D = train.cars[train.LUGGAGE]["node"]
+		var hatch: Vector3 = car.global_transform * Vector3(2.7, PLATFORM_Y - track.RAIL_TOP, _rng.randf_range(-0.4, 0.4))
+		person.walk([xf * Vector3(4.0, PLATFORM_Y, here.z), hatch], 2.4, func():
+			luggage.take(person)
+			person.hold_case(true)
+			person.walk([xf * Vector3(4.4, PLATFORM_Y, (xf.affine_inverse() * hatch).z), xf * Vector3(4.4, PLATFORM_Y, door_z), xf * Vector3(6.4, PLATFORM_Y, door_z)], 2.2, person.queue_free, 0.5))
+		return
 	person.walk([
 		xf * Vector3(4.3, PLATFORM_Y, here.z),
 		xf * Vector3(4.3, PLATFORM_Y, door_z),
@@ -284,15 +302,36 @@ func _board(person, seat: Dictionary, door: Dictionary) -> void:
 	seat["person"] = person          # koltuğu ayır
 	_moving[person] = "bin"
 	person.seat = seat
+	_boarding += 1
+	if luggage != null and person.papers.get("bag", false):
+		_bag_drop(person, seat, door)
+		return
+	_go_in(person, seat, door, true)
+
+
+## Önce valiz vagonuna: valizini rafa koyar, sonra yolcu vagonuna yürür.
+func _bag_drop(person, seat: Dictionary, door: Dictionary) -> void:
+	var car: Node3D = train.cars[train.LUGGAGE]["node"]
+	person.reparent(car)
+	var outside := Vector3(2.55, PLATFORM_Y - track.RAIL_TOP, _rng.randf_range(-0.5, 0.5))
+	var speed := clampf(person.position.distance_to(outside) / 4.5, 2.2, 4.4)
+	_bag_time += QUEUE_GAP
+	person.walk([outside, Vector3(1.45, Builder.FLOOR, 0), Vector3(0.3, Builder.FLOOR, _rng.randf_range(-0.3, 0.3))], speed, func():
+		person.hold_case(false)
+		luggage.add(person)
+		person.walk([Vector3(1.45, Builder.FLOOR, 0), outside], 2.6, _go_in.bind(person, seat, door, false), 0.4), _bag_time)
+
+
+func _go_in(person, seat: Dictionary, door: Dictionary, queue: bool) -> void:
 	person.reparent(door["car"])
 	var floor_y := Builder.FLOOR
 	var z: float = door["z"]
 	var outside := Vector3(2.55, PLATFORM_Y - track.RAIL_TOP, z)
-	var speed := clampf(person.position.distance_to(outside) / 6.0, 1.8, 3.4)
-	_boarding += 1
-	door["time"] += QUEUE_GAP
+	var speed := clampf(person.position.distance_to(outside) / 5.0, 2.0, 4.2)
+	if queue:
+		door["time"] += QUEUE_GAP
 	person.walk([outside, Vector3(1.45, floor_y, z), Vector3(0, floor_y, z)],
-			speed, _inside.bind(person, seat), door["time"])
+			speed, _inside.bind(person, seat), door["time"] if queue else 0.0)
 
 
 func _inside(person, seat: Dictionary) -> void:

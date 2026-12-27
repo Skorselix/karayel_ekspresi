@@ -76,7 +76,7 @@ func _storage() -> Dictionary:
 
 ## Dolu raflardan birini seçer.
 func _pick_loot() -> String:
-	var full: Array = train.count.keys().filter(func(id): return train.count[id] > 0)
+	var full: Array = train.count.keys().filter(func(id): return train.count[id] > 0 and not id in Goods.COLD)
 	return full[_rng.randi() % full.size()] if not full.is_empty() else "su"
 
 
@@ -231,11 +231,12 @@ func _update_troubles(delta: float) -> void:
 
 
 ## Yolcu kurşun yedi: yere düşer, süresi dolmadan sarılmazsa ölür.
-func hurt_passenger(victim) -> void:
+func hurt_passenger(victim, quiet: bool = false) -> void:
 	day.orders.cancel_for(victim)
 	victim.fall(true)
 	wounded.append([victim, BLEED_TIME])
-	day.notify("Bir yolcu vuruldu! Depodan ilk yardım çantası al, yarasını sar.", 6.0)
+	if not quiet or wounded.size() == 1:
+		day.notify("Bir yolcu yaralandı! Depodan ilk yardım çantası al, yarasını sar.", 5.0)
 
 
 func _update_wounded(delta: float) -> void:
@@ -305,7 +306,7 @@ func _update_rampage(delta: float) -> void:
 		var victim = null
 		for seat in train.seats:
 			var p = seat["person"]
-			if seat["car"] == car and p != null and p != rampage and p.is_seated() and p.status not in ["down", "wounded"]:
+			if seat["car"] == car and p != null and p != rampage and p.is_seated() and not p.duck_goal and p.status not in ["down", "wounded"]:
 				if victim == null or p.position.distance_to(rampage.position) < victim.position.distance_to(rampage.position):
 					victim = p
 		if victim != null:

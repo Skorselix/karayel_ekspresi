@@ -6,24 +6,23 @@ const Data = preload("res://scripts/data.gd")
 const Draw = preload("res://scripts/drawings.gd")
 const Papers = preload("res://scripts/papers.gd")
 
-const HELP := """W A S D : yürü     Shift : koş     E ya da sol tık : kullan     Tab : yardım     O : grafik
-1 : tabanca     2 3 4 : yanındaki eşyalar (en çok 4 çeşit)     Esc : ayarlar, ses     C : emir defteri     N : gazete     B : ilanlar
-Tabanca: sol tık ateş, R şarjör     İlk yardım: sağ tık basılı kendine, sol tık basılı arkadaşına     Q : elindekini bırak     L : gaz lambası
-R / F : gaz     T / G : fren     düdük ipi (ya da H) : düdük, durakta KALKIŞ     V : dışarıdan bak
+const HELP := """W A S D : yürü     Shift : koş     E ya da sol tık : kullan     Tab : yardım     O : grafik     Esc : ayarlar, ses
+1 : tabanca (sol tık ateş, R şarjör)     2 3 4 : yanındaki eşyalar     Q : bırak     L : gaz lambası     C : emirler     N : gazete     B : ilanlar
+R / F : gaz     T / G : fren     düdük ipi (ya da H) : düdük, durakta KALKIŞ     V : dışarıdan bak     İlk yardım: sağ tık kendine, sol tık arkadaşına
 
-KÖMÜR: %50–80 arası ideal. %50 altında şalterler atar, %20 altında elektrik kesilir.
-BASINÇ: kırmızıya girerse cıvatalar atar. VANA ile boşalt, depodan cıvata al, geçitten çak.
-TELSİZ: sağda simge yanınca harita masasındaki telsizi aç. Yol kapalıysa haritadan makası çevir.
-LAMBALAR: basınç saatinin üstünde. Yanan kırmızı lamba arızalı yeri gösterir.
-HASAR: depodan yedek parça al, hasarlı yere bakıp E basılı. Parçasız da olur ama uzun sürer.
-FENER: patlarsa depodan ampul al, burundaki fenere git, E.
-DURAK: hamala para ver ya da peron deposundan kendin taşı. Süre dolmadan düdüğü çal, yoksa ceza var.
-GEÇİTLER: vagon arası açıktır. Gevşeyen kavrama cıvatasını sık, düşenin yerine yenisini tak.
-KOPARSA: dur, yönü GERİ yap, yavaşça yanaş, cıvataları tak.
-EVRAK (1: geçebilir, 2: indir): iki bilgiye tıkla, karşılaştır (bugün → doğum yılı → söylediği yaş). Uyumsuzu indir.
-ARANANLAR: 1 tabanca → yolcuya bak, E “Eller yukarı!” → E basılı tut, kelepçele.
-MUTFAK: depodan malzeme al → personel vagonunda pişir → yanmadan al, yolcuya götür.
-YANGIN: tüpü al, alevlere bakıp sol tıkı basılı tut. Bozulan aleti sonra tamir et.
+KÖMÜR: %50–80 arası ideal. Azında şalterler atar, %20 altında elektrik kesilir. BASINÇ kırmızıysa VANA ile boşalt.
+ARIZA: kabindeki kırmızı lamba yerini söyler, parçanın üstünde ! belirir. E ile küçük tamir oyunu açılır. Yedek parçayla iş kısalır.
+MAKAS: haritada sapmayı işaretle, makas kolunun yanında dur, burundaki merdivenden in, E basılı tutup kolu çevir, trene bin.
+PUSU: süre dolmadan panelden BÜTÜN ışıkları söndür, mikrofondan “Yere yatın” de. Blok bitene kadar ışık yakma, sonra “Tehlike geçti” de.
+HAVA SALDIRISI: telsiz bildirir. Sapmaya kaç ya da ışıkları söndürüp “Sıkı tutunun” de. Buzda ve çarpmada da işe yarar.
+CAMLAR: kırılırsa yolcular üşür, ceza yersin. Depodan tahta al, camı çak.
+KASA: depo vagonunda. Mal oradan alınır, satışlar oraya girer. Sefer sonunda kota eksikse maaşından kesilir, fazlasının yarısı senin.
+DURAK: hamala para ver ya da depodan kendin al: levhada trende kaç tane kaldığı yazar. Soğuk malı buzdolabına koy.
+BUZDOLABI: PERSONEL sigortası kapalı kalırsa ısınır, kaşarla köfte bozulur.
+HAMBURGER: köfteyi ızgarada iki yüzü çevirerek pişir, tahtaya önce ekmeği, sonra köfteyi koy.
+VALİZLER: valiz vagonunda ara. Saklı bir şey bulursan sahibinin yerine git, “Valizindeki ne?” diye sor.
+EVRAK (1: geçebilir, 2: indir): iki bilgiye tıkla, karşılaştır. ARANANLAR: tabancayla E “Eller yukarı!”, E basılı kelepçele.
+KOPARSA: dur, yönü GERİ yap, yavaşça yanaş, cıvataları tak. YANGIN: tüpü al, alevlere sık.
 SON DURAK: trenden in, perondaki arabana bin. Herkes binince eve gidilir."""
 
 
@@ -109,13 +108,13 @@ func _ready() -> void:
 	_radio.anchor_left = 1.0
 	_radio.anchor_right = 1.0
 	_radio.offset_left = -246
-	_radio.offset_top = 240
+	_radio.offset_top = 262
 	_radio.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_radio.visible = false
 	root.add_child(_radio)
 	_station = _anchored(root, 1.0, 0.0, Vector2(-436, 16), Vector2(420, 90), 20)
 	_station.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_orders = _anchored(root, 1.0, 0.0, Vector2(-436, 124), Vector2(420, 100), 16)
+	_orders = _anchored(root, 1.0, 0.0, Vector2(-436, 156), Vector2(420, 100), 16)
 	_orders.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_orders.add_theme_color_override("font_color", Color(1.0, 0.88, 0.35))
 	_kitchen = _anchored(root, 0.0, 0.0, Vector2(20, 330), Vector2(330, 200), 16)
@@ -328,8 +327,8 @@ static func state_for(day, player) -> Dictionary:
 			if person.status == "new":
 				unchecked += 1
 	var today: int = day.orders.money + day.ledger_total()
-	out["status"] = "Kese: %d kr     Bugün: %+d kr\nHız: %d km/sa  (%s)   Gaz %%%d   Fren %%%d\nYolcu: %d     Kontrol bekleyen: %d" % [
-			day.state.money, today, roundi(absf(train.speed) * 3.6), "İleri" if train.direction > 0 else "Geri",
+	out["status"] = "Kese: %d kr     Bugün: %+d kr\nTren kasası: %d / %d kr\nHız: %d km/sa  (%s)   Gaz %%%d   Fren %%%d\nYolcu: %d     Kontrol bekleyen: %d" % [
+			day.state.money, today, day.cash, day.quota, roundi(absf(train.speed) * 3.6), "İleri" if train.direction > 0 else "Geri",
 			roundi(train.regulator * 100.0), roundi(train.brake * 100.0), aboard, unchecked]
 	out["pressure"] = snappedf(train.pressure / train.MAX_PRESSURE * 100.0, 0.5)
 	var bar: float = train.pressure
@@ -337,25 +336,7 @@ static func state_for(day, player) -> Dictionary:
 	out["fire"] = snappedf(train.firebox / train.FIREBOX_CAPACITY * 100.0, 0.5)
 	out["tender"] = snappedf(train.tender / train.TENDER_CAPACITY * 100.0, 0.5)
 	out["station"] = "%s\n%s" % [Data.date_text(day.day_data["date"]), day.station_text]
-	var notes := PackedStringArray()
-	if day.kitchen.summary() != "":
-		notes.append(day.kitchen.summary())
-	var harm := PackedStringArray()
-	for id: String in day.faults.damaged():
-		harm.append("%s (%s)" % [day.faults.NAMES[id], day.faults.WHERE[id]])
-	if train.leaks() > 0:
-		harm.append("%d kazan cıvatası (geçitte)" % train.leaks())
-	var links := PackedStringArray()
-	for i in train.joints.size():
-		var loose: int = day.faults.joint_count(i, 1)
-		var gone: int = day.faults.joint_count(i, 2)
-		if loose + gone > 0:
-			links.append(train.joints[i]["name"] + ":" + (" %d gevşek" % loose if loose > 0 else "") + (" %d kayıp" % gone if gone > 0 else ""))
-	if not links.is_empty():
-		notes.append("KAVRAMA\n" + "\n".join(links))
-	if not harm.is_empty():
-		notes.append("HASAR\n" + "\n".join(harm))
-	out["notes"] = "\n".join(notes)
+	out["notes"] = ""      # arızalar kabindeki lambalarda, yemekler kendi üstünde görünür
 	var ammo := ("R: şarjör değiştir" if player.ammo < player.AMMO and player.pocket["sarjor"] > 0 else "") if player.armed else ""
 	if player.tube:
 		ammo = "Yangın tüpü  •  %%%d" % roundi(maxf(player.tube_left, 0.0) / day.kitchen.TUBE_SECONDS * 100.0)
@@ -369,6 +350,16 @@ static func state_for(day, player) -> Dictionary:
 	elif day.events.standoff == null and day.kitchen.fire <= 0.0 and day.players.any(func(p): return p.down):
 		var name: String = day.players.filter(func(p): return p.down)[0].nick
 		warning = "%s BAYGIN!  " % name + ("%d: ilk yardım, ona bakıp SOL TIK basılı" % player.slot_key("ilkyardim") if player.pocket["ilkyardim"] > 0 else "Depodan ilk yardım çantası getir")
+	elif day.war.under_fire():
+		var lit: int = train.lit_fuses().size()
+		var left := roundi(maxf(train.track.block_length - fposmod(train.distance - train.track.block_start(day.war.raid["block"]), train.track.length), 0.0))
+		if day.war.raid["state"] == "alarm":
+			warning = "PUSU!  %d sn sonra ateş edecekler" % ceili(maxf(day.war.raid["left"], 0.0))
+		else:
+			warning = "ATEŞ ALTINDASIN!" if day.war.raid["state"] == "fire" else "KARARTMA: hiçbir ışığı yakma"
+		warning += "   (%d m)\n%s   •   %s" % [left, "%d ışık yanıyor, SÖNDÜR" % lit if lit > 0 else "ışıklar söndü", "yolcular yerde" if day.war.lying else "mikrofondan “Yere yatın” de"]
+	elif day.war.air_now():
+		warning = "HAVA SALDIRISI!   ışıkları söndür, mikrofondan “Sıkı tutunun” de"
 	elif day.events.standoff != null:
 		warning = "SİLAH!  %.1f sn   (1: tabanca, sol tık: ateş)" % maxf(day.events.standoff_left, 0.0)
 	elif day.kitchen.fire > 0.0:
@@ -407,12 +398,6 @@ static func state_for(day, player) -> Dictionary:
 		warning = "Ateş söndü! Ocağa kömür at."
 	elif train.regulator > 0.05 and train.brake > 0.5:
 		warning = "Fren sıkılı! (G ile bırak)"
-	elif train.leaks() > 0:
-		warning = "KAZAN SIZDIRIYOR: %d cıvata atmış" % train.leaks()
-	elif not train.has_power():
-		warning = "GÜÇ YOK!  " + ("Jeneratör bozuk" if train.broken["jenerator"] else "Ocağa kömür at")
-	elif train.coal_share() < train.LOW_POWER:
-		warning = "DÜŞÜK GÜÇ  (ocak %%%d) — kömür at" % roundi(train.coal_share() * 100.0)
 	elif train.regulator > 0.05 and train.pressure < 6.0:
 		warning = "Basınç düşük, çekiş zayıf. Kömür at!"
 	out["warning"] = warning

@@ -80,8 +80,8 @@ func _setup_input() -> void:
 
 # ---------------------------------------------------------------- ses
 
-const VOLUMES := [["Master", "Genel ses"], ["Tren", "Tren (lokomotif, vagon, fren, düdük)"], ["Hava", "Yağmur ve gök gürültüsü"]]
-var volume := {"Master": 1.0, "Tren": 1.0, "Hava": 1.0}
+const VOLUMES := [["Master", "Genel ses"], ["Tren", "Tren (lokomotif, vagon, fren, düdük)"], ["Hava", "Yağmur ve gök gürültüsü"], ["Savas", "Savaş (silah, bomba, megafon)"]]
+var volume := {"Master": 1.0, "Tren": 1.0, "Hava": 1.0, "Savas": 1.0}
 
 
 func _load_volume() -> void:
@@ -366,6 +366,26 @@ func start_guest_day() -> void:
 			[["Göreve başla", _capture]])
 
 
+## Arkadaş da eve gelir: aileyle konuşur, deftere bakar.
+func start_guest_home(data: Dictionary) -> void:
+	_clear()
+	state.unpack(data["state"])
+	home = Home.new()
+	home.guest = true
+	home.net = net
+	home.state = state
+	home.screens = screens
+	add_child(home)
+	screens.message_page("payday", "YEVMİYE", data["text"], [["Eve gir", _capture]])
+
+
+func guest_night(text: String) -> void:
+	if home == null:
+		return
+	home.done = true
+	screens.message_page("night", "GECE", text + "\n\nYeni gece başlayınca kendiliğinden trene bineceksin.", [["Bekle", Callable()]])
+
+
 func guest_over(text: String) -> void:
 	guest_wait(text)
 
@@ -411,6 +431,9 @@ func _morning(data: Dictionary) -> void:
 			[["Göreve başla", _capture]])
 
 
+var payday := ""
+
+
 func _on_day_finished(result: Dictionary) -> void:
 	var before: int = state.money
 	var gain := net_result(result)
@@ -420,21 +443,25 @@ func _on_day_finished(result: Dictionary) -> void:
 	state.caught_yesterday = stats["caught"]
 	state.slipped_yesterday = stats["slipped"]
 	_clear()
-	net.to_all("over", "Sefer bitti! Bugünün neti: %+d kr.\n\nOda sahibi evde hesap yapıyor. Yeni gece başlayınca kendiliğinden trene bineceksin." % gain)
 	home = Home.new()
 	home.process_mode = Node.PROCESS_MODE_PAUSABLE
+	home.net = net
 	home.state = state
 	home.screens = screens
 	home.finished.connect(_on_home_done, CONNECT_DEFERRED)
 	add_child(home)
-	var text := "Yevmiye:  +%d kr\nSiparişler:  +%d kr\nİkramiye:  +%d kr\nCeza ve masraf:  −%d kr\n\nBugünün neti:  %+d kr\nKesede:  %d kr\n\nDenetlenen yolcu: %d   •   Yakalanan suçlu: %d   •   Kaçan: %d" % [
-			result["salary"], result["tips"], result["rewards"], result["fines"], gain, state.money,
+	var till := "Trenin kasası:  %d kr   (kota %d kr)\n" % [result["cash"], result["quota"]]
+	till += "Kota eksiği, maaştan:  −%d kr" % result["short"] if result["short"] > 0 else "Kota primi:  +%d kr" % result["premium"]
+	payday = "%s\n\nYevmiye:  +%d kr\nBahşiş:  +%d kr\nİkramiye:  +%d kr\nCeza ve masraf:  −%d kr\n\nBugünün neti:  %+d kr\nKesede:  %d kr\n\nDenetlenen yolcu: %d   •   Yakalanan suçlu: %d   •   Kaçan: %d" % [
+			till, result["salary"], result["tips"], result["rewards"], result["fines"], gain, state.money,
 			stats["checked"], stats["caught"], stats["slipped"]]
+	net.to_all("home", {"state": state.pack(), "text": payday})
+	var text := payday
 	screens.message_page("payday", "YEVMİYE", text, [["Eve gir", _capture]])
 
 
 func net_result(result: Dictionary) -> int:
-	return result["salary"] + result["tips"] + result["rewards"] - result["fines"]
+	return result["salary"] - result["short"] + result["premium"] + result["tips"] + result["rewards"] - result["fines"]
 
 
 func _on_home_done(over: String) -> void:

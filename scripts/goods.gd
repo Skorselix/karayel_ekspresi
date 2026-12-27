@@ -17,6 +17,11 @@ const ITEMS := {
 	"ham_kahve": {"name": "Çekilmiş kahve", "low": "çekilmiş kahve"},
 	"ham_simit": {"name": "Simit hamuru", "low": "simit hamuru"},
 	"ham_tost": {"name": "Ekmek ve kaşar", "low": "ekmek ve kaşar"},
+	"hamburger": {"name": "Hamburger", "low": "hamburger", "price": 15, "made": true},
+	"kofte": {"name": "Pişmiş köfte", "low": "pişmiş köfte", "cook": 9.0, "doing": "köfte cızırdıyor", "pot": "kofte_ham"},
+	"ham_kofte": {"name": "Köfte", "low": "köfte"},
+	"ekmek": {"name": "Hamburger ekmeği", "low": "hamburger ekmeği"},
+	"tahta": {"name": "Tahta", "low": "tahta"},
 	"civata": {"name": "Cıvata", "low": "cıvata"},
 	"ampul": {"name": "Fener ampulü", "low": "fener ampulü"},
 	"parca": {"name": "Yedek parça", "low": "yedek parça"},
@@ -26,16 +31,22 @@ const ITEMS := {
 
 ## Depo rafları: [ürün, en çok kaç tane, güne kaçla başlar]. Üst üste 3 raf, 4 sütun.
 const SHELVES := [
-	["ham_cay", 6, 4], ["su", 5, 3], ["civata", 10, 8],
-	["ham_kahve", 6, 4], ["gazete", 5, 3], ["ampul", 2, 2],
-	["ham_simit", 6, 4], ["battaniye", 4, 2], ["parca", 6, 4],
-	["ham_tost", 6, 4], ["yastik", 4, 2], ["ilkyardim", 6, 4],
-	["sarjor", 6, 4],      # raflara sığmaz: arkadaki tezgâhın üstünde durur
+	["ham_cay", 6, 5], ["su", 5, 4], ["civata", 10, 8],
+	["ham_kahve", 6, 5], ["gazete", 5, 4], ["ampul", 2, 2],
+	["ham_simit", 6, 5], ["battaniye", 4, 3], ["parca", 6, 5],
+	["ekmek", 6, 4], ["yastik", 4, 3], ["ilkyardim", 6, 5],
+	["sarjor", 6, 5], ["tahta", 8, 6],      # raflara sığmaz: tezgâhta ve sağdaki sehpada durur
+	["ham_tost", 6, 5], ["ham_kofte", 6, 4],      # personel vagonundaki buzdolabında durur
 ]
+## Elektrik kesilince bozulanlar.
+const COLD := ["ham_tost", "ham_kofte"]
+## Peron deposundaki alış fiyatı (kuruş, tanesi). Trenin kasasından ödenir.
+const COST := {"ham_cay": 1, "ham_kahve": 1, "ham_simit": 1, "ham_tost": 2, "ham_kofte": 2, "ekmek": 1, "su": 1, "gazete": 1,
+		"battaniye": 2, "yastik": 2, "civata": 1, "ampul": 2, "parca": 2, "ilkyardim": 2, "sarjor": 2, "tahta": 1}
 ## Alet cebine girenler: bir alışta kaç tane alınır, cepte en çok kaç durur.
-const POCKET := {"civata": 4, "ampul": 1, "parca": 2, "ilkyardim": 2, "sarjor": 3}
+const POCKET := {"civata": 4, "ampul": 1, "parca": 2, "ilkyardim": 2, "sarjor": 3, "tahta": 3}
 ## Kasanın üstündeki resimde dik duranlar (yatık modeller çevrilir).
-const FLAT := ["ham_simit", "gazete", "ham_tost", "battaniye"]
+const FLAT := ["ham_simit", "gazete", "ham_tost", "battaniye", "ham_kofte"]
 
 
 static func cap(id: String) -> int:
@@ -44,12 +55,20 @@ static func cap(id: String) -> int:
 			return entry[1]
 	return 0
 
-const SOLD := ["cay", "kahve", "simit", "tost", "cay", "kahve", "simit", "tost", "su", "gazete", "battaniye", "yastik"]
+const SOLD := ["cay", "kahve", "simit", "tost", "cay", "kahve", "simit", "tost", "hamburger", "hamburger", "su", "gazete", "battaniye", "yastik"]
 
 
 ## Depo rafında bu üründen ne durur (pişecekse çiği).
 static func shelf(id: String) -> String:
 	return "ham_" + id if ITEMS[id].has("cook") else id
+
+
+static func _bun_top(n: Node3D, y: float, off: Vector3 = Vector3.ZERO) -> void:
+	var top := U.sphere(n, 0.075, off + Vector3(0, y, 0), U.mat(Color(0.8, 0.5, 0.2), 0.45))
+	top.scale.y = 0.62
+	for i in 7:
+		var a := i * 2.4
+		U.sphere(n, 0.006, off + Vector3(cos(a) * 0.012 * i * 0.6, y + 0.0455 - 0.0008 * i * i * 0.5, sin(a) * 0.012 * i * 0.6), U.mat(Color(0.96, 0.9, 0.72)))
 
 
 ## pos: ürünün alt yüzeyinin ortası.
@@ -157,6 +176,35 @@ static func make(parent: Node, id: String, pos: Vector3) -> Node3D:
 			U.box(n, Vector3(0.058, 0.02, 0.09), Vector3(0, 0.01, 0), steel)
 			for i in 2:
 				U.cyl(n, 0.014, 0.05, Vector3(0, 0.172 + i * 0.012, -0.008 + i * 0.01), U.mat(Color(0.85, 0.6, 0.2), 0.3, 0.8), Vector3(PI / 2, 0, 0))
+		"ekmek", "ekmek_acik":
+			var bun := U.mat(Color(0.85, 0.58, 0.28), 0.6)
+			U.cyl(n, 0.075, 0.03, Vector3(0, 0.015, 0), bun, Vector3.ZERO, 0.07)
+			if id == "ekmek":
+				_bun_top(n, 0.03)
+			else:
+				_bun_top(n, 0.0, Vector3(0, 0, 0.17))
+		"ham_kofte", "kofte_ham":
+			var raw := U.mat(Color(0.72, 0.28, 0.26), 0.7)
+			U.cyl(n, 0.065, 0.022, Vector3(0, 0.011, 0), raw)
+			if id == "ham_kofte":
+				U.cyl(n, 0.065, 0.022, Vector3(0.02, 0.036, 0.01), raw)
+		"kofte", "kofte_yari":
+			var done := U.mat(Color(0.3, 0.15, 0.07), 0.6)
+			U.cyl(n, 0.063, 0.024, Vector3(0, 0.012, 0), done if id == "kofte" else U.mat(Color(0.5, 0.24, 0.16), 0.7))
+			for x: float in [-0.03, 0.0, 0.03]:
+				U.box(n, Vector3(0.008, 0.003, 0.1), Vector3(x, 0.025, 0), U.mat(Color(0.1, 0.05, 0.03)))
+		"kofte_yanik":
+			U.cyl(n, 0.06, 0.02, Vector3(0, 0.01, 0), U.mat(Color(0.03, 0.025, 0.02), 1.0))
+		"hamburger":
+			var bread := U.mat(Color(0.85, 0.58, 0.28), 0.6)
+			U.cyl(n, 0.075, 0.03, Vector3(0, 0.015, 0), bread, Vector3.ZERO, 0.07)
+			U.cyl(n, 0.08, 0.008, Vector3(0, 0.034, 0), U.mat(Color(0.3, 0.62, 0.2), 0.8))
+			U.cyl(n, 0.072, 0.024, Vector3(0, 0.05, 0), U.mat(Color(0.3, 0.15, 0.07), 0.6))
+			_bun_top(n, 0.062)
+		"tahta":
+			for i in 3:
+				U.box(n, Vector3(0.05, 0.022, 0.3), Vector3(-0.055 + 0.055 * i, 0.011 + 0.024 * (i % 2), 0), U.mat(Color(0.62 - 0.05 * i, 0.43, 0.24), 0.95))
+			U.box(n, Vector3(0.05, 0.022, 0.3), Vector3(0.0, 0.06, 0.0), U.mat(Color(0.55, 0.37, 0.2), 0.95), Vector3(0, 0.25, 0))
 		"komur":
 			var coal := U.mat(Color(0.03, 0.03, 0.035), 0.5)
 			for i in 9:

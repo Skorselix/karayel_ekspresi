@@ -232,7 +232,7 @@ func update(delta: float) -> void:
 	var level: float = {"loko": 0.0, "tender": -3.0, "dis": -3.0, "peron": -5.0}.get(where, 0.0)
 	var cutoff: float = {"vagon": lerpf(1100.0, 6000.0, leak), "gecit": 7000.0}.get(where, 18000.0)
 	if where in ["vagon", "gecit"]:
-		level = lerpf(-6.0, -15.0, clampf((s - 15.0) / 58.0, 0.0, 1.0)) - (3.0 * (1.0 - leak) if where == "vagon" else 0.0)
+		level = lerpf(-6.0, -15.0, clampf((s - 15.0) / 70.0, 0.0, 1.0)) - (3.0 * (1.0 - leak) if where == "vagon" else 0.0)
 	if train.regulator < 0.04:
 		level -= 4.0      # gaz kapalı, tren kendi hızıyla gidiyor
 	_filter.cutoff_hz = lerpf(_filter.cutoff_hz, cutoff, minf(delta * 6.0, 1.0))

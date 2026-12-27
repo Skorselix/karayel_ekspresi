@@ -5,7 +5,7 @@ extends Node
 ## İnternetten bağlantı Cloudflare "Quick Tunnel" ile kurulur: hesap ve ücret gerekmez.
 ## Oda sahibinin bilgisayarında "cloudflared" programı bulunmalıdır.
 
-const VERSION := 11               # herkes aynı sürümü kullanmalı
+const VERSION := 12               # herkes aynı sürümü kullanmalı
 const PORT := 7777
 const MAX_PLAYERS := 6
 const TICK := 0.05                # konumlar saniyede 20 kez
@@ -282,9 +282,15 @@ func _from_friend(peer: int, what: String, data: Variant) -> void:
 		send(peer, "welcome", [nick, main.state.day])
 		if main.day != null:
 			_bring_in(peer)
+		elif main.home != null:
+			send(peer, "home", {"state": main.state.pack(), "text": main.payday})
+			send(peer, "ledger", main.home.chosen.duplicate())
 		else:
 			send(peer, "wait", "Oda sahibi hazırlanıyor. Sefer başlayınca kendiliğinden trene bineceksin.")
 		changed.emit()
+		return
+	if friends.has(peer) and main.home != null and what == "hpos" and data is Array and data.size() == 2 and data[0] is Vector3 and data[0].is_finite():
+		main.home.place_mate(peer, friends[peer], data[0], bool(data[1]))
 		return
 	if not friends.has(peer) or main.day == null:
 		return
@@ -309,9 +315,15 @@ func _do(player, what: String, data: Variant) -> void:
 	var day = main.day
 	day.actor = player
 	match what:
-		"switch":
+		"mark":
 			if data is int and data >= 0 and data < day.track.side_on.size():
-				day.roads.toggle_switch(data)
+				day.roads.toggle_mark(data)
+		"fixed":
+			if data is String:
+				day.act(player, what, data)
+		"say", "bag_found", "bag_closed":
+			if data is int:
+				day.act(player, what, data)
 		"radio":
 			day.roads.answer()
 		"bulb":
@@ -339,6 +351,8 @@ func _on_left(peer: int) -> void:
 	var name: String = friends[peer]
 	friends.erase(peer)
 	_known.erase(peer)
+	if main.home != null:
+		main.home.drop_mate(peer)
 	if main.day != null:
 		main.day.remove_friend(peer)
 		main.day.announce("%s ayrıldı." % name, 4.0)
@@ -389,7 +403,8 @@ func _host_tick(slow: bool) -> void:
 		mates[p.id] = [p.nick, p.mate_state()]
 	var parts := {}
 	if slow:
-		parts = {"train": day.train.net_state(), "day": day.net_state(), "roads": day.roads.net_state(), "kitchen": day.kitchen.net_state()}
+		parts = {"train": day.train.net_state(), "day": day.net_state(), "roads": day.roads.net_state(), "kitchen": day.kitchen.net_state(),
+				"war": day.war.net_state(), "bags": day.luggage.net_state()}
 		var alive := PackedInt32Array()
 		for person in get_tree().get_nodes_in_group("kisi"):
 			if not is_instance_valid(person) or person.is_queued_for_deletion() or not day.is_ancestor_of(person):
@@ -465,6 +480,21 @@ func _from_host(what: String, data: Variant) -> void:
 			main.start_guest_day()
 		"over":
 			main.guest_over(data)
+		"home":
+			main.start_guest_home(data)
+		"night":
+			main.guest_night(data)
+		"ledger":
+			if main.home != null:
+				main.home.show_chosen(data)
+		"hm":
+			if main.home != null:
+				for id: int in data:
+					if id != multiplayer.get_unique_id():
+						main.home.place_mate(id, data[id][0], data[id][1], data[id][2])
+				for id: int in main.home.mates.keys():
+					if not data.has(id):
+						main.home.drop_mate(id)
 	if day == null or not day.guest:
 		return
 	match what:
@@ -516,6 +546,10 @@ func _take_state(day, data: Array) -> void:
 		day.net_apply(parts["day"])
 	if parts.has("roads"):
 		day.roads.net_apply(parts["roads"])
+	if parts.has("war"):
+		day.war.net_apply(parts["war"])
+	if parts.has("bags"):
+		day.luggage.net_apply(parts["bags"])
 	if parts.has("kitchen"):
 		day.kitchen.net_apply(parts["kitchen"])
 	if parts.has("me"):
@@ -550,6 +584,24 @@ func _take_state(day, data: Array) -> void:
 
 # ---------------------------------------------------------------- her kare
 
+## Evdeyken herkesin yeri saniyede on kez gider.
+func _home_tick(delta: float) -> void:
+	_tick += delta
+	if _tick < SLOW:
+		return
+	_tick = 0.0
+	var home = main.home
+	var me := Vector3(home.pos.x, home.pos.y, home.yaw)
+	if not hosting:
+		send(1, "hpos", [me, home.moving])
+		return
+	var list := {1: [nick, me, home.moving]}
+	for id: int in home.mates:
+		var m = home.mates[id]
+		list[id] = [friends.get(id, ""), Vector3(m._net_pos.x, m._net_pos.z, m._net_turn.y), m._net_moving]
+	to_all("hm", list)
+
+
 func _process(delta: float) -> void:
 	if not active:
 		return
@@ -561,6 +613,8 @@ func _process(delta: float) -> void:
 			return
 	var day = main.day
 	if day == null:
+		if main.home != null:
+			_home_tick(delta)
 		return
 	if hosting:
 		if friends.is_empty():

@@ -11,7 +11,7 @@ const Compare = preload("res://scripts/compare.gd")
 const GOLD := Color(0.95, 0.62, 0.08)
 const COLORS := {"bad": Color(0.6, 0.07, 0.05, 0.95), "ok": Color(0.1, 0.36, 0.16, 0.95), "info": Color(0.16, 0.24, 0.4, 0.95),
 		"none": Color(0.2, 0.2, 0.22, 0.95)}
-const BUTTONS := ["Neden gidiyorsun?", "Nerede ineceksin?", "Kendinden bahset"]
+const BUTTONS := ["Neden gidiyorsun?", "Nerede ineceksin?", "Kendinden bahset", "Valizindeki ne?"]
 
 signal decided(approve: bool)
 signal closed
@@ -172,16 +172,16 @@ func _build_talk(p: Dictionary) -> void:
 	bottom.offset_left = -290
 	bottom.offset_right = 320
 	bottom.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	bottom.offset_top = -270
+	bottom.offset_top = -324 if p.has("found") else -270
 	bottom.offset_bottom = -12
 	var box := UI.vbox(bottom, 6)
 	_greeting = UI.text(box, "“%s”" % p["greeting"], 17, Color(1.0, 0.93, 0.7), 580, HORIZONTAL_ALIGNMENT_CENTER)
-	for i in 3:
+	for i in (4 if p.has("found") else 3):
 		var row := UI.hbox(box, 8)
 		var b := UI.button(row, BUTTONS[i], ask.bind(i), Color(0.2, 0.26, 0.4))
 		b.custom_minimum_size = Vector2(178, 46)
 		b.add_theme_font_size_override("font_size", 17)
-		var cell := _pickable(row, "say%d" % i, 6)
+		var cell: PanelContainer = _pickable(row, "say%d" % i, 6) if i < 3 else UI.panel(row, Color(0.35, 0.16, 0.08, 0.6), Color.TRANSPARENT, 6)
 		cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		cell.custom_minimum_size = Vector2(390, 46)
 		var line := UI.text(cell, "", 16, Color(1.0, 0.95, 0.82), 370)

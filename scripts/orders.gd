@@ -16,7 +16,8 @@ signal expired(item: String)
 
 var train
 var list: Array = []           # {person, item, time, label}
-var money := 0
+var money := 0                 # bahşişler: makinistin kendi kazancı
+var sold := 0                  # satışlar: trenin kasası
 var delivered := 0
 var patience := PATIENCE
 
@@ -52,7 +53,7 @@ func create_order(item: String = "") -> Dictionary:
 	var candidates: Array = []
 	for seat in train.seats:
 		var person = seat["person"]
-		if person != null and person.status == "ok" and person.is_seated() and person.order.is_empty():
+		if person != null and person.status == "ok" and person.is_seated() and person.order.is_empty() and not person.duck_goal:
 			candidates.append(person)
 	if candidates.is_empty():
 		return {}
@@ -76,15 +77,15 @@ func cancel_for(person) -> void:
 		_remove(person.order)
 
 
-## Siparişi teslim eder, kazanılan parayı döndürür (çabuk getirirsen bahşiş var).
-func deliver(order: Dictionary) -> int:
+## Siparişi teslim eder: [kasaya giren, bahşiş]. Çabuk getirirsen bahşiş var.
+func deliver(order: Dictionary) -> Array:
 	var price: int = Goods.ITEMS[order["item"]]["price"]
-	if float(order["time"]) > patience * 0.5:
-		price = roundi(price * 1.5)
-	money += price
+	var tip := roundi(price * 0.5) if float(order["time"]) > patience * 0.5 else 0
+	sold += price
+	money += tip
 	delivered += 1
 	_remove(order)
-	return price
+	return [price, tip]
 
 
 func _remove(order: Dictionary) -> void:

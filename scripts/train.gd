@@ -9,7 +9,8 @@ const Passenger = preload("res://scripts/passenger.gd")
 
 # --- Oyunu kolaylaştırmak / zorlaştırmak için bu değerlerle oynayabilirsin ---
 const WAGON_COUNT := 2            # yolcu vagonu sayısı
-const KITCHEN := 2 + WAGON_COUNT  # personel vagonunun sırası
+const LUGGAGE := 2 + WAGON_COUNT  # valiz vagonunun sırası
+const KITCHEN := LUGGAGE + 1      # personel vagonunun sırası
 const STORAGE := KITCHEN + 1      # depo vagonunun sırası
 const MAX_PRESSURE := 14.0        # bar
 const FIREBOX_CAPACITY := 90.0    # ocağa sığan kömür (kg)
@@ -23,6 +24,7 @@ const DOOR_TIME := 0.33           # vagon kapılarının açılma / kapanma sür
 const SHAKE_TIME := 1.6
 const DOOR_DB := -1.5               # kapı sesinin yüksekliği
 const PLATFORM_DOOR_TIME := 0.67   # peron kapıları
+const MAX_HOLES := 60             # en çok kaç kurşun deliği görünür
 const TAIL_BRAKE := 2.6           # kopan vagonların kendi freni (m/sn²)
 
 signal bumped(hit: float)         # geri giderken kopan vagonlara değdi
@@ -49,6 +51,15 @@ var kitchen_slots: Array = []     # ocak, fırın, tost makinesi gözleri
 var tube_models: Array = []       # duvardaki yangın tüpleri
 var intercom_lamp: MeshInstance3D
 var newspaper_node: Node3D
+var panes: Array = []             # yolcu camları {car, car_no, side, at, glass, state, extra}; state 0 sağlam, 1 kırık, 2 tahtalı
+var holes: Array = []             # kurşun delikleri [vagon sırası, Vector3 yer]
+var horns: Array = []             # megafonların üstündeki yazılar
+var fridge_label: Label3D         # buzdolabının derecesi
+var fridge_sign: Label3D
+var fridge_heat := 0.0            # 0 soğuk, 1: içindekiler bozuldu
+var cash_label: Label3D
+var held := false                 # biri yerde, raylarda: tren kımıldamaz
+var switch_node: Node3D
 var total_length := 0.0
 
 ## Sigortalar: [kimlik, panelde yazan, ne işe yarar]
@@ -58,7 +69,8 @@ const FUSES := [
 	["kabin", "KABİN", "lokomotif kabininin lambası"],
 	["v1", "VAGON 1", "birinci yolcu vagonunun ışıkları"],
 	["v2", "VAGON 2", "ikinci yolcu vagonunun ışıkları"],
-	["personel", "PERSONEL", "mutfak ışıkları ve tost makinesi"],
+	["valiz", "VALİZ", "valiz vagonunun ışıkları"],
+	["personel", "PERSONEL", "mutfak ışıkları, tost makinesi ve buzdolabı"],
 	["depo", "DEPO", "depo vagonunun ışıkları"],
 ]
 const RED_LINE := 12.0            # bar: bunun üstü tehlikeli
@@ -153,6 +165,8 @@ func setup(the_track) -> void:
 	for i in WAGON_COUNT:
 		_add_car(at, Builder.WAGON_LENGTH)
 		at += Builder.WAGON_LENGTH + GAP
+	_add_car(at, Builder.LUGGAGE_LENGTH)
+	at += Builder.LUGGAGE_LENGTH + GAP
 	_add_car(at, Builder.KITCHEN_LENGTH)
 	_add_car(at + Builder.KITCHEN_LENGTH + GAP, Builder.STORAGE_LENGTH)
 	var last: Dictionary = cars[cars.size() - 1]
@@ -164,6 +178,7 @@ func setup(the_track) -> void:
 	for i in WAGON_COUNT:
 		# Her kapı ayrı açılır: vagondan çıkıp açık geçitten ötekine girilir
 		Builder.build_wagon(self, cars[2 + i]["node"], colors[i % colors.size()], i + 1, "v%d_on" % (i + 1), "v%d_arka" % (i + 1))
+	Builder.build_luggage(self, cars[LUGGAGE]["node"], "valiz_on", "valiz_arka")
 	Builder.build_kitchen(self, cars[KITCHEN]["node"], "personel_on", "personel_arka")
 	Builder.build_storage(self, cars[STORAGE]["node"], "depo_on", "balkon")
 
@@ -172,7 +187,7 @@ func setup(the_track) -> void:
 	var names := ["kömür vagonu – 1. vagon"]
 	for i in range(1, WAGON_COUNT):
 		names.append("%d. vagon – %d. vagon" % [i, i + 1])
-	names.append_array(["%d. vagon – personel" % WAGON_COUNT, "personel – depo"])
+	names.append_array(["%d. vagon – valiz" % WAGON_COUNT, "valiz – personel", "personel – depo"])
 	for i in joints.size():
 		var joint: Dictionary = joints[i]
 		var car := i + 1
@@ -282,6 +297,52 @@ func add_block(car: Node3D, x0: float, x1: float, z0: float, z1: float) -> void:
 	blocks.append(Rect2(x0, _car_center(car) + z0, x1 - x0, z1 - z0))
 
 
+# ---------------------------------------------------------------- camlar, kurşun delikleri
+
+func set_pane(index: int, state: int) -> void:
+	var pane: Dictionary = panes[index]
+	if pane["state"] == state:
+		return
+	pane["state"] = state
+	pane["glass"].visible = state == 0
+	if pane["extra"] != null:
+		pane["extra"].queue_free()
+		pane["extra"] = null
+	if state == 1:
+		pane["extra"] = Builder.shards(pane["car"], pane["at"], index)
+	elif state == 2:
+		pane["extra"] = Builder.boards(pane["car"], pane["at"], pane["side"])
+
+
+func broken_panes(car_no: int) -> int:
+	return panes.filter(func(p): return p["car_no"] == car_no and p["state"] == 1).size()
+
+
+## Duvarda kurşun deliği: dışında ezik, ortası boş.
+func add_hole(car: int, at: Vector3) -> void:
+	if holes.size() >= MAX_HOLES:
+		return
+	holes.append([car, at])
+	var n := U.node(cars[car]["node"], at)
+	var turn := Vector3(0, 0, PI / 2)
+	U.cyl(n, 0.034, 0.108, Vector3.ZERO, U.mat(Color(0.5, 0.48, 0.44), 0.4, 0.6), turn, -1.0, 9)
+	U.cyl(n, 0.02, 0.112, Vector3.ZERO, U.mat(Color(0.01, 0.01, 0.012), 1.0), turn, -1.0, 7)
+	for i in 5:
+		var a := i * 1.25 + at.z
+		U.box(n, Vector3(0.109, 0.05, 0.007), Vector3(0, cos(a) * 0.045, sin(a) * 0.045), U.mat(Color(0.3, 0.28, 0.25), 0.8), Vector3(a, 0, 0))
+	U.bake(n, [], false)
+
+
+## Dışarıdan görünen bir ışık yanıyor mu? (karartma)
+func lit_fuses() -> Array:
+	return fuses.keys().filter(func(id): return id != "silecek" and powered(id))
+
+
+func show_horns(text: String) -> void:
+	for label: Label3D in horns:
+		label.text = text
+
+
 # ---------------------------------------------------------------- yolcular
 
 func add_talk(person) -> void:
@@ -385,7 +446,7 @@ func set_platform_doors(open: bool) -> void:
 
 ## Biniş kapıları açıkken tren hareket edemez.
 func is_locked() -> bool:
-	return platform_doors_open or _side_amount > 0.02
+	return platform_doors_open or _side_amount > 0.02 or held
 
 
 func _update_doors(delta: float) -> void:
@@ -699,13 +760,15 @@ func _update_parts(delta: float) -> void:
 				node.position = bolt["home"]
 				node.rotation.z = 0.0
 
+	fridge_label.text = "%d°" % roundi(lerpf(-6.0, 14.0, fridge_heat))
+	fridge_label.modulate = Color(0.5, 0.85, 1.0).lerp(Color(1.0, 0.3, 0.2), fridge_heat)
 	Passenger.train_rock = clampf(absf(speed) / 15.0, 0.0, 1.0)
 
 
 ## Basınç saatinin üstündeki lambalar: [ad, yazı]. Arıza olunca o lamba kırmızı yanar.
 const FAULTS := [["fener", "FENER"], ["makine", "MAKİNE"], ["silindir", "SİLİNDİR"], ["tampon", "TAMPON"], ["fren", "FREN"],
-		["jenerator", "JENERATÖR"], ["kazan", "KAZAN"], ["boru1", "BORU 1"], ["boru2", "BORU 2"], ["k0", "KAVRAMA 1"],
-		["k1", "KAVRAMA 2"], ["k2", "KAVRAMA 3"], ["k3", "KAVRAMA 4"], ["mutfak", "MUTFAK"]]
+		["jenerator", "JENERATÖR"], ["kazan", "KAZAN"], ["boru1", "BORU 1"], ["boru2", "BORU 2"], ["k0", "KAVR. 1"],
+		["k1", "KAVR. 2"], ["k2", "KAVR. 3"], ["k3", "KAVR. 4"], ["k4", "KAVR. 5"], ["mutfak", "MUTFAK"], ["cam", "CAMLAR"]]
 
 
 func has_fault(id: String) -> bool:
@@ -714,7 +777,9 @@ func has_fault(id: String) -> bool:
 			return leaks() > 0
 		"mutfak":
 			return kitchen_fault
-		"k0", "k1", "k2", "k3":
+		"cam":
+			return panes.any(func(p): return p["state"] == 1)
+		"k0", "k1", "k2", "k3", "k4":
 			var index := int(id.substr(1))
 			return split == index or joints[index]["bolts"].any(func(b): return b["state"] > 0)
 	return broken[id]
@@ -854,7 +919,8 @@ func net_state() -> Dictionary:
 			"bolts": bolts.map(func(b): return b["out"]), "doors": doors.map(func(d): return d["open"]),
 			"joints": joints.map(func(j): return j["bolts"].map(func(b): return b["state"])),
 			"platform": platform_doors_open, "split": split, "touching": touching, "door": door_open, "vent": venting,
-			"whistle": whistling, "dir": direction, "shake": shake_force if shake > 0.0 else 0.0}
+			"whistle": whistling, "dir": direction, "held": held, "panes": panes.map(func(p): return p["state"]),
+			"holes": holes.duplicate(), "heat": snappedf(fridge_heat, 0.02), "shake": shake_force if shake > 0.0 else 0.0}
 
 
 func net_apply(s: Dictionary) -> void:
@@ -882,6 +948,12 @@ func net_apply(s: Dictionary) -> void:
 	venting = s["vent"]
 	whistling = s["whistle"]
 	direction = s["dir"]
+	held = s["held"]
+	fridge_heat = s["heat"]
+	for i in panes.size():
+		set_pane(i, s["panes"][i])
+	for i in range(holes.size(), s["holes"].size()):
+		add_hole(s["holes"][i][0], s["holes"][i][1])
 	if s["shake"] > 0.0 and not _shaking:
 		jolt(s["shake"])
 	_shaking = s["shake"] > 0.0

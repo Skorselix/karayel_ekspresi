@@ -18,6 +18,8 @@ const BAG := 4              # yanında kaç çeşit eşya taşınır (tabanca da
 const EYE := 1.65
 const HEAL := 55.0          # ilk yardım çantasının verdiği can
 const HEAL_TIME := 2.5
+const GROUND := -0.3         # ray kenarının ray üstüne göre yüksekliği
+const FIELD := Rect2(-3.75, -34.0, 1.75, 56.0)   # tren dururken inilen yer: hattın solu
 const PLATFORM := 0.95      # peronun ray üstünden yüksekliği
 const SEATED := 1.2         # otururken göz yüksekliği
 const BODY := 0.2           # gövde yarı genişliği
@@ -62,8 +64,10 @@ var hp := 100.0
 var bleeding := false
 var moving := false
 var healing := 0.0
-var pocket := {"civata": 0, "ampul": 0, "parca": 0, "ilkyardim": 0, "sarjor": START_CLIPS}
+var pocket := {"civata": 0, "ampul": 0, "parca": 0, "ilkyardim": 0, "tahta": 0, "sarjor": START_CLIPS}
 var seat: Dictionary = {}    # oturulan koltuk (boş: ayakta)
+var haul_n := {}              # taşınan kolilerde kaçar tane var (yalnız oda sahibinde)
+var on_ground := false       # trenden inmiş, ray kenarında
 var haul: Array = []         # depodan taşınan koli ya da kömür çuvalı
 var tube := false            # yangın tüpü elde mi
 var inspecting = null        # evrakına bakılan yolcu
@@ -207,13 +211,13 @@ func set_haul(load_list: Array) -> void:
 
 ## Peronda mı (ya da kapı eşiğinde mi)?
 func on_platform() -> bool:
-	return pos.x > 1.3 and pos.y > 9.2
+	return pos.x > 1.3 and pos.y > 9.2 and not on_ground
 
 
 ## Taşınan eşyalar, alınış sırasıyla (tabanca hariç: o hep 1. gözde).
 func bag() -> Array:
 	_order = _order.filter(func(id): return pocket[id] > 0)
-	for id: String in ["ilkyardim", "civata", "parca", "ampul"]:
+	for id: String in ["ilkyardim", "civata", "parca", "ampul", "tahta"]:
 		if pocket[id] > 0 and not _order.has(id):
 			_order.append(id)
 	return _order
@@ -336,6 +340,8 @@ func zoom(amount: float) -> void:
 
 func can_stand(p: Vector2) -> bool:
 	var body := Rect2(p - Vector2(BODY, BODY), Vector2(BODY, BODY) * 2.0)
+	if on_ground:
+		return FIELD.encloses(body)
 	for block in train.blocks:
 		if block.intersects(body):
 			return false
@@ -373,7 +379,7 @@ func try_move(step: Vector2) -> void:
 
 
 func at_controls() -> bool:
-	return outside or (pos.y < float(train.cars[2]["start"]) - 0.3 and not on_platform())
+	return outside or (pos.y < float(train.cars[2]["start"]) - 0.3 and not on_platform() and not on_ground)
 
 
 ## Önünde bir ekran açık mı (evrak, harita, ampul)?
@@ -412,7 +418,7 @@ func update(delta: float) -> void:
 	_update_prompt()
 	var kind: String = target.get("kind", "")
 	show_hammer = not armed and not tube and haul.is_empty() and not holding_coal \
-			and (((kind == "bolt" and pocket["civata"] > 0) or kind == "joint") or held == "civata")
+			and (kind in ["joint", "window"] or (kind == "bolt" and pocket["civata"] > 0) or held in ["civata", "tahta"])
 	_update_hands(delta)
 
 
@@ -438,7 +444,7 @@ func _update_hands(delta: float) -> void:
 		_held_node.position = Vector3(0.2, -0.24, -0.46)
 		if healing > 0.0 or aiding > 0.0:      # sararken elde oynar
 			_held_node.position += Vector3(-0.1, 0.05 + 0.02 * sin(Time.get_ticks_msec() * 0.012), 0.0)
-		elif held == "civata":
+		elif held in ["civata", "tahta"]:
 			_held_node.position = Vector3(-0.16, -0.24, -0.46)
 		_haul_node.visible = free_hands and not haul.is_empty() and not armed and held == ""
 		_hammer.visible = free_hands and (show_hammer or _swing > 0.0)
@@ -532,7 +538,7 @@ func take_packet(p: Array) -> void:
 func net_state() -> Dictionary:
 	return {"held": held, "reload": reloading > 0.0, "heal": healing > 0.0, "aid": aiding > 0.0, "armed": armed, "tube": tube, "tray": tray.duplicate(), "haul": haul.duplicate(), "coal": holding_coal,
 			"hammer": show_hammer, "spray": _spraying, "counts": counts.duplicate(), "down": down,
-			"forced": forced, "pos": pos if forced > 0 else Vector2.ZERO, "yaw": yaw if forced > 0 else 0.0,
+			"ground": on_ground, "forced": forced, "pos": pos if forced > 0 else Vector2.ZERO, "yaw": yaw if forced > 0 else 0.0,
 			"seat": {} if seat.is_empty() else {"pos": seat["pos"], "stand": seat["stand"], "yaw": seat["yaw"], "lift": seat.get("lift", 0.0), "pitch": seat.get("pitch", -0.12 if seat["yaw"] == 0.0 else -0.5)}}
 
 
@@ -548,6 +554,7 @@ func net_apply(state: Dictionary) -> void:
 	show_hammer = state["hammer"]
 	_spraying = state["spray"]
 	down = state["down"]
+	on_ground = state["ground"]
 	held = state["held"]
 	healing = 1.0 if state["heal"] else 0.0
 	aiding = 1.0 if state["aid"] else 0.0
@@ -575,6 +582,8 @@ func net_apply(state: Dictionary) -> void:
 
 ## Zeminin (x, s) noktasındaki yüksekliği: peron vagondan biraz alçaktır.
 static func ground_at(p: Vector2) -> float:
+	if p.x < -1.9:
+		return GROUND
 	return lerpf(Builder.FLOOR, PLATFORM, clampf((p.x - 1.4) / 0.5, 0.0, 1.0)) if p.y > 9.2 else Builder.FLOOR
 
 
@@ -597,7 +606,7 @@ func _walk(delta: float) -> void:
 		seat = {}
 	if input == Vector2.ZERO:
 		return
-	if seat.is_empty() and pos.x > 0.9 and not can_stand(pos):      # peron ya da eşik kapandıysa donup kalmasın
+	if seat.is_empty() and pos.x > 0.9 and not on_ground and not can_stand(pos):      # peron ya da eşik kapandıysa donup kalmasın
 		for i in 60:
 			if can_stand(Vector2(pos.x - i * 0.1, pos.y)):
 				pos.x -= i * 0.1
@@ -709,13 +718,22 @@ func _handle_overlay() -> void:
 			day.map_ui._answer()
 		elif leave:
 			day.map_ui.close()
+	elif day.mic_ui.is_open:
+		for i in 3:
+			if Input.is_action_just_pressed("slot%d" % (i + 1)):
+				day.mic_ui.pick(i)
+				return
+		if leave:
+			day.mic_ui.close()
 	elif leave:
+		day.repair_ui.close()
+		day.bag_ui.close()
 		day.bulb_ui.close()
 
 
 ## Şu an anlamı olmayan şeyler seçilmez.
 func _ignored(it: Dictionary) -> bool:
-	if it.has("platform") != on_platform():
+	if it.has("platform") != on_platform() or it.has("ground") != on_ground:
 		return true
 	match it["kind"]:
 		"clear":
@@ -726,6 +744,8 @@ func _ignored(it: Dictionary) -> bool:
 			return not train.broken[it["what"]]
 		"joint":
 			return train.joints[it["joint"]]["bolts"][it["bolt"]]["state"] == 0
+		"window":
+			return train.panes[it["index"]]["state"] != 1
 		"cross":
 			return not train.gap_open(it["joint"]) or it["front"] != (pos.y < float(train.joints[it["joint"]]["from"]) + 1.2)
 		"seat":
@@ -747,7 +767,7 @@ func _find_target() -> void:
 		if t < 0.1 or t > REACH:
 			continue
 		var miss := (origin + dir * t).distance_to(p)
-		if miss > float(it["radius"]) or _ignored(it) or (not it.has("platform") and _behind_closed_door(it, p)):
+		if miss > float(it["radius"]) or _ignored(it) or (not it.has("platform") and not it.has("ground") and _behind_closed_door(it, p)):
 			continue
 		var score := miss / float(it["radius"]) + t * 0.2
 		if score < best:
@@ -793,11 +813,11 @@ func _use_door(door: Dictionary) -> void:
 ## id: raftaki mal. Eller doluysa koliler rafa yerleşir, boşsa mal alınır.
 func _take_item(id: String) -> void:
 	if not haul.is_empty():
-		_store_haul()
+		_store_haul(id in Goods.COLD)
 		return
 	var name: String = Goods.ITEMS[id]["name"]
 	if train.count[id] <= 0:
-		message.emit("%s bitti! Durakta ikmal yap." % name)
+		message.emit("%s bitti! Durakta ikmal yap." % name if not (id in Goods.COLD and train.fridge_heat >= 0.99) else "Hepsi bozulmuş! Buzdolabı elektriksiz kaldı.")
 		return
 	if Goods.POCKET.has(id):
 		if not can_carry(id):
@@ -822,16 +842,24 @@ func _take_item(id: String) -> void:
 
 
 ## Taşınan kolileri rafa boşaltır.
-func _store_haul() -> void:
+func _store_haul(cold: bool) -> void:
 	if haul.has("komur"):
 		message.emit("Kömür çuvalı kömür vagonuna gider.")
 		return
 	var names := PackedStringArray()
-	for id: String in haul:
-		train.add_stock(id, 99)
-		names.append(Goods.ITEMS[id]["name"])
-	set_haul([])
-	message.emit("Raflar doldu: " + ", ".join(names))
+	var rest: Array = haul.filter(func(id): return (id in Goods.COLD) != cold)      # soğuklar dolaba, ötekiler rafa
+	var keep_n := {}
+	for id: String in rest:
+		keep_n[id] = haul_n.get(id, 0)
+	if rest.size() == haul.size():
+		message.emit("Bu koli buzdolabına gider (personel vagonu)." if not cold else "Bu koli depo vagonuna gider.")
+		return
+	for id: String in haul.filter(func(id): return not id in rest):
+		train.add_stock(id, int(haul_n.get(id, 0)))
+		names.append("%d %s" % [haul_n.get(id, 0), Goods.ITEMS[id]["low"]])
+	haul_n = keep_n
+	set_haul(rest)
+	message.emit("Yerleşti: " + ", ".join(names) + ("" if rest.is_empty() else ".  Kalanı %s koy." % ("buzdolabına" if rest[0] in Goods.COLD else "depoya")))
 
 
 func drop_item() -> void:
@@ -842,8 +870,14 @@ func drop_item() -> void:
 		held = ""
 		return
 	if not haul.is_empty():
+		var back := 1 if haul.has("komur") else 0      # parası kasaya döner
+		for id: String in haul_n:
+			back += int(haul_n[id]) * int(Goods.COST[id])
+		haul_n = {}
 		set_haul([])
-		message.emit("Yük bırakıldı.")
+		if back > 0:
+			day.pay_cash(-back, "İade")
+		message.emit("Yük bırakıldı, %d kr kasaya döndü." % back)
 		return
 	if not tray.is_empty():
 		var id: String = tray.pop_back()
@@ -881,7 +915,7 @@ func tray_text() -> String:
 func slots_state() -> Array:
 	var list: Array = [["Tabanca", "%d + %d şarjör" % [ammo, pocket["sarjor"]] if reloading <= 0.0 else "doluyor...", armed, true]]
 	for id: String in bag():
-		list.append([{"ilkyardim": "İlk yardım", "civata": "Cıvata", "parca": "Yedek parça", "ampul": "Ampul"}[id], "×%d" % pocket[id], held == id, true])
+		list.append([{"ilkyardim": "İlk yardım", "civata": "Cıvata", "parca": "Yedek parça", "ampul": "Ampul", "tahta": "Tahta"}[id], "×%d" % pocket[id], held == id, true])
 	while list.size() < BAG:
 		list.append(["", "boş", false, false])
 	return list.slice(0, BAG)
@@ -899,6 +933,9 @@ func _use_passenger(person) -> void:
 	if not person.is_seated():
 		message.emit("Önce yerine otursun.")
 		return
+	if person.duck_goal and not armed:
+		message.emit("Yerde yatıyor. Tehlike bitince mikrofondan “Tehlike geçti” de.")
+		return
 	if armed:
 		day.events.threaten(person)
 		return
@@ -909,9 +946,10 @@ func _use_passenger(person) -> void:
 			return
 		tray.erase(id)
 		_refresh_tray()
-		var pay: int = orders.deliver(person.order)
+		var pay: Array = orders.deliver(person.order)
+		day.pay_cash(-pay[0], Goods.ITEMS[id]["name"] + " satışı")
 		_say(person, "Teşekkür ederim!")
-		message.emit("%s teslim edildi: +%d kr" % [Goods.ITEMS[id]["name"], pay])
+		message.emit("%s: kasaya +%d kr%s" % [Goods.ITEMS[id]["name"], pay[0], "   sana bahşiş +%d kr" % pay[1] if pay[1] > 0 else ""])
 		return
 	day.open_inspect(person, self)
 
@@ -992,9 +1030,33 @@ func use_target() -> void:
 		"radio":
 			day.roads.answer()
 		"bolt":
-			day.faults.hammer(target["index"], self)
+			if pocket["civata"] > 0:
+				start_fix("kazan|%d" % target["index"])
+			else:
+				message.emit("Yanında cıvata yok: depoda, sağ rafta.")
 		"joint":
-			day.faults.hit_joint(target["joint"], target["bolt"], self)
+			var state: int = train.joints[target["joint"]]["bolts"][target["bolt"]]["state"]
+			if train.gap_open(target["joint"]):
+				message.emit("Vagonlar ayrı duruyor. Önce geri yanaş, tamponlar değsin.")
+			elif state == 2 and pocket["civata"] <= 0:
+				message.emit("Yanında cıvata yok: depoda, sağ rafta.")
+			else:
+				start_fix("kavrama|%d|%d|%d" % [target["joint"], target["bolt"], state])
+		"window":
+			if pocket["tahta"] > 0:
+				start_fix("cam|%d" % target["index"])
+			else:
+				message.emit("Tahta lazım: depoda, sağdaki sehpada.")
+		"bag":
+			day.luggage.open(target["bag"], self)
+		"mic":
+			day.fx("mic", self)
+		"cash":
+			day.show_cash(self)
+		"getoff":
+			get_off()
+		"climb":
+			climb()
 		"cross":
 			cross_gap()
 		"seat":
@@ -1005,6 +1067,8 @@ func use_target() -> void:
 					day.fx("bulb", self)
 				else:
 					message.emit("Fener ampulü lazım: depoda, sağ alt rafta.")
+			else:
+				start_fix("parca|%s" % target["what"])
 		"supply":
 			day.depot.take_crate(target["item"], self)
 		"sack":
@@ -1022,6 +1086,33 @@ func use_target() -> void:
 		"emergency":
 			train.emergency_brake()
 			message.emit("İmdat freni çekildi! Gaz kesildi.")
+
+
+## Tamir ekranını (küçük oyun) açar. Yedek parça yoksa iş uzun sürer.
+func start_fix(job: String) -> void:
+	if job.begins_with("parca|") or job.begins_with("mutfak|"):
+		job += "|0" if pocket["parca"] > 0 else "|1"
+	day.fx("fix|" + job, self)
+
+
+## Tren dururken burundaki merdivenden ray kenarına iner.
+func get_off() -> void:
+	if absf(train.speed) > 0.1 or day.phase != "driving":
+		message.emit("Önce treni durdur." if day.phase == "driving" else "Duraktayken perondan in.")
+		return
+	if not haul.is_empty() or tube:
+		message.emit("Önce elindekini bırak (Q).")
+		return
+	on_ground = true
+	train.held = true
+	forced += 1
+	pos = Vector2(-2.6, pos.y)
+
+
+func climb() -> void:
+	on_ground = false
+	forced += 1
+	pos = Vector2(-1.45, clampf(pos.y, 4.4, 5.6))
 
 
 func _station_index() -> int:
@@ -1104,18 +1195,16 @@ func _handle_controls(delta: float) -> void:
 		aiding = 0.0
 	if kind == "valve" and (holding or (left and pad.pressed("primary"))):
 		train.venting = true
-	if kind == "fix" and holding:
-		day.faults.repair(target["what"], delta, self)
-		_doing["fix"] = true
-	elif _doing.erase("fix"):
-		day.faults.repairing = 0.0
+	if kind == "points" and holding:
+		day.roads.turn_points(target["line"], delta)
+		_doing["points"] = true
+	elif _doing.erase("points"):
+		day.roads.turning = 0.0
 	if kind == "clear" and holding:
 		day.roads.clear_track(delta)
 		_doing["clear"] = true
 	elif _doing.erase("clear"):
 		day.roads.clearing = 0.0
-	if kind == "slot" and holding:
-		day.kitchen.repair(day.kitchen.slots[target["index"]], delta, self)
 	if kind == "passenger" and caring and target["person"].status == "wounded":
 		day.events.treat(target["person"], delta, self)
 		_doing["treat"] = true
@@ -1228,20 +1317,19 @@ func _update_prompt() -> void:
 			else:
 				prompt = "%s: raf boş" % name if train.count[id] <= 0 else "[E] %s al   (%d tane var)" % [name, train.count[id]]
 		"map":
-			prompt = "[E] Haritaya bak, makas çevir"
+			prompt = "[E] Haritaya bak, sapma işaretle"
 		"radio":
 			prompt = "[E] Telsize cevap ver" if day.roads.calling else "Telsiz"
 		"bolt":
-			var bolt: Dictionary = train.bolts[target["index"]]
-			prompt = "[E] Cıvatayı çak   (%d/%d)" % [bolt["hits"], day.faults.BOLT_HITS] if pocket["civata"] > 0 else "Cıvata atmış: depodan cıvata al"
+			prompt = "[E] Yeni cıvata tak" if pocket["civata"] > 0 else "Cıvata atmış: depodan cıvata al"
 		"joint":
 			var part: Dictionary = train.joints[target["joint"]]["bolts"][target["bolt"]]
 			if part["state"] == 1:
-				prompt = "[E] Gevşek cıvatayı sık   (%d/%d)" % [part["hits"], day.faults.JOINT_TIGHTEN]
+				prompt = "[E] Gevşek cıvatayı sık"
 			elif train.gap_open(target["joint"]):
 				prompt = "Önce vagonlara yanaş"
 			else:
-				prompt = "[E] Yeni cıvata tak   (%d/%d)" % [part["hits"], day.faults.BOLT_HITS] if pocket["civata"] > 0 else "Cıvata düşmüş: depodan cıvata al"
+				prompt = "[E] Yeni cıvata tak" if pocket["civata"] > 0 else "Cıvata düşmüş: depodan cıvata al"
 		"cross":
 			prompt = "[E] Raylardan yürü, %s geç" % ("arkadaki vagonlara" if target["front"] else "öne")
 		"seat":
@@ -1249,15 +1337,16 @@ func _update_prompt() -> void:
 		"clear":
 			prompt = day.roads.clear_prompt()
 		"supply":
-			prompt = "[E] %s kolisi al" % Goods.ITEMS[target["item"]]["name"]
+			var id: String = target["item"]
+			prompt = "[E] %s al   (tanesi %d kr)\nTrende: %d / %d        Kasa: %d kr" % [Goods.ITEMS[id]["name"], Goods.COST[id], train.count[id], Goods.cap(id), day.cash]
 		"sack":
-			prompt = "[E] Kömür çuvalı sırtla (%d kg)" % roundi(day.depot.SACK)
+			prompt = "[E] Kömür çuvalı sırtla (%d kg, 1 kr)\nTenderde: %d / %d kg" % [roundi(day.depot.SACK), roundi(train.tender), roundi(train.TENDER_CAPACITY)]
 		"porter":
 			var price: int = day.depot.fee()
 			if day.depot.busy:
 				prompt = "Hamallar çalışıyor"
 			else:
-				prompt = "[E] Hamallara yüklet: %d kr (kömür ve depo dolsun)" % price if price > 0 else "Tren dolu, iş yok"
+				prompt = "[E] Hamallara yüklet: %d kr (kömür ve depo dolsun)\nKasa: %d kr%s" % [price, day.cash, "   yettiği kadar yüklenir" if price > day.cash else ""] if price > 0 else "Tren dolu, iş yok"
 		"friend":
 			var p = target["friend"]
 			var name: String = p.nick if p.nick != "" else "Arkadaşın"
@@ -1284,8 +1373,7 @@ func _update_prompt() -> void:
 			if what == "fener":
 				prompt = "[E] Ampulü değiştir" if pocket["ampul"] > 0 else "Ampul patlamış: depodan fener ampulü al"
 			else:
-				prompt = "%s hasarlı\n[E] BASILI TUT: %s  %%%d" % [day.faults.NAMES[what], "tamir et" if pocket["parca"] > 0 else "parçasız tamir (uzun sürer)",
-						roundi(day.faults.repairing / day.faults.repair_time(self) * 100.0)]
+				prompt = "%s hasarlı\n[E] Tamir et%s" % [day.faults.NAMES[what], "" if pocket["parca"] > 0 else " (yedek parça yok, uzun sürer)"]
 		"tube":
 			prompt = "[E] Tüpü as" if tube else ("[E] Yangın tüpünü al" if day.kitchen.tubes > 0 else "Tüp kalmadı")
 		"intercom":
@@ -1296,6 +1384,20 @@ func _update_prompt() -> void:
 			prompt = "" if seat.has("car") else ("[E] Arabaya bin, eve git" if day.phase == "done" else "Araban. Sefer bitince eve bununla dönersin.")
 		"emergency":
 			prompt = "[E] İmdat freni"
+		"window":
+			prompt = "[E] Kırık camı tahtayla kapat" if pocket["tahta"] > 0 else "Cam kırık, yolcular üşüyor: depodan tahta al"
+		"bag":
+			prompt = day.luggage.prompt(target["bag"])
+		"mic":
+			prompt = "[E] Megafon: yolculara anons yap"
+		"cash":
+			prompt = "[E] Trenin kasası: %d kr   (kota %d kr)" % [day.cash, day.quota]
+		"getoff":
+			prompt = "[E] Trenden in" if absf(train.speed) <= 0.1 and day.phase == "driving" else "Merdiven (tren dururken inilir)"
+		"climb":
+			prompt = "[E] Trene bin"
+		"points":
+			prompt = day.roads.points_prompt(target["line"])
 
 
 func _passenger_prompt(person) -> String:
@@ -1317,7 +1419,7 @@ func _passenger_prompt(person) -> String:
 		return "[E] “Eller yukarı!”"
 	if not person.order.is_empty():
 		var name: String = Goods.ITEMS[person.order["item"]]["name"]
-		return "[E] %s ver" % name if tray.has(person.order["item"]) else ("%s istiyor (personel vagonunda pişir)" if Goods.ITEMS[person.order["item"]].has("cook") else "%s istiyor (depo vagonunda)") % name
+		return "[E] %s ver" % name if tray.has(person.order["item"]) else ("%s istiyor (personel vagonunda yap)" if Goods.ITEMS[person.order["item"]].has("cook") or Goods.ITEMS[person.order["item"]].has("made") else "%s istiyor (depo vagonunda)") % name
 	if person.status == "new":
 		return "[E] Hoş geldiniz de, evrak iste"
 	return "[E] Evraka tekrar bak"

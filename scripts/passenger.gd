@@ -58,6 +58,10 @@ var _muzzle: Node3D
 var _muzzle_time := 0.0
 var _load: Node3D             # hamalın sırtındaki yük
 var carrying := false
+var duck_goal := false         # koltuğun önünde yere yatmış
+var duck_in := 0.0            # kaç sn sonra yatar / kalkar
+var _duck := 0.0
+var _case: Node3D             # elindeki valiz
 var _marker: Label3D
 # --- İnternetten oynarken ---
 var puppet := false           # hareketini başka bilgisayar yönetiyor
@@ -193,6 +197,7 @@ func leave_rail() -> void:
 
 
 func get_up() -> void:
+	duck_goal = false
 	_sit_goal = 0.0
 
 
@@ -256,6 +261,8 @@ func put_cuffs() -> void:
 ## Kurşun yer ve yere düşer. hurt: yaşıyor, sarılması gerek.
 func fall(hurt: bool = false) -> void:
 	stop()
+	duck_goal = false
+	_duck = 0.0
 	if hurt:
 		healed_status = status
 	status = "wounded" if hurt else "down"
@@ -310,6 +317,31 @@ func carry(what: String) -> void:
 			U.box(_load, Vector3(0.44, 0.34, 0.36), Vector3.ZERO, U.mat(Color(0.63, 0.48, 0.3), 1.0))
 
 
+## Binerken ve inerken elinde taşıdığı valiz.
+func hold_case(on: bool) -> void:
+	if _case != null:
+		_case.queue_free()
+		_case = null
+	if on:
+		_case = U.node(_arms[0], Vector3(-0.03, -0.72, 0))
+		suitcase(_case, look.get("case", 0))
+
+
+## Valiz modeli: uzunluğu z yönünde, altı y=-0.18'de.
+static func suitcase(n: Node3D, kind: int) -> void:
+	var color: Color = [Color(0.42, 0.23, 0.1), Color(0.2, 0.15, 0.12), Color(0.5, 0.36, 0.2), Color(0.24, 0.28, 0.2), Color(0.36, 0.12, 0.1)][kind % 5]
+	var strap := U.mat(color.darkened(0.45), 0.7)
+	var brass := U.mat(Color(0.8, 0.62, 0.25), 0.35, 0.8)
+	U.box(n, Vector3(0.19, 0.36, 0.54), Vector3.ZERO, U.mat(color, 0.75))
+	for z: float in [-0.17, 0.17]:
+		U.box(n, Vector3(0.2, 0.37, 0.035), Vector3(0, 0, z), strap)
+	for x: float in [-0.098, 0.098]:
+		for z: float in [-0.17, 0.17]:
+			U.box(n, Vector3(0.012, 0.05, 0.045), Vector3(x, 0.08, z), brass)
+	U.box(n, Vector3(0.03, 0.03, 0.15), Vector3(0, 0.205, 0), strap)
+	U.bake(n, [], false)
+
+
 func show_loot(on: bool) -> void:
 	has_loot = on
 	if on and _sack == null:
@@ -330,6 +362,8 @@ const HANDS := 4
 const CUFFS := 8
 const LOOT := 16
 const FACING := 32
+const DUCK := 64
+const CASE := 128
 
 
 ## parent: 0.. vagon numarası, -1 dünya. Trende yürüyenler (hırsız) raylı konumla gider.
@@ -337,7 +371,8 @@ func net_state(parent: int) -> Array:
 	var bits := 0
 	if is_walking() and _delay <= 0.0 and _sit <= 0.0 and _fall <= 0.0:
 		bits |= MOVING
-	for pair: Array in [[armed_now, ARMED], [hands_up, HANDS], [cuffed, CUFFS], [has_loot, LOOT], [facing_player, FACING]]:
+	for pair: Array in [[armed_now, ARMED], [hands_up, HANDS], [cuffed, CUFFS], [has_loot, LOOT], [facing_player, FACING],
+			[duck_goal and duck_in <= 0.0, DUCK], [_case != null, CASE]]:
 		if pair[0]:
 			bits |= pair[1]
 	var load_kind := ""
@@ -372,6 +407,9 @@ func net_apply(s: Array, train) -> void:
 	if (bits & LOOT != 0) != has_loot:
 		show_loot(bits & LOOT != 0)
 	facing_player = bits & FACING != 0
+	duck_goal = bits & DUCK != 0
+	if (bits & CASE != 0) != (_case != null):
+		hold_case(bits & CASE != 0)
 	_sit_goal = s[7]
 	_net_fall = s[8]
 	_fall_dir = s[9]
@@ -472,6 +510,7 @@ func _process(delta: float) -> void:
 	_muzzle_time -= delta
 	if _muzzle != null:
 		_muzzle.visible = _muzzle_time > 0.0
+	_update_duck(delta)
 	if puppet:
 		_follow(delta)
 		return
@@ -523,6 +562,12 @@ func _tilt() -> float:
 	return 1.0 - 0.07 * sin((_fall - 0.7) / 0.3 * PI)
 
 
+func _update_duck(delta: float) -> void:
+	duck_in = maxf(duck_in - delta, 0.0)
+	if duck_in <= 0.0:
+		_duck = move_toward(_duck, 1.0 if duck_goal and _fall <= 0.0 else 0.0, delta * 2.4)
+
+
 func _finish() -> void:
 	var done := _done
 	_done = Callable()
@@ -565,12 +610,15 @@ func _advance_rail(delta: float) -> void:
 func _pose(moving: bool) -> void:
 	var swing := sin(_stride) * 0.55 if moving else 0.0
 	var hip := lerpf(STAND_HIP, SIT_HIP, _sit) - 0.85 * (1.0 - cos(swing))   # ayaklar yerde kalsın
-	body.position.y = hip
+	if _duck > 0.0:      # koltuğun önüne çömelir, başını kollarının arasına alır
+		hip = lerpf(hip, 0.3, _duck)
+	body.position = Vector3(0, hip, -0.34 * _duck)
 	for i in 2:
 		var dir := 1.0 if i == 0 else -1.0
 		var thigh: Node3D = _legs[i][0]
 		var shin: Node3D = _legs[i][1]
 		thigh.position.y = hip
+		thigh.position.z = -0.34 * _duck
 		thigh.rotation.x = _sit * PI / 2.0 + swing * dir
 		var bend := maxf(0.0, cos(_stride) * dir) * 0.7 if moving else 0.0
 		shin.rotation.x = -_sit * PI / 2.0 - bend
@@ -607,9 +655,15 @@ func _pose(moving: bool) -> void:
 	elif not order.is_empty() and _sit > 0.9:
 		(_arms[1] as Node3D).rotation = Vector3(2.85, 0, 0.25 + sin(_time * 7.0 + _phase) * 0.3)
 
+	if _duck > 0.0:
+		for i in 2:
+			(_legs[i][0] as Node3D).rotation.x = lerpf((_legs[i][0] as Node3D).rotation.x, 1.35, _duck)
+			(_legs[i][1] as Node3D).rotation.x = lerpf((_legs[i][1] as Node3D).rotation.x, -2.75, _duck)
+			(_arms[i] as Node3D).rotation = (_arms[i] as Node3D).rotation.lerp(Vector3(2.5, 0, 0.45 if i == 0 else -0.45), _duck)
 	body.rotation.z = sin(_time * 6.0 + _phase) * 0.014 * train_rock * _sit
 	body.rotation.x = -0.35 * sin(minf(_fall / 0.7, 1.0) * PI) if _fall > 0.0 else 0.0
-	head.rotation.x = sin(_time * 1.3) * 0.12 if status == "wounded" else 0.0
+	body.rotation.x -= 0.95 * _duck
+	head.rotation.x = -0.4 * _duck if _duck > 0.0 else sin(_time * 1.3) * 0.12 if status == "wounded" else 0.0
 	if moving or facing_player or armed_now or hands_up or cuffed or _fall > 0.0:
 		head.rotation.y = 0.0
 	else:

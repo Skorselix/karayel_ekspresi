@@ -47,10 +47,26 @@ func new_game() -> void:
 	]
 
 
+const KEYS := ["day", "money", "family", "hunger", "cold", "rent_missed", "caught_total", "slipped_yesterday", "caught_yesterday"]
+
+
+## Evin durumu: arkadaşların ekranına gider.
+func pack() -> Dictionary:
+	var out := {}
+	for key: String in KEYS:
+		out[key] = get(key)
+	return out
+
+
+func unpack(data: Dictionary) -> void:
+	for key: String in KEYS:
+		if data.has(key):
+			set(key, data[key])
+
+
 func save_game() -> void:
 	var cfg := ConfigFile.new()
-	for key in ["day", "money", "family", "hunger", "cold", "rent_missed", "caught_total",
-			"slipped_yesterday", "caught_yesterday"]:
+	for key in KEYS:
 		cfg.set_value("oyun", key, get(key))
 	cfg.save(SAVE_PATH)
 

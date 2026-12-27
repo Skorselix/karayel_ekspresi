@@ -37,6 +37,12 @@ var prompt := ""
 var target: Dictionary = {}
 var click_blocked := false
 var done := false
+var guest := false               # arkadaşının evine gelen: deftere yalnız bakar
+var net = null
+var chosen: Array = []           # defterde işaretlenenler
+var mates := {}                  # ağ numarası -> evdeki öteki makinist
+var moving := false
+var _refresh_page := Callable()
 
 var _camera: Camera3D
 var _people: Dictionary = {}
@@ -254,10 +260,42 @@ func _update_camera() -> void:
 	_camera.rotation = Vector3(pitch, yaw, 0)
 
 
+## Evdeki arkadaşın yeri.
+func place_mate(id: int, nick: String, at: Vector3, walking: bool) -> void:
+	if not mates.has(id):
+		var n := mates.size()
+		var person := Passenger.new()
+		add_child(person)
+		person.setup(_rng, false, {"female": false, "hair": n % 4, "mustache": n % 2 == 0, "beard": n % 3 == 2, "glasses": n % 4 == 3,
+				"skin": n % 4, "shirt": [1, 2, 3, 4, 6, 7][n % 6], "pants": 2})
+		person.puppet = true
+		person.position = Vector3(at.x, 0, at.y)
+		person.set_marker(nick, Color(1.0, 0.93, 0.6))
+		mates[id] = person
+	mates[id]._net_pos = Vector3(at.x, 0, at.y)
+	mates[id]._net_turn = Vector3(0, at.z, 0)
+	mates[id]._net_moving = walking
+
+
+func drop_mate(id: int) -> void:
+	if mates.has(id):
+		mates[id].queue_free()
+		mates.erase(id)
+
+
+## Defterde işaretler değişti (oda sahibinden geldi).
+func show_chosen(list: Array) -> void:
+	chosen = list
+	if _refresh_page.is_valid() and screens.kind == "budget":
+		_refresh_page.call()
+
+
 func _process(delta: float) -> void:
-	if done:
+	moving = false
+	if done or (screens != null and screens.is_open):
 		return
 	var input := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
+	moving = input != Vector2.ZERO
 	if input != Vector2.ZERO:
 		var dir := Vector3(input.x, 0, input.y).rotated(Vector3.UP, yaw) * 2.6 * minf(delta, 0.05)
 		if can_stand(Vector2(pos.x + dir.x, pos.y)):
@@ -300,7 +338,7 @@ func _find_target() -> void:
 	if target.is_empty():
 		return
 	if target["kind"] == "ledger":
-		prompt = "[E] Hesap defterini aç"
+		prompt = "[E] Hesap defterini aç" if not guest else "[E] Hesap defterine bak"
 	else:
 		prompt = "[E] %s ile konuş" % target["member"]["name"]
 
@@ -354,17 +392,17 @@ func talk(member: Dictionary) -> void:
 
 func open_ledger() -> void:
 	var list: Array = state.expenses(month)
-	var chosen: Array = []
-	var left: int = state.money
-	# Para yettiğince önce zorunlu olanlar işaretli gelir
-	for kind: String in ["yiyecek", "kira", "ilac", "yakacak", "fatura", "istek"]:
-		for item: Dictionary in list:
-			if item["kind"] == kind and item["cost"] <= left:
-				chosen.append(item["id"])
-				left -= item["cost"]
+	# Para yettiğince önce zorunlu olanlar işaretli gelir. Arkadaş, oda sahibinin işaretlerini görür.
+	if not guest and chosen.is_empty():
+		var left: int = state.money
+		for kind: String in ["yiyecek", "kira", "ilac", "yakacak", "fatura", "istek"]:
+			for item: Dictionary in list:
+				if item["kind"] == kind and item["cost"] <= left:
+					chosen.append(item["id"])
+					left -= item["cost"]
 	var box = screens.begin("budget", UI.PAPER, 640)
 	UI.label(box, "HESAP DEFTERİ", 28, UI.INK, HORIZONTAL_ALIGNMENT_CENTER)
-	UI.label(box, "Kesede %d kuruş var. Ödeyeceklerini işaretle." % state.money, 18, UI.INK, HORIZONTAL_ALIGNMENT_CENTER)
+	UI.label(box, ("Kesede %d kuruş var. Ödeyeceklerini işaretle." if not guest else "Kesede %d kuruş var. Defteri oda sahibi dolduruyor, sen yalnız bakarsın.") % state.money, 18, UI.INK, HORIZONTAL_ALIGNMENT_CENTER)
 	UI.rule(box)
 	var summary := Label.new()
 	var rows: Array = []
@@ -378,6 +416,9 @@ func open_ledger() -> void:
 			(row[0] as Button).text = "%s   %s — %d kr" % ["[X]" if chosen.has(item["id"]) else "[   ]", item["label"], item["cost"]]
 		summary.text = "Seçilen: %d kr      Kalacak: %d kr" % [total, state.money - total]
 		summary.add_theme_color_override("font_color", UI.RED_INK if total > state.money else UI.INK)
+		if net != null and net.active and net.hosting:
+			net.to_all("ledger", chosen.duplicate())
+	_refresh_page = refresh
 	var toggle := func(id: String) -> void:
 		if chosen.has(id):
 			chosen.erase(id)
@@ -392,19 +433,33 @@ func open_ledger() -> void:
 	for item: Dictionary in list:
 		var b := UI.button(box, "", toggle.bind(item["id"]), Color(0.42, 0.3, 0.16))
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		if guest:
+			b.disabled = true
+			b.add_theme_color_override("font_disabled_color", Color(0.95, 0.92, 0.85))
+			b.add_theme_stylebox_override("disabled", UI.style(Color(0.42, 0.3, 0.16), Color.TRANSPARENT, 8))
 		rows.append([b, item])
 	UI.rule(box)
 	summary.add_theme_font_size_override("font_size", 20)
 	summary.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(summary)
 	refresh.call()
-	screens.buttons(box, [["Öde ve yat", func(): pay(list, chosen)], ["Biraz daha dur", Callable()]])
+	if guest:
+		screens.buttons(box, [["Kapat", _capture]])
+		return
+	screens.buttons(box, [["Öde ve yat", func(): pay(list, chosen)], ["Biraz daha dur", _capture]])
 
 
-func pay(list: Array, chosen: Array) -> void:
+func _capture() -> void:
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	click_blocked = true
+
+
+func pay(list: Array, paid: Array) -> void:
 	done = true
-	var result: Dictionary = state.sleep(list, chosen, _rng)
+	var result: Dictionary = state.sleep(list, paid, _rng)
 	var lines: Array = result["lines"]
 	var body := "\n".join(PackedStringArray(lines)) if not lines.is_empty() else "Sakin bir geceydi."
+	if net != null and net.active:
+		net.to_all("night", body + "\n\nKesede kalan: %d kr" % state.money)
 	screens.message_page("night", "GECE", body + "\n\nKesede kalan: %d kr" % state.money,
 			[["Devam", func(): finished.emit(result["over"])]])

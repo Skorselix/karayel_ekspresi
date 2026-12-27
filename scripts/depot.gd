@@ -9,19 +9,21 @@ const Passenger = preload("res://scripts/passenger.gd")
 
 const SACK := 40.0               # bir çuval kömür (kg)
 const CARRY_CRATES := 3          # bir seferde taşınan koli
-const COAL_FEE := 1              # her çuval için hamal ücreti (kuruş)
-const CRATE_ITEMS := 8           # hamal kaç parça mal için 1 kuruş alır
+const COAL_FEE := 2              # bir çuval kömür, hamaliyesiyle (kuruş)
 const Y := 1.3                   # peron yüksekliği
 const SPOT := Vector3(6.3, 0.0, 15.0)    # deponun durak ortasına göre yeri
 
 var day
 var train
 var track
+var _order := {}                 # hamalların getirdiği mallar
 var busy := false                # hamallar çalışıyor
 
 var _roots: Array = []
 var _porters: Array = []         # durak -> 3 hamal
 var _jobs := 0
+var _labels: Array = []          # [yazı, mal]: trende kaç tane kaldığı
+var _label_in := 0.0
 var car: Node3D                   # Haydarpaşa'daki araba
 var car_mark: Label3D
 var _rng := RandomNumberGenerator.new()
@@ -66,11 +68,12 @@ func _build(index: int) -> void:
 	# Mal rafları: trendeki depoyla aynı düzen
 	for i in Goods.SHELVES.size():
 		var id: String = Goods.SHELVES[i][0]
-		var z := 11.9 + (i / 3) * 1.1
+		var z := 11.72 + (i / 3) * 0.98
 		var y: float = Y + [1.42, 0.78, 0.14][i % 3]
-		U.box(root, Vector3(0.6, 0.04, 1.08), Vector3(x + 0.05, y - 0.02, z), wood)
+		U.box(root, Vector3(0.6, 0.04, 0.98), Vector3(x + 0.05, y - 0.02, z), wood)
 		var place: Dictionary = Builder.crate(root, id, Vector3(x, y, z), 1.0)
-		place["label"].text = "ÇOK"
+		_labels.append([place["label"], id])
+		place["label"].pixel_size = 0.0021
 		_spot(root, Vector3(x - 0.27, y + 0.15, z), 0.33, {"kind": "supply", "item": id})
 	# Kömür
 	U.box(root, Vector3(1.8, 0.7, 0.1), Vector3(7.0, Y + 0.35, 17.6), wood)
@@ -131,6 +134,24 @@ func _spot(root: Node3D, pos: Vector3, radius: float, extra: Dictionary) -> void
 	train.interactables.append(entry)
 
 
+## Kasaların üstünde trendeki miktar ve fiyat yazar.
+func show_counts(delta: float) -> void:
+	_label_in -= delta
+	if _label_in > 0.0 or day.phase == "driving":
+		return
+	_label_in = 0.5
+	for entry: Array in _labels:
+		var id: String = entry[1]
+		var n: int = train.count[id]
+		entry[0].text = "TRENDE %d/%d" % [n, Goods.cap(id)]
+		entry[0].modulate = Color(0.75, 0.06, 0.04) if n * 3 <= Goods.cap(id) else (Color(0.1, 0.4, 0.12) if n >= Goods.cap(id) else Color(0.12, 0.08, 0.05))
+
+
+## Rafı doldurmanın bedeli.
+func price_of(id: String) -> int:
+	return (Goods.cap(id) - int(train.count[id])) * Goods.COST[id]
+
+
 ## Uzak duraklar çizilmez.
 func cull(train_pos: Vector3) -> void:
 	for i in _roots.size():
@@ -152,7 +173,10 @@ func missing_sacks() -> int:
 
 
 func fee() -> int:
-	return missing_sacks() * COAL_FEE + ceili(train.missing_stock() / float(CRATE_ITEMS))
+	var goods := 0
+	for id: String in train.count:
+		goods += price_of(id)
+	return missing_sacks() * COAL_FEE + goods + (1 if goods > 0 else 0)
 
 
 ## Hamallara parayı verir; yükleri taşımaya başlarlar.
@@ -166,15 +190,32 @@ func hire(station: int) -> void:
 	if price <= 0:
 		day.notify("Tren zaten dolu ağam, taşınacak bir şey yok.")
 		return
-	day.expense(price, "Hamallara ikmal ücreti")
+	# Kasadaki para kadar: önce kömür (gerekirse veresiye), sonra en çok azalan mallar
+	_order.clear()
+	var spent := missing_sacks() * COAL_FEE
+	var left: int = day.cash - spent - 1
+	var ids: Array = train.count.keys().filter(func(id): return train.count[id] < Goods.cap(id))
+	ids.sort_custom(func(a, b): return train.count[a] * Goods.cap(b) < train.count[b] * Goods.cap(a))
+	for id: String in ids:
+		var n := clampi(maxi(left, 0) / int(Goods.COST[id]), 0, Goods.cap(id) - int(train.count[id]))
+		if n > 0:
+			_order[id] = n
+			left -= n * int(Goods.COST[id])
+			spent += n * int(Goods.COST[id])
+	if not _order.is_empty():
+		spent += 1      # hamaliye
+	if spent <= 0:
+		day.notify("Kasada para yok ağam. Önce yolculara satış yap.", 4.0)
+		return
+	day.pay_cash(spent, "Hamallara ikmal")
 	busy = true
-	day.notify("Hamallar işe koyuldu: %d kr." % price, 3.0)
+	day.notify("Hamallar işe koyuldu: kasadan %d kr.%s" % [spent, "" if spent >= price else " Para yettiği kadar."], 4.0)
 	var pile := _world(station, Vector3(5.4, Y, 19.0))
 	var racks := _world(station, Vector3(5.4, Y, 13.8))
 	var tender: Vector3 = train.walker_transform(2.35, float(train.cars[1]["start"]) + 2.8, Builder.FLOOR - 0.25).origin
 	var hatch: Vector3 = train.walker_transform(2.2, float(train.cars[train.STORAGE]["start"]) + float(train.cars[train.STORAGE]["length"]) / 2.0 + 3.4, Builder.FLOOR - 0.25).origin
 	var coal := missing_sacks() > 0
-	var goods: bool = train.missing_stock() > 0
+	var goods: bool = not _order.is_empty()
 	_jobs = 0
 	for i in 3:
 		var bring_coal: bool = coal and (i < 2 or not goods)
@@ -201,13 +242,14 @@ func _delivered(station: int, i: int, coal: bool) -> void:
 		train.tender = lerpf(train.tender, train.TENDER_CAPACITY, 0.5 if both and i == 0 else 1.0)
 		train._snd_shovel.play()
 	else:
-		for id: String in train.count:
-			train.add_stock(id, 99)
+		for id: String in _order:
+			train.add_stock(id, _order[id])
+		_order.clear()
 	_jobs -= 1
 	if _jobs <= 0:
 		busy = false
 		train.tender = train.TENDER_CAPACITY
-		day.notify("İkmal tamam: kömür ve depo dolu.", 4.0)
+		day.notify("İkmal tamam: kömür ve depo dolu." if train.missing_stock() == 0 else "İkmal tamam.", 4.0)
 	p.walk([p.get_meta("home")], 1.8, func(): p.rotation.y = _roots[station].basis.get_euler().y + PI / 2.0)
 
 
@@ -217,15 +259,22 @@ func take_sack(player) -> void:
 	if not player.haul.is_empty():
 		day.notify("Ellerin dolu. Önce bunu bırak (Q: geri koy).")
 		return
+	day.pay_cash(1, "Kömür çuvalı")
 	player.set_haul(["komur"])
-	day.notify("Kömür çuvalı sırtında. Kömür vagonundaki yığına boşalt.", 4.0)
+	day.notify("Kömür çuvalı sırtında (kasadan 1 kr). Kömür vagonundaki yığına boşalt.", 4.0)
 
 
 func take_crate(id: String, player) -> void:
-	# Cebe giren malzeme (şarjör, ilk yardım, cıvata...) önce cebi doldurur
+	# Yanda taşınan malzeme (şarjör, ilk yardım, cıvata...) önce üstünü doldurur
+	var unit: int = Goods.COST[id]
 	if Goods.POCKET.has(id) and player.haul.is_empty() and player.can_carry(id) and player.pocket[id] < Goods.POCKET[id]:
-		player.pocket[id] = Goods.POCKET[id]
-		day.notify("Yanına aldın: %d %s. Bir daha basarsan trene koli taşırsın." % [player.pocket[id], Goods.ITEMS[id]["low"]], 4.0)
+		var want: int = mini(Goods.POCKET[id] - player.pocket[id], maxi(day.cash, 0) / unit)
+		if want <= 0:
+			day.notify("Trenin kasasında para kalmadı! Yolculara satış yap.", 4.0)
+			return
+		player.pocket[id] += want
+		day.pay_cash(want * unit, Goods.ITEMS[id]["name"])
+		day.notify("Yanına aldın: %d %s (kasadan %d kr). Bir daha basarsan trene koli taşırsın." % [want, Goods.ITEMS[id]["low"], want * unit], 4.0)
 		return
 	if player.haul.has("komur") or player.haul.size() >= CARRY_CRATES:
 		day.notify("Ellerin dolu. Önce bunu bırak (Q: geri koy).")
@@ -233,5 +282,19 @@ func take_crate(id: String, player) -> void:
 	if player.haul.has(id):
 		day.notify("O koliyi zaten aldın.")
 		return
+	var on_way := 0      # arkadaşının taşıdığı koli de sayılır
+	for p in day.players:
+		on_way += int(p.haul_n.get(id, 0))
+	var n: int = Goods.cap(id) - int(train.count[id]) - on_way
+	if n <= 0:
+		day.notify("Trende zaten dolu: %d/%d %s." % [train.count[id], Goods.cap(id), Goods.ITEMS[id]["low"]])
+		return
+	n = mini(n, maxi(day.cash, 0) / unit)
+	if n <= 0:
+		day.notify("Trenin kasasında para kalmadı! Yolculara satış yap.", 4.0)
+		return
+	day.pay_cash(n * unit, "%d %s" % [n, Goods.ITEMS[id]["low"]])
+	player.haul_n[id] = n
 	player.set_haul(player.haul + [id])
-	day.notify("%s kolisi alındı (%d/%d). Trendeki depoda rafına bak, E." % [Goods.ITEMS[id]["name"], player.haul.size(), CARRY_CRATES], 4.0)
+	day.notify("%d %s alındı, kasadan %d kr. %s" % [n, Goods.ITEMS[id]["low"], n * unit,
+			"Personel vagonundaki buzdolabına koy." if id in Goods.COLD else "Trendeki depoda rafına koy (E)."], 4.0)

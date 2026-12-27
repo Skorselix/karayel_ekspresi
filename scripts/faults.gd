@@ -7,12 +7,8 @@ const TRIP_FAST := 9.0               # %20'ye inerken kaç sn'de bir
 const BOLT_GRACE := 3.0              # basınç kırmızıya girince ilk cıvata kaç sn sonra atar
 const BOLT_EVERY := 4.0              # sonrakiler
 const BOLT_MAX := 4
-const BOLT_HITS := 4                 # bir cıvata kaç vuruşta oturur
 const JOINT_EVERY := Vector2(65.0, 115.0)   # yolda kaç sn'de bir kavrama cıvatası gevşer
 const JOINT_DROP := 110.0            # gevşeyen cıvata sıkılmazsa kaç sn sonra düşer
-const JOINT_TIGHTEN := 2             # gevşeği sıkmak için vuruş
-const REPAIR_TIME := 4.0             # yedek parçayla tamir (E basılı, sn)
-const PATCH_TIME := 10.0             # parçasız eğreti tamir
 const BULB_CHANCE := 0.12            # bir ayakta fener ampulünün patlama ihtimali (2. günden itibaren)
 const BULB_WHEN := Vector2(60.0, 180.0)
 const DARK_TIME := 40.0              # fenersiz hızlı gitmenin cezasına kalan süre
@@ -28,11 +24,9 @@ const WHERE := {"fener": "burunda", "makine": "geçitte, sol yanda", "silindir":
 var active := true                   # test için kapatılabilir
 var day
 var train
-var repairing := 0.0
 
 var _trip := 0.0
 var _joint_in := 60.0
-var _level := 2                      # 2 tam, 1 düşük, 0 güç yok
 var _over := 0.0
 var _bulb_in := -1.0
 var _dark := 0.0
@@ -59,49 +53,41 @@ func on_departure() -> void:
 
 # ---------------------------------------------------------------- hasar
 
-func break_part(what: String, quiet: bool = false) -> void:
+func break_part(what: String) -> void:
 	if train.broken[what]:
 		return
-	train.broken[what] = true
-	if quiet:
-		return
-	if what == "fener":
-		day.notify("Fener ampulü patladı! Depodan ampul al, burundaki fenere tak.", 7.0)
-	else:
-		day.notify("HASAR: %s (%s). Yedek parçayla tamir et." % [NAMES[what], WHERE[what]], 7.0)
+	train.broken[what] = true      # yazı çıkmaz: kabindeki lamba yanar, parçanın üstünde ! belirir
 
 
 ## Çarpışma: rastgele birkaç yer hasar alır.
-func crash(amount: int) -> void:
+## bomb: hava saldırısı (kendi sesi var, tampona vurmaz).
+func crash(amount: int, bomb: bool = false) -> void:
 	train.jolt(0.35 + amount * 0.16)
-	train._snd_crash.play()
-	break_part("tampon", true)
+	if amount >= 2:
+		day.war.tumble()
+	if bomb:
+		amount += 1
+	else:
+		train._snd_crash.play()
+		break_part("tampon")
 	var rest: Array = train.broken.keys().filter(func(k): return not train.broken[k])
 	for i in mini(amount - 1, rest.size()):
 		var pick: String = rest.pop_at(_rng.randi() % rest.size())
-		break_part(pick, true)
+		break_part(pick)
 
 
 func damaged() -> Array:
 	return NAMES.keys().filter(func(k): return train.broken[k])
 
 
-## Hasarlı yere bakıp E basılı. Cepte yedek parça varsa çabuk biter.
-func repair(what: String, delta: float, player) -> void:
-	if not train.broken[what] or what == "fener":
+## Küçük oyun bitti: parça onarılır. Yedek parça varsa harcanır.
+func fix_part(what: String, player) -> void:
+	if not train.broken.get(what, false) or what == "fener":
 		return
-	repairing += delta
-	if repairing < repair_time(player):
-		return
-	repairing = 0.0
 	if player.pocket["parca"] > 0:
 		player.pocket["parca"] -= 1
 	train.broken[what] = false
-	day.notify("%s tamir edildi." % NAMES[what], 4.0)
-
-
-func repair_time(player) -> float:
-	return REPAIR_TIME if player.pocket["parca"] > 0 else PATCH_TIME
+	day.notify("%s tamir edildi." % NAMES[what], 3.0)
 
 
 # ---------------------------------------------------------------- kazan cıvataları
@@ -112,26 +98,16 @@ func pop_bolt() -> void:
 		return
 	var bolt: Dictionary = tight[_rng.randi() % tight.size()]
 	bolt["out"] = true
-	bolt["hits"] = 0
 	train._snd_clack.play()
-	day.notify("ÇAT! Kazandan bir cıvata attı, buhar kaçıyor. Depodan cıvata al, geçitten çakacaksın.", 7.0)
 
 
-func hammer(index: int, player) -> void:
-	var bolt: Dictionary = train.bolts[index]
-	if not bolt["out"]:
+## Küçük oyunla takılan kazan cıvatası.
+func fix_bolt(index: int, player) -> void:
+	if index < 0 or index >= train.bolts.size() or not train.bolts[index]["out"] or player.pocket["civata"] <= 0:
 		return
-	if player.pocket["civata"] <= 0:
-		day.notify("Cebinde cıvata yok. Depodan al (sağ rafta).", 4.0)
-		return
-	bolt["hits"] += 1
+	train.bolts[index]["out"] = false
+	player.pocket["civata"] -= 1
 	train._snd_clack.play()
-	player.swing()
-	if bolt["hits"] >= BOLT_HITS:
-		bolt["out"] = false
-		player.pocket["civata"] -= 1
-		var left: int = train.leaks()
-		day.notify("Cıvata yerine oturdu." + (" Kazan sağlam!" if left == 0 else " %d tane kaldı." % left), 4.0)
 
 
 # ---------------------------------------------------------------- vagon kavramaları
@@ -153,49 +129,33 @@ func loosen(index: int = -1) -> void:
 		return
 	var bolt: Dictionary = tight[_rng.randi() % tight.size()]
 	bolt["state"] = 1
-	bolt["hits"] = 0
 	bolt["time"] = JOINT_DROP
-	day.notify("Kavramada bir cıvata gevşedi (%s). Geçide çık, sık." % train.joints[index]["name"], 5.0)
 
 
 func drop_joint_bolt(index: int, bolt: Dictionary) -> void:
 	bolt["state"] = 2
-	bolt["hits"] = 0
 	train._snd_clack.play()
 	var left: int = 4 - joint_count(index, 2)
 	if left > 0:
-		day.notify("Kavramadan bir cıvata düştü (%s)! %d tane kaldı, yenisini tak." % [train.joints[index]["name"], left], 6.0)
 		return
 	train.split_at(index)
 	day.notify("VAGONLAR KOPTU! (%s) Dur, yönü GERİ yap, yavaşça yanaş ve cıvataları tak." % train.joints[index]["name"], 9.0)
 
 
-## Gevşek cıvatayı sıkar ya da düşenin yerine yenisini çakar.
-func hit_joint(index: int, k: int, player) -> void:
+## Küçük oyunla sıkılan ya da yenisi takılan kavrama cıvatası.
+func fix_joint(index: int, k: int, player) -> void:
+	if index < 0 or index >= train.joints.size() or k < 0 or k > 3:
+		return
 	var bolt: Dictionary = train.joints[index]["bolts"][k]
-	if bolt["state"] == 0:
+	if bolt["state"] == 0 or train.gap_open(index) or (bolt["state"] == 2 and player.pocket["civata"] <= 0):
 		return
-	if train.gap_open(index):
-		day.notify("Vagonlar ayrı duruyor. Önce geri yanaş, tamponlar değsin.", 4.0)
-		return
-	if bolt["state"] == 2 and player.pocket["civata"] <= 0:
-		day.notify("Cebinde cıvata yok. Depodan al (sağ rafta).", 4.0)
-		return
-	bolt["hits"] += 1
-	train._snd_clack.play()
-	player.swing()
-	if bolt["hits"] < (JOINT_TIGHTEN if bolt["state"] == 1 else BOLT_HITS):
-		return
-	var fresh: bool = bolt["state"] == 2
-	bolt["state"] = 0
-	if fresh:
+	if bolt["state"] == 2:
 		player.pocket["civata"] -= 1
+	bolt["state"] = 0
+	train._snd_clack.play()
 	if train.split == index:
 		train.join()
 		day.announce("Vagonlar yeniden bağlandı! Kalan cıvataları da tak ki bir daha kopmasın.", 6.0)
-		return
-	var bad: int = 4 - joint_count(index, 0)
-	day.notify(("Cıvata takıldı." if fresh else "Cıvata sıkıldı.") + (" Kavrama sağlam!" if bad == 0 else " %d tane daha var." % bad), 3.0)
 
 
 func _on_bump(hit: float) -> void:
@@ -233,20 +193,11 @@ func trip(id: String = "") -> void:
 	if id == "":
 		id = on[_rng.randi() % on.size()]
 	train.set_fuse(id, false)
-	for info: Array in train.FUSES:
-		if info[0] == id:
-			day.notify("Güç düşük, şalter attı: %s! Kömür at, panelden kaldır." % info[1], 5.0)
 
 
 func _update_generator(delta: float) -> void:
 	var share: float = train.coal_share()
 	var level := 2 if share >= train.LOW_POWER else (1 if share > train.NO_POWER else 0)
-	if level != _level:
-		if level == 0:
-			day.notify("Jeneratör durdu! Ocağa kömür at, ışıklar geri gelsin.", 6.0)
-		elif level == 1 and _level == 2:
-			day.notify("DÜŞÜK GÜÇ: ocakta kömür yarının altında, şalterler atabilir.", 5.0)
-		_level = level
 	if level == 1 and not train.broken["jenerator"]:
 		var k: float = (share - train.NO_POWER) / (train.LOW_POWER - train.NO_POWER)
 		_trip += delta / lerpf(TRIP_FAST, TRIP_SLOW, k) * _rng.randf_range(0.5, 1.5)

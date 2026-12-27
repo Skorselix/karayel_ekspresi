@@ -69,7 +69,7 @@ static func file(name: String, loop: bool = false) -> AudioStream:
 
 ## Ses kanalları: ayarlar ekranındaki düğmeler bunları açıp kısar.
 static func buses() -> void:
-	for info: Array in [["Tren", "Master"], ["Hava", "Master"], ["Lokomotif", "Tren"]]:
+	for info: Array in [["Tren", "Master"], ["Hava", "Master"], ["Savas", "Master"], ["Lokomotif", "Tren"]]:
 		if AudioServer.get_bus_index(info[0]) >= 0:
 			continue
 		var i := AudioServer.bus_count

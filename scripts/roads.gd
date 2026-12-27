@@ -13,22 +13,25 @@ const SOFT_HIT := 3.0            # m/sn: bundan yavaşsa çarpma hasarsız
 const ICE_SPEED := 9.8           # m/sn (35 km/sa): buzda bunun üstü kaydırır
 const ICE_GRACE := 3.0
 const ROB_TIME := 16.0
-const FINE_ROB := 8
 const FINE_RESCUE := 10
 const SOUND := "res://sesler/telsiz.ogg"
 const SOUND_DB := -20.0
 
 const CALL := {
-	"kutuk": "{a} rayına fırtınadan kütük devrilmiş, yol kapalı.\n\n{p} bitmeden makası çevir: {b} sapmasına gir, {n} başında ana hatta dönersin.",
-	"haydut": "{a} civarında haydutlar yolu kesmiş, rayları söküyorlar.\n\nSakın girme! Makası çevir: {b} sapmasından dolaş, {n} başında ana hatta dönersin.",
-	"kopru": "Gece deprem oldu. {a} üstündeki köprü YIKIK!\n\nMakası {b} sapmasına çevir, oradaki köprü sağlam. {n} başında ana hatta dönersin.",
+	"kutuk": "{a} rayına fırtınadan kütük devrilmiş, yol kapalı.\n\n{b} sapmasını haritada işaretle. {p} biterken makasın önünde dur, inip kolu elle çevir. {n} başında ana hatta dönersin.",
+	"haydut": "{a} civarında haydutlar yolu kesmiş, rayları söküyorlar.\n\nSakın girme! {b} sapmasını haritada işaretle, makasın önünde dur, inip kolu elle çevir. {n} başında ana hatta dönersin.",
+	"kopru": "Gece deprem oldu. {a} üstündeki köprü YIKIK!\n\n{b} sapmasındaki köprü sağlam: haritada işaretle, makasın önünde dur, inip kolu elle çevir. {n} başında ana hatta dönersin.",
+	"hava": "{a} rayına HAVA SALDIRISI ihtimali var, düşman tayyareleri havada.\n\nMümkünse {b} sapmasını haritada işaretle, makasın önünde dur, inip kolu elle çevir. Girersen ışıkları söndür, yolculara “Sıkı tutunun” de.",
 	"buz": "{a} rayı baştan başa buz tutmuş. O blokta sapma yok.\n\nTabelayı görünce hızını 35 km/sa altına indir. Fren de zor tutar, erken davran.",
 	"heyelan": "{a} ortasında heyelan var, rayda taşlar duruyor. Dolaşacak yol yok.\n\nYavaş yaklaş ve taşların önünde dur. Burundaki geçitten kendin temizleyeceksin.",
 }
 const CHATTER := ["Hat açık görünüyor Karayel. Yolunuz açık olsun.",
 		"Önünüzdeki hat temiz. Fırtına batıdan geliyor, feneri açık tutun.",
 		"Merkezden Karayel'e: sefer tarifesinde değişiklik yok. İyi yolculuklar."]
-const TITLES := {"kutuk": "KÜTÜK", "haydut": "HAYDUT", "kopru": "KÖPRÜ YIKIK", "buz": "BUZ", "heyelan": "HEYELAN"}
+const TITLES := {"kutuk": "KÜTÜK", "haydut": "HAYDUT", "kopru": "KÖPRÜ YIKIK", "buz": "BUZ", "heyelan": "HEYELAN", "hava": "HAVA SALDIRISI"}
+const POINT_TIME := 2.4          # makas kolunu çevirme (E basılı, sn)
+const DETOUR_TIME := 45.0        # sapmaya yollanınca tarifeye eklenen süre
+const AIR_REAL := 0.85           # hava saldırısı ihbarının doğru çıkma ihtimali
 
 var active := true               # test için kapatılabilir
 var day
@@ -39,7 +42,10 @@ var calling := false             # telsiz çağrı bekliyor
 var clearing := 0.0
 var blocked := false             # tren engelin önünde duruyor
 
+var marks: Array = []            # haritada işaretlenen sapmalar
+var turning := 0.0
 var _call_text := ""
+var _near_told := -1
 var _chatter_in := -1.0
 var _rob_left := 0.0
 var _slip := 0.0
@@ -56,6 +62,9 @@ func setup(the_day) -> void:
 	train = day.train
 	track = day.track
 	_rng.randomize()
+	for line in track.side_blocks.size():
+		marks.append(false)
+		train.interactables.append({"node": track.levers[line]["node"], "radius": 0.75, "kind": "points", "line": line, "ground": true})
 	_radio = AudioStreamPlayer.new()
 	if ResourceLoader.exists(SOUND):
 		_radio.stream = load(SOUND)
@@ -77,6 +86,8 @@ func on_departure(leg: int) -> void:
 			types = ["kutuk"]
 		types.erase(_last_type)
 		plan(leg, types[_rng.randi() % types.size()])
+		if event["line"] >= 0:
+			day.time_left += DETOUR_TIME
 	elif _rng.randf() < 0.6:
 		_chatter_in = _rng.randf_range(30.0, 90.0)
 	_first = false
@@ -90,14 +101,14 @@ func plan(leg: int, type: String, index: int = -1) -> void:
 		match type:
 			"kopru":
 				index = track.BRIDGE_BLOCK
-			"kutuk", "haydut":
+			"kutuk", "haydut", "hava":
 				index = track.SIDE_BLOCKS[_rng.randi() % track.SIDE_BLOCKS.size()]
 			_:
 				index = [3, 5][_rng.randi() % 2]
 	var block: int = leg * track.LEG_BLOCKS + index
 	var at := fposmod(track.block_start(block) + track.block_length / 2.0, track.length)
 	event = {"type": type, "block": block, "line": track.side_of(block), "at": at,
-			"call": leg * track.LEG_BLOCKS + maxi(0, index - 3), "state": "planned", "known": false}
+			"call": leg * track.LEG_BLOCKS + maxi(0, index - 3), "state": "planned", "known": false, "real": type != "hava" or _rng.randf() < AIR_REAL}
 	_obstacle = U.node(self)
 	_obstacle.transform = track.line_transform(at, -1)
 	match type:
@@ -217,16 +228,57 @@ func can_switch(line: int) -> bool:
 	return tail > track.block_length + train.total_length + train.lag + 8.0
 
 
-func toggle_switch(line: int) -> bool:
+## Haritada sapmayı işaretler; makas yerinde elle çevrilir.
+func toggle_mark(line: int) -> void:
 	if day.guest:
-		day.net.act("switch", line)
-		return true
-	if not can_switch(line):
-		day.notify("Tren makasın üstünde, çevrilmez!")
-		return false
-	track.set_switch(line, not track.side_on[line])
+		day.net.act("mark", line)
+		return
+	marks[line] = not marks[line]
+	_near_told = -1
 	train._snd_clack.play()
-	return true
+
+
+## Makas kolunun başında E basılı.
+func turn_points(line: int, delta: float) -> void:
+	if not can_switch(line):
+		if turning == 0.0:
+			day.notify("Tren makasın üstünde, kol dönmüyor! Geri çekil.")
+		turning = 0.001
+		return
+	turning += delta
+	if turning < POINT_TIME:
+		return
+	turning = 0.0
+	track.set_switch(line, not track.side_on[line])
+	marks[line] = track.side_on[line]
+	train._snd_clack.play()
+	day.announce("Makas çevrildi: %s. Trene binip devam et." % (track.side_name(line) if track.side_on[line] else track.block_name(track.side_blocks[line])), 5.0)
+
+
+func points_prompt(line: int) -> String:
+	if turning > 0.01:
+		return "Kolu çeviriyorsun...  %%%d" % roundi(turning / POINT_TIME * 100.0)
+	return "[E] BASILI TUT: makası çevir   (şimdi: %s)" % (track.side_name(line) if track.side_on[line] else track.block_name(track.side_blocks[line]))
+
+
+## Sapmadan mı gidiyoruz (ya da olayın sapması açık mı)?
+func on_bypass() -> bool:
+	return not event.is_empty() and event["line"] >= 0 and track.side_on[event["line"]]
+
+
+## Sıradaki makasa kalan yol, işaretliyse ekrana yazılır.
+func points_text() -> String:
+	for line in marks.size():
+		if marks[line] == track.side_on[line]:
+			continue
+		var d := _ahead(track.block_start(track.side_blocks[line]) - 14.0)
+		if d < -9.0 or d > 900.0:
+			continue
+		if d < 420.0 and _near_told != line and absf(train.speed) > 1.0:
+			_near_told = line
+			day.announce("%s makasına yaklaşıyorsun. Kolun yanında dur, burundaki merdivenden inip çevir." % track.side_name(line), 6.0)
+		return "\nMakas %s: %s" % [track.side_name(line), "%d m" % roundi(d) if d > 12.0 else "BURADA, DUR ve inip çevir!"]
+	return ""
 
 
 # ---------------------------------------------------------------- her kare
@@ -257,6 +309,10 @@ func update(delta: float) -> void:
 		hang_up()
 	if event["type"] == "buz":
 		_update_ice(delta)
+		return
+	if event["type"] == "hava":      # bombaları war.gd atar
+		if d < -track.block_length / 2.0 - train.total_length:
+			finish()
 		return
 	var bypass: bool = event["line"] >= 0 and track.side_on[event["line"]]
 	if bypass or d < -8.0:
@@ -355,8 +411,9 @@ func _robbed() -> void:
 	var lost := 0
 	for id: String in train.count:
 		lost += train.take_stock(id, ceili(train.count[id] * 0.5))
-	day.fine(FINE_ROB, "Haydutlar treni soydu")
-	day.notify("Haydutlar %d parça mal ve %d kr götürdü. Sökük raya yanaş, burundan onar." % [lost, FINE_ROB], 9.0)
+	var loot: int = clampi(day.cash / 3, 0, 25)
+	day.pay_cash(loot, "Haydutlar aldı")
+	day.notify("Haydutlar %d parça mal ve kasadan %d kr götürdü. Sökük raya yanaş, burundan onar." % [lost, loot], 9.0)
 	for p in _bandits:
 		if is_instance_valid(p):
 			p.queue_free()
@@ -371,7 +428,7 @@ func _update_bridge(d: float) -> void:
 	if hit < SOFT_HIT:
 		_hold(event["at"] - track.BRIDGE_HALF - 3.0)
 		event["known"] = true
-		day.notify("Köprü yok! Geri git, makastan önce dur ve haritadan %s sapmasını aç." % track.side_name(event["line"]), 7.0)
+		day.notify("Köprü yok! Geri git, makasın önünde dur, inip kolu %s sapmasına çevir." % track.side_name(event["line"]), 7.0)
 		return
 	# Tren uçuruma sarkar; yardım treni makasın gerisine çeker
 	var line: int = event["line"]
@@ -382,9 +439,10 @@ func _update_bridge(d: float) -> void:
 	_hold(track.block_start(event["block"]) - 45.0)
 	event["known"] = true
 	track.set_switch(line, true)
+	marks[line] = true
 	hang_up()
 	day.page("crash", "KÖPRÜ YIKIKTI!",
-			"Lokomotifin burnu boşluğa sarktı. Yardım treni sizi makasın gerisine çekti ve %s sapmasını açtı.\n\nTren ağır hasarlı. Bir dakika kaybettin.\n\nTelsiz bunun haberini vermişti." % track.side_name(line),
+			"Lokomotifin burnu boşluğa sarktı. Yardım treni sizi makasın gerisine çekti ve makası %s sapmasına çevirdi.\n\nTren ağır hasarlı. Bir dakika kaybettin.\n\nTelsiz bunun haberini vermişti." % track.side_name(line),
 			"Tamir edip devam", Callable(), true)
 
 
@@ -413,7 +471,7 @@ func _update_ice(delta: float) -> void:
 # ---------------------------------------------------------------- internet
 
 func net_state() -> Dictionary:
-	return {"event": event, "calling": calling, "text": _call_text, "blocked": blocked, "sides": track.side_on.duplicate()}
+	return {"event": event, "calling": calling, "text": _call_text, "blocked": blocked, "sides": track.side_on.duplicate(), "marks": marks.duplicate()}
 
 
 ## Katılan oyuncuda: engeli kurar, telsizi çalar, makasları çevirir.
@@ -430,6 +488,7 @@ func net_apply(state: Dictionary) -> void:
 			plan(now["block"] / track.LEG_BLOCKS, now["type"], now["block"] % track.LEG_BLOCKS)
 		event = now
 	blocked = state["blocked"]
+	marks = state["marks"]
 	if state["calling"] and not calling:
 		_call(state["text"])
 	elif not state["calling"] and calling:

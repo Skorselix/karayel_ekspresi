@@ -25,6 +25,7 @@ var side_blocks: Array = []  # sapma numarası -> yanından geçtiği blok
 var side_on: Array = []      # makas sapmaya çevrili mi
 var _line_of := {}           # blok -> sapma numarası
 var _switch_lamps: Array = []
+var levers: Array = []       # makas kolları: {node (tutulan yer), pivot}
 var _bridges := {}           # blok -> [sağlam, yıkık]
 
 
@@ -115,6 +116,7 @@ func side_of(block: int) -> int:
 
 func set_switch(line: int, on: bool) -> void:
 	side_on[line] = on
+	(levers[line]["pivot"] as Node3D).rotation.z = 0.62 if on else -0.62
 	var lamps: Array = _switch_lamps[line]
 	for i in 2:
 		var lit: bool = (i == 1) == on
@@ -265,6 +267,33 @@ func _make_bridge(block: int, mid: float) -> void:
 	_bridges[block] = [whole, ruin]
 
 
+## Hattın solunda, elle çevrilen makas kolu.
+func _make_lever(post: Node3D, title: String) -> Dictionary:
+	var iron := U.mat(Color(0.14, 0.14, 0.15), 0.5, 0.5)
+	var at := Vector3(-2.9, 0.0, 0.0)
+	U.box(post, Vector3(0.9, 0.12, 0.6), at + Vector3(0, 0.06, 0), U.mat(Color(0.4, 0.38, 0.35), 1.0))
+	U.box(post, Vector3(0.4, 0.3, 0.34), at + Vector3(0, 0.25, 0), iron)
+	U.box(post, Vector3(2.2, 0.05, 0.06), at + Vector3(1.2, 0.16, 0), iron)      # raya giden çubuk
+	var pivot := U.node(post, at + Vector3(0, 0.34, 0))
+	U.box(pivot, Vector3(0.05, 1.05, 0.05), Vector3(0, 0.52, 0), U.mat(Color(0.75, 0.75, 0.78), 0.35, 0.8))
+	U.sphere(pivot, 0.13, Vector3(0, 0.32, 0), U.mat(Color(0.7, 0.08, 0.05), 0.5))
+	U.cyl(pivot, 0.04, 0.2, Vector3(0, 1.05, 0), U.mat(Color(0.9, 0.85, 0.7), 0.5))
+	U.cyl(post, 0.04, 1.9, at + Vector3(-0.5, 0.95, 0), iron, Vector3.ZERO, -1.0, 8)
+	U.sphere(post, 0.1, at + Vector3(-0.5, 1.95, 0), U.glow(Color(1.0, 0.75, 0.35), 3.0))
+	var sign := U.label(post, "MAKAS  " + title, at + Vector3(-0.5, 2.25, 0), 0.0055)
+	sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	sign.visibility_range_end = 60.0
+	var lamp := OmniLight3D.new()
+	lamp.position = at + Vector3(-0.2, 2.0, 0)
+	lamp.light_color = Color(1.0, 0.8, 0.5)
+	lamp.light_energy = 1.6
+	lamp.omni_range = 5.5
+	lamp.distance_fade_enabled = true
+	lamp.distance_fade_begin = 70.0
+	post.add_child(lamp)
+	return {"node": U.node(post, at + Vector3(0, 0.95, 0)), "pivot": pivot}
+
+
 ## Blok tabelaları ve makas lambaları.
 func _make_signs() -> void:
 	var dark := U.mat(Color(0.12, 0.12, 0.13))
@@ -289,6 +318,7 @@ func _make_signs() -> void:
 			lamps.append(m)
 		_switch_lamps.append(lamps)
 		U.label(post, "%s | %s" % [side_name(line), block_name(side_blocks[line])], Vector3(3.1, 3.7, 0.05), 0.009)
+		levers.append(_make_lever(post, side_name(line)))
 		U.bake(post, [], false)
 		set_switch(line, false)
 		var sign_post := U.node(self)

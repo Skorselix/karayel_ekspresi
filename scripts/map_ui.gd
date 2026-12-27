@@ -60,6 +60,9 @@ class MapView extends Control:
 				_arc(from, from + track.block_length, Color(0.1, 0.45, 0.15) if side else LINE.lightened(0.35), (5.0 if side else 2.5) * k, line)
 				if side:
 					color = LINE.lightened(0.35)
+				elif day.roads.marks[line]:      # işaretli ama daha çevrilmedi: kırmızı kalem
+					_arc(from, from + track.block_length, Color(0.85, 0.35, 0.05), 4.0 * k, line)
+					draw_arc(spot(from), 11.0 * k, 0, TAU, 24, Color(0.85, 0.35, 0.05), 3.0 * k, true)
 			if block == here:
 				color = Color(0.75, 0.12, 0.08) if not side else color
 			_arc(from, from + track.block_length, color, (3.0 if side else 5.0) * k)
@@ -161,7 +164,7 @@ func open() -> void:
 	UI.label(side, "HARİTA MASASI", 24, UI.PAPER)
 	_info = UI.text(side, "", 17, UI.PAPER, 330)
 	_info.custom_minimum_size.y = 190
-	UI.label(side, "MAKASLAR (bu ayak)", 16, Color(1.0, 0.85, 0.4))
+	UI.label(side, "SAPMALAR (bu ayak): işaretle", 16, Color(1.0, 0.85, 0.4))
 	_switches.clear()
 	for line in day.track.side_blocks.size():
 		if day.track.side_blocks[line] / day.track.LEG_BLOCKS != day.leg:
@@ -187,7 +190,7 @@ func close() -> void:
 
 
 func _toggle(line: int) -> void:
-	day.roads.toggle_switch(line)
+	day.roads.toggle_mark(line)
 	_update_side()
 
 
@@ -217,16 +220,15 @@ func _update_side() -> void:
 	if not event.is_empty() and event["known"]:
 		text += "\n⚠ %s: %s" % [track.block_name(event["block"]), day.roads.TITLES[event["type"]]]
 		if event["line"] >= 0:
-			text += "\nÇözüm: %s sapması" % track.side_name(event["line"])
+			text += "\nÇözüm: %s sapması. İşaretle, makasın önünde dur, inip kolu çevir." % track.side_name(event["line"])
 	elif day.roads.calling:
 		text += "\nTelsiz çağırıyor!"
 	_info.text = text
 	for i in _switches.size():
 		var b: Button = _switches[i][0]
 		var id: int = _switches[i][1]
-		b.text = "%d   %s yerine %s:  %s" % [i + 1, track.block_name(track.side_blocks[id]), track.side_name(id), "AÇIK" if track.side_on[id] else "kapalı"]
-		b.modulate = Color(0.7, 1.0, 0.7) if track.side_on[id] else Color.WHITE
-		b.disabled = not day.roads.can_switch(id)
+		b.text = "%d   %s yerine %s:  %s" % [i + 1, track.block_name(track.side_blocks[id]), track.side_name(id), "MAKAS ÇEVRİLDİ" if track.side_on[id] else ("işaretli" if day.roads.marks[id] else "işaretle")]
+		b.modulate = Color(0.7, 1.0, 0.7) if track.side_on[id] else (Color(1.0, 0.85, 0.5) if day.roads.marks[id] else Color.WHITE)
 	_radio_button.visible = day.roads.calling
 
 

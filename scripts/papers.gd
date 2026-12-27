@@ -6,6 +6,8 @@ const Data = preload("res://scripts/data.gd")
 const Talk = preload("res://scripts/talk.gd")
 
 const SPY_SHARE := 0.4            # sorunluların ne kadarı evrakı temiz casus
+const WEAPON_CHANCE := 0.12       # evrakı temiz ama valizinde ruhsatsız silah
+const PERMIT_CHANCE := 0.07       # ruhsatlı silah: suçsuz
 const PROBLEM_CHANCE := 0.42      # sorunlu yolcu oranı
 const HAIR_NAMES := ["siyah", "kumral", "sarı", "kır"]
 
@@ -158,6 +160,24 @@ static func make(rng: RandomNumberGenerator, look: Dictionary, day: Dictionary, 
 			while other == nation:
 				other = _pick(Data.NATION_ORDER, rng)
 			p["city"] = _pick(Data.NATIONS[other]["cities"], rng)
+
+	# Valiz: çoğu yolcunun vardır; bazılarının dibinde silah ya da gizli belge saklıdır
+	var inside := ""
+	if problem == "" and forced == "-":
+		var luck := rng.randf()
+		if luck < WEAPON_CHANCE:
+			problem = "weapon"
+		elif luck < WEAPON_CHANCE + PERMIT_CHANCE:
+			inside = "ruhsatli"
+	if problem == "weapon":
+		inside = "silah"
+	elif problem == "spy" and rng.randf() < 0.55:
+		inside = "belge"
+	elif problem == "wanted" and rng.randf() < 0.5:
+		inside = "silah"
+	p["problem"] = problem
+	p["inside"] = inside
+	p["bag"] = inside != "" or rng.randf() < 0.7
 
 	# Bazı casuslar silahlıdır: indirmeye kalkarsan tabanca çekerler
 	if day["problems"].has("wanted"):

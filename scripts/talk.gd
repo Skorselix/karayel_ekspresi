@@ -16,6 +16,10 @@ const NERVOUS := ["Hoş... hoş bulduk. Acele etseniz?", "Daha demin baktılar y
 		"Uzun sürer mi? Yorgunum da.", "Evraklar tamam, niye bakıyorsunuz ki?"]
 
 ## Aynı soru yeniden sorulunca cevabın başına gelir.
+const GUN := ["O silah benim değil! Valizleri karıştırmışlar.", "Yollar tekin değil diye aldım... ruhsatı evde kaldı.", "Şey... rahmetli amcamın hatırası efendim."]
+const PERMIT := ["Kır bekçisiyim efendim. Ruhsatım yanında, üstünde adım yazıyor.", "Avcıyım ben. Ruhsatı valizde, buyurun bakın."]
+const SECRET := ["Ne belgesi? Onu ilk defa görüyorum!", "Ben... bir arkadaş emanet etti, içine bakmadım."]
+const CLEAN := ["Valizimde yalnız çamaşır var efendim."]
 const AGAIN := ["Dedim ya!", "Söyledim ya makinist bey:", "Yine mi? Peki:", "Kulağınız mı ağır işitiyor?", "Kaç kere diyeceğim:"]
 
 ## why: "Neden?" cevabı. talk: aynı mesleğin sohbeti. Casus, başka mesleğin sohbetini yapabilir.
@@ -131,6 +135,7 @@ static func prepare(p: Dictionary, day_index: int, date: Array, route: Array, rn
 	p["claims"] = [{"key": "job", "value": job}, {"key": "dest", "value": place},
 			{"key": topic, "value": said_age, "ok": tell != kind}]
 	p["answers"] = [_pick(JOBS[job]["why"], rng), where, chat]
+	p["answers"].append(_pick({"silah": GUN, "ruhsatli": PERMIT, "belge": SECRET}.get(p.get("inside", ""), CLEAN), rng))
 	p["asked"] = []
 	p["welcome"] = _pick(WELCOME, rng)
 	var nervous := rng.randf() < (0.4 if p["problem"] != "" else 0.18)    # masumlar da heyecanlanabilir
