@@ -6,18 +6,21 @@ const Data = preload("res://scripts/data.gd")
 const Draw = preload("res://scripts/drawings.gd")
 
 const HOWTO := """W A S D: yürü   Shift: koş   E / sol tık: kullan   Tab: bütün ipuçları
-1: tabanca   2 3 4: yanındaki eşyalar (tabanca dahil en çok 4 çeşit, Q bırakır)   Esc: ayarlar ve ses
-R / F: gaz   T / G: fren   H: düdük (durakta kalkış)   V: dışarıdan bak
-C: emir defteri   N: gazete   B: ilanlar   L: gaz lambası
-Tabanca: sol tık ateş, R şarjör   İlk yardım: sağ tık basılı kendine, sol tık basılı arkadaşına
-Q: bırak   O: grafik   Evrakta 1: GEÇEBİLİR  2: İNDİR
+1: tabanca   2 3 4: yanındaki eşyalar   Q: bırak   Esc: ayarlar ve ses
+R / F: gaz   T / G: fren   V: dışarıdan bak   L: gaz lambası
+C: emir defteri   N: gazete   B: ilanlar   O: grafik
+Tabancayla sol tık ateş, R şarjör. Evrakta 1: GEÇEBİLİR, 2: İNDİR
+İlk yardımla sağ tık basılı: kendine, sol tık basılı: arkadaşına
 
-Ocağı %50–80 dolu tut: altında şalterler atar, üstünde basınç kırmızıya çıkar.
-Kırmızıda kazandan cıvata atar: vanayla boşalt, depodan cıvata alıp çak.
-Telsiz simgesi yanınca harita masasındaki telsizi aç. Yol kapalıysa makası çevir.
-Duraklarda hamala para ver ya da peron deposundan kendin taşı.
-Evrakta iki bilgiye tıkla, uyuşup uyuşmadığını gör. Casusun evrakı temizdir, sözü çelişir.
-Vagon arasındaki kavrama cıvatalarını sıkı tut; dördü de düşerse vagonlar kopar."""
+Kalkış: kabindeki düdük ipine tıkla (ya da H).
+Ocağı %50–80 dolu tut. Azında şalterler atar, çoğunda basınç yükselir.
+Basınç kırmızıysa vanayla boşalt. Atan cıvatayı depodan alıp çak.
+Kırmızı lamba yanınca orada arıza var, git tamir et.
+Telsiz simgesi yanınca harita masasındaki telsizi aç.
+Duraklarda hamala para ver ya da depodan kendin taşı.
+Evrakta iki bilgiye tıkla, uyuşuyor mu gör. Casusun sözü çelişir.
+Vagon arasındaki cıvataları sıkı tut, yoksa vagonlar kopar.
+Son durakta perondaki arabana bin, eve git."""
 
 var live := false             # arkadaşlarla oynarken sayfalar oyunu durdurmaz
 var is_open := false

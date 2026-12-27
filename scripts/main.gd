@@ -430,7 +430,7 @@ func _on_day_finished(result: Dictionary) -> void:
 	var text := "Yevmiye:  +%d kr\nSiparişler:  +%d kr\nİkramiye:  +%d kr\nCeza ve masraf:  −%d kr\n\nBugünün neti:  %+d kr\nKesede:  %d kr\n\nDenetlenen yolcu: %d   •   Yakalanan suçlu: %d   •   Kaçan: %d" % [
 			result["salary"], result["tips"], result["rewards"], result["fines"], gain, state.money,
 			stats["checked"], stats["caught"], stats["slipped"]]
-	screens.message_page("payday", "YEVMİYE", text, [["Eve git", _capture]])
+	screens.message_page("payday", "YEVMİYE", text, [["Eve gir", _capture]])
 
 
 func net_result(result: Dictionary) -> int:

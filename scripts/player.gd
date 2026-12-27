@@ -533,7 +533,7 @@ func net_state() -> Dictionary:
 	return {"held": held, "reload": reloading > 0.0, "heal": healing > 0.0, "aid": aiding > 0.0, "armed": armed, "tube": tube, "tray": tray.duplicate(), "haul": haul.duplicate(), "coal": holding_coal,
 			"hammer": show_hammer, "spray": _spraying, "counts": counts.duplicate(), "down": down,
 			"forced": forced, "pos": pos if forced > 0 else Vector2.ZERO, "yaw": yaw if forced > 0 else 0.0,
-			"seat": {} if seat.is_empty() else {"pos": seat["pos"], "stand": seat["stand"], "yaw": seat["yaw"]}}
+			"seat": {} if seat.is_empty() else {"pos": seat["pos"], "stand": seat["stand"], "yaw": seat["yaw"], "lift": seat.get("lift", 0.0), "pitch": seat.get("pitch", -0.12 if seat["yaw"] == 0.0 else -0.5)}}
 
 
 func net_apply(state: Dictionary) -> void:
@@ -569,7 +569,7 @@ func net_apply(state: Dictionary) -> void:
 		pos = state["pos"]
 		seat = state["seat"]
 		if not seat.is_empty():
-			pitch = -0.12 if seat["yaw"] == 0.0 else -0.5
+			pitch = seat["pitch"]
 		yaw = seat["yaw"] if not seat.is_empty() else state["yaw"]
 
 
@@ -597,6 +597,11 @@ func _walk(delta: float) -> void:
 		seat = {}
 	if input == Vector2.ZERO:
 		return
+	if seat.is_empty() and pos.x > 0.9 and not can_stand(pos):      # peron ya da eşik kapandıysa donup kalmasın
+		for i in 60:
+			if can_stand(Vector2(pos.x - i * 0.1, pos.y)):
+				pos.x -= i * 0.1
+				break
 	if not seat.is_empty():      # yürümeye kalkınca kalkar
 		stand_up()
 	moving = true
@@ -614,7 +619,7 @@ func sit(place: Dictionary) -> void:
 	forced += 1
 	pos = place["pos"]
 	yaw = place["yaw"]
-	pitch = -0.12 if yaw == 0.0 else -0.5
+	pitch = place.get("pitch", -0.12 if yaw == 0.0 else -0.5)
 
 
 func stand_up() -> void:
@@ -658,7 +663,7 @@ func _update_camera() -> void:
 	var jolt: float = train.shake * train.shake_force * 0.05
 	if jolt > 0.0:
 		bob += randf_range(-jolt, jolt)
-	var xf: Transform3D = train.walker_transform(pos.x + randf_range(-jolt, jolt), pos.y, ground + (0.45 if down else (EYE if seat.is_empty() else SEATED)) + bob)
+	var xf: Transform3D = train.walker_transform(pos.x + randf_range(-jolt, jolt), pos.y, ground + (0.45 if down else (EYE if seat.is_empty() else SEATED + float(seat.get("lift", 0.0)))) + bob)
 	camera.global_transform = xf * Transform3D(Basis.from_euler(Vector3(pitch, yaw, 0)), Vector3.ZERO)
 
 
@@ -1012,8 +1017,8 @@ func use_target() -> void:
 			day.answer_intercom()
 		"newspaper":
 			day.read_news()
-		"exit":
-			day.use_exit()
+		"car":
+			day.use_car(self)
 		"emergency":
 			train.emergency_brake()
 			message.emit("İmdat freni çekildi! Gaz kesildi.")
@@ -1167,7 +1172,7 @@ func _handle_controls(delta: float) -> void:
 	var brake_keys := pad.axis("brake_down", "brake_up")
 	var horn := pad.pressed("whistle")
 	if day.phase == "ready" and at_controls() and (pad.tapped("whistle") or (pad.tapped("reg_up") and not armed) \
-			or (kind == "whistle" and pad.tapped("interact"))):
+			or (kind == "whistle" and (pad.tapped("interact") or (left and pad.tapped("primary"))))):
 		day.depart()
 	if at_controls():
 		up += keys
@@ -1212,7 +1217,7 @@ func _update_prompt() -> void:
 		"reverser":
 			prompt = "[E] Yönü değiştir (şu an: %s)" % ("İLERİ" if train.direction > 0 else "GERİ")
 		"whistle":
-			prompt = "[E] Düdüğü çal: KALKIŞ" if day.phase == "ready" else "[E] basılı tut: düdük"
+			prompt = "SOL TIK: düdüğü çal, KALKIŞ" if day.phase == "ready" else "SOL TIK: düdük (basılı tut: uzun)"
 		"door":
 			prompt = "[E] Kapıyı kapat" if target["door"]["open"] else "[E] Kapıyı aç"
 		"item":
@@ -1287,8 +1292,8 @@ func _update_prompt() -> void:
 			prompt = "[E] İnterkomu aç" if not day.messages.is_empty() else "İnterkom (Umum Müdürlük)"
 		"newspaper":
 			prompt = "[E] Gazeteyi oku"
-		"exit":
-			prompt = "[E] Trenden in, eve git" if day.phase == "done" else "İniş kapısı (sefer bitince)"
+		"car":
+			prompt = "" if seat.has("car") else ("[E] Arabaya bin, eve git" if day.phase == "done" else "Araban. Sefer bitince eve bununla dönersin.")
 		"emergency":
 			prompt = "[E] İmdat freni"
 

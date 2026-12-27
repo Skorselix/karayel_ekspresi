@@ -9,7 +9,7 @@ const Papers = preload("res://scripts/papers.gd")
 const HELP := """W A S D : yürü     Shift : koş     E ya da sol tık : kullan     Tab : yardım     O : grafik
 1 : tabanca     2 3 4 : yanındaki eşyalar (en çok 4 çeşit)     Esc : ayarlar, ses     C : emir defteri     N : gazete     B : ilanlar
 Tabanca: sol tık ateş, R şarjör     İlk yardım: sağ tık basılı kendine, sol tık basılı arkadaşına     Q : elindekini bırak     L : gaz lambası
-R / F : gaz     T / G : fren     H : düdük (durakta: KALKIŞ)     V : dışarıdan bak
+R / F : gaz     T / G : fren     düdük ipi (ya da H) : düdük, durakta KALKIŞ     V : dışarıdan bak
 
 KÖMÜR: %50–80 arası ideal. %50 altında şalterler atar, %20 altında elektrik kesilir.
 BASINÇ: kırmızıya girerse cıvatalar atar. VANA ile boşalt, depodan cıvata al, geçitten çak.
@@ -24,7 +24,7 @@ EVRAK (1: geçebilir, 2: indir): iki bilgiye tıkla, karşılaştır (bugün →
 ARANANLAR: 1 tabanca → yolcuya bak, E “Eller yukarı!” → E basılı tut, kelepçele.
 MUTFAK: depodan malzeme al → personel vagonunda pişir → yanmadan al, yolcuya götür.
 YANGIN: tüpü al, alevlere bakıp sol tıkı basılı tut. Bozulan aleti sonra tamir et.
-SON DURAK: lokomotif kabinindeki İNİŞ kapısından in, evine git."""
+SON DURAK: trenden in, perondaki arabana bin. Herkes binince eve gidilir."""
 
 
 ## Telsiz çağrısı simgesi.

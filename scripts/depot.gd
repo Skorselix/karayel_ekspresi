@@ -3,6 +3,7 @@ extends Node3D
 
 const U = preload("res://scripts/util.gd")
 const Goods = preload("res://scripts/goods.gd")
+const Car = preload("res://scripts/car.gd")
 const Builder = preload("res://scripts/train_builder.gd")
 const Passenger = preload("res://scripts/passenger.gd")
 
@@ -21,6 +22,8 @@ var busy := false                # hamallar çalışıyor
 var _roots: Array = []
 var _porters: Array = []         # durak -> 3 hamal
 var _jobs := 0
+var car: Node3D                   # Haydarpaşa'daki araba
+var car_mark: Label3D
 var _rng := RandomNumberGenerator.new()
 
 
@@ -81,6 +84,8 @@ func _build(index: int) -> void:
 				U.mat(Color(0.03, 0.03, 0.034), 0.55), Vector3(rng.randf() * 3.0, rng.randf() * 3.0, 0))
 	U.label(root, "KÖMÜR", Vector3(6.08, Y + 0.24, 19.4), 0.007, Vector3(0, -PI / 2, 0))
 	_spot(root, Vector3(6.2, Y + 0.5, 19.4), 0.9, {"kind": "sack"})
+	if index == 0:
+		_park(root)
 	U.bake(root)
 
 	if day.guest:      # hamallar oda sahibinden gelir
@@ -99,6 +104,25 @@ func _build(index: int) -> void:
 		train.interactables.append({"node": p.body, "radius": 0.45, "kind": "porter", "platform": true})
 		team.append(p)
 	_porters.append(team)
+
+
+## Haydarpaşa: deponun ötesinde duran arabamız ve yolu.
+func _park(root: Node3D) -> void:
+	var stone := U.mat(Color(0.3, 0.29, 0.28), 1.0)
+	U.box(root, Vector3(3.7, Y, 8.0), Vector3(7.65, Y / 2.0, 27.5), stone)
+	U.box(root, Vector3(3.7, 0.2, 9.2), Vector3(7.65, Y / 2.0 - 0.1, 36.0), stone, Vector3(atan2(Y, 9.0), 0, 0))
+	car = Car.build(root, Vector3(7.35, Y, 27.0), PI)
+	var door := Vector3(-Car.DOOR.x, Car.DOOR.y, 0)
+	_spot(root, Vector3(7.35, Y, 27.0) + door, 0.95, {"kind": "car"})
+	car_mark = U.label(root, "ARABAN", Vector3(7.35, Y + 2.6, 27.0), 0.012, Vector3.ZERO, Color(1.0, 0.85, 0.35))
+	car_mark.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	car_mark.visible = false
+
+
+## Arabadaki n. oturma yeri (trene göre konum).
+func car_seat(n: int, stand: Vector2) -> Dictionary:
+	var at: Vector2 = train.rail_of(car.global_transform * (Car.SEATS[n % Car.SEATS.size()] as Vector3))
+	return {"pos": at, "stand": stand, "yaw": PI, "lift": Car.LIFT, "pitch": -0.08, "car": n}
 
 
 func _spot(root: Node3D, pos: Vector3, radius: float, extra: Dictionary) -> void:
@@ -134,6 +158,9 @@ func fee() -> int:
 ## Hamallara parayı verir; yükleri taşımaya başlarlar.
 func hire(station: int) -> void:
 	if busy:
+		return
+	if day.phase == "done":
+		day.notify("Sefer bitti ağam, yarına hazırlarız.")
 		return
 	var price := fee()
 	if price <= 0:

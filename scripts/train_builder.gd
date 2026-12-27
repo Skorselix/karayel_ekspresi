@@ -460,7 +460,7 @@ static func _build_cab(train, car: Node3D) -> void:
 	U.cyl(car, 0.008, 0.66, Vector3(0.8, FLOOR + 2.2, 2.5), U.mat(CREAM))
 	train.whistle_handle = U.node(car, Vector3(0.8, FLOOR + 1.85, 2.5))
 	U.cyl(train.whistle_handle, 0.035, 0.2, Vector3.ZERO, U.mat(WOOD), Vector3(0, 0, PI / 2))
-	_interact(train, train.whistle_handle, Vector3.ZERO, 0.17, "whistle")
+	_interact(train, train.whistle_handle, Vector3.ZERO, 0.24, "whistle")
 	U.label(car, "DÜDÜK", Vector3(0.8, FLOOR + 1.72, 2.5), 0.0018)
 
 
@@ -810,7 +810,7 @@ static func _map_table(train, car: Node3D) -> void:
 	_seat(train, car, Vector3(-0.56, FLOOR + 0.55, 3.9), PI / 2.0, Vector2(-0.15, 3.5))
 
 
-## İnterkom (sol duvar), gazete ve iniş kapısı (sağ duvar).
+## İnterkom (sol duvar) ve gazete.
 static func _cab_extras(train, car: Node3D) -> void:
 	var wood := U.mat(Color(0.32, 0.18, 0.08), 0.5)
 	var brass := U.mat(BRASS, 0.35, 0.85)
@@ -846,14 +846,6 @@ static func _cab_extras(train, car: Node3D) -> void:
 	train.newspaper_node = paper
 	_interact(train, car, Vector3(-0.93, FLOOR + 0.82, 3.66), 0.17, "newspaper")
 
-	# İniş kapısı
-	var inner := U.mat(Color(0.4, 0.07, 0.06), 0.6)
-	U.box(car, Vector3(0.04, 1.02, 0.7), Vector3(1.4, FLOOR + 0.52, 3.85), inner)
-	for z: float in [3.48, 4.22]:
-		U.box(car, Vector3(0.06, 1.06, 0.05), Vector3(1.39, FLOOR + 0.53, z), brass)
-	U.cyl(car, 0.018, 0.16, Vector3(1.36, FLOOR + 0.92, 3.62), brass, Vector3(PI / 2, 0, 0))
-	U.label(car, "İNİŞ", Vector3(1.37, FLOOR + 0.62, 3.85), 0.0028, Vector3(0, -PI / 2, 0))
-	_interact(train, car, Vector3(1.36, FLOOR + 0.85, 3.8), 0.4, "exit")
 
 
 # ---------------------------------------------------------------- kömür vagonu

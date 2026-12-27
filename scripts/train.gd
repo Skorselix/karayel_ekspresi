@@ -322,6 +322,19 @@ func s_of(point: Vector3) -> float:
 	return 0.0
 
 
+## Dünyadaki bir noktanın trene göre yeri (yandaki uzaklık fark etmez).
+func rail_of(point: Vector3) -> Vector2:
+	var best := Vector2(0, 0)
+	var least := INF
+	for c in cars:
+		var local: Vector3 = (c["node"] as Node3D).global_transform.affine_inverse() * point
+		var over := maxf(absf(local.z) - float(c["length"]) / 2.0, 0.0)
+		if over < least:
+			least = over
+			best = Vector2(local.x, float(c["start"]) + float(c["length"]) / 2.0 + local.z)
+	return best
+
+
 # ---------------------------------------------------------------- kapılar
 
 func add_door(car: Node3D, node: Node3D, z: float, slide: Vector3, group: String, auto_close: bool, anchor: Node3D) -> void:

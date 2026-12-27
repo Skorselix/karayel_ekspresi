@@ -99,13 +99,13 @@ Gaz ve fren kollarına bakıp sol tık (artır) / sağ tık (azalt) da yapabilir
 
 1. **Haydarpaşa:** Yolcular biner. Binerken kontrol yok. İstersen perona inip ikmal yap.
 2. **Yola çık:** Ocağa kömür at (kapağı aç → arkadan kömür al → ocağa at),
-   kabinde **H** ile düdüğü çal: kapılar kapanır, süre başlar. **R** ile gaz ver.
+   kabindeki **düdük ipine tıkla** (ya da **H**): kapılar kapanır, süre başlar. **R** ile gaz ver.
 3. **Evrak kontrolü:** Yolcular oturunca her birine bakıp **E**. Kimliği ve bileti
    incele, istersen soru sor, sonra **1** ya da **2**. İndirdiklerini sıradaki durakta jandarma alır.
 4. **İzmit → Eskişehir → Haydarpaşa:** Duraklar arası yaklaşık 5 km. Her ayak için
    ilk gece 8 dakika var, her gece 6 sn kısalır.
    Vagonları perona getirip durman yeter; biniş kapıları kendiliğinden açılır.
-5. **Son durak:** Lokomotif kabinindeki **İNİŞ** kapısından in.
+5. **Son durak:** Trenden in, peronda deponun ötesindeki **arabana** bin (**E**). Arkadaşların da binince eve gidilir.
 6. **Ev:** Aileni dinle, masadaki **hesap defterini** aç, neyi ödeyeceğini seç, yat.
 
 ## Karşılaştırma
@@ -256,7 +256,7 @@ gerçekten azalır, biter. Duraklarda iki yolun var:
 
 Hazır olunca düdüğü çal. Perondayken ya da hamallar çalışırken tren kalkmaz.
 
-**Bekleme süresi:** duraklarda 50 saniye, ilk kalkışta 80 saniye. Yolcular binince solda geri sayar. Geçersen
+**Bekleme süresi:** duraklarda 1 dakika, ilk kalkışta 80 saniye. Yolcular binince solda geri sayar. Geçersen
 6 kuruş ceza yersin, sonra her 45 saniyede bir 6 kuruş daha.
 Yolda kömürün tamamen biterse 10 kuruşa yardım gelir.
 

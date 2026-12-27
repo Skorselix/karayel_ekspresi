@@ -28,9 +28,10 @@ const InspectUi = preload("res://scripts/inspect_ui.gd")
 # --- Zorluk ayarları ---
 const LEG_TIME := 480.0          # bir sonraki durağa süre (sn), 1. gün
 const LEG_STEP := 6.0            # her gün bu kadar kısalır
-const WAIT_TIME := 50.0          # durakta kalkışa kadar tanınan süre (sn)
+const WAIT_TIME := 60.0          # durakta kalkışa kadar tanınan süre (sn)
 const FIRST_WAIT := 80.0         # Haydarpaşa'da ilk kalkış
 const WAIT_MORE := 45.0          # süre dolduktan sonra her bu kadar sn'de bir ceza daha
+const RIDE_TIME := 1.6           # arabaya binince eve geçene kadar (sn)
 const CRASH_PAUSE := 1.5         # kazadan sonra sayfa açılmadan geçen süre (sn)
 const FINE_WAIT := 6             # vaktinde kalkmamak
 const STOP_ZONE := 16.0          # perona bu kadar metre yakın durmak yeterli
@@ -87,6 +88,7 @@ var phase := "start"         # start, ready (kalkışa hazır), driving, stopped
 var time_left := LEG_TIME
 var wait_left := FIRST_WAIT  # durakta kalan süre
 var station_text := ""
+var _ride := 0.0             # herkes arabada: geçen süre
 var ledger: Array = []       # [tutar, sebep]  (ceza eksi, ikramiye artı)
 var strikes := 0
 var stats := {"checked": 0, "caught": 0, "slipped": 0, "wrong": 0}
@@ -514,14 +516,16 @@ func _process(delta: float) -> void:
 		if screens.is_open and not net_on():
 			return
 	elif phase == "done":
-		station_text = "Haydarpaşa — sefer bitti\nLokomotiften in ve evine git"
+		_update_ride(delta)
+		if phase == "over":
+			return
 	elif phase == "ready":
-		station_text = "%s durağı — ikmal yapabilirsin\nKalkış: kabinde düdüğü çal (H)" % ("Haydarpaşa" if not _started else next_station()["name"])
+		station_text = "%s durağı — ikmal yapabilirsin\nKalkış: kabinde düdük ipine tıkla" % ("Haydarpaşa" if not _started else next_station()["name"])
 		var before := wait_left
 		wait_left -= delta
 		if before > 15.0 and wait_left <= 15.0:
 			_bell.play()
-			notify("Kalkışa 15 saniye! Kabine geç, düdüğü çal (H).", 5.0)
+			notify("Kalkışa 15 saniye! Kabine geç, düdüğü çal.", 5.0)
 		elif wait_left <= 0.0:
 			var turn := int(-wait_left / WAIT_MORE)
 			if before > 0.0 or turn > int(-before / WAIT_MORE):
@@ -556,6 +560,7 @@ func _process(delta: float) -> void:
 	sounds.update(delta)
 	weather.update(delta, train, player)
 	map_ui.update(delta)
+	depot.car_mark.visible = phase == "done"
 	hud.refresh(delta, self)
 
 
@@ -575,6 +580,7 @@ func _guest_process(delta: float) -> void:
 	sounds.update(delta)
 	weather.update(delta, train, player)
 	map_ui.update(delta)
+	depot.car_mark.visible = phase == "done"
 	hud.refresh(delta, self)
 
 
@@ -734,19 +740,18 @@ func _on_boarding_finished(alighted: int, boarded: int) -> void:
 	if phase == "start":
 		phase = "ready"
 		wait_left = FIRST_WAIT
-		notify(text + " Hazır olunca kabinde düdüğü çal (H). Fazla bekletirsen ceza var!", 8.0)
+		notify(text + " Hazır olunca kabinde düdük ipine tıkla. Fazla bekletirsen ceza var!", 8.0)
 		return
 
 	if leg == ROUTE.size() - 1:
-		phase = "done"
-		train.set_platform_doors(false)
-		notify(text + " Sefer bitti. Lokomotif kabinindeki İNİŞ kapısından in.", 10.0)
+		phase = "done"      # kapılar açık kalır: perondaki arabaya yürünür
+		announce(text + " Sefer bitti! Trenden in, peronda deponun ötesindeki arabana bin.", 10.0)
 		return
 
 	phase = "ready"
 	wait_left = WAIT_TIME
 	kitchen.restock()
-	notify(text + " Kömür ve mal için hamallarla konuş ya da depodan taşı. Kalkış: düdük (H).", 9.0)
+	notify(text + " Kömür ve mal için hamallarla konuş ya da depodan taşı. Kalkış: düdük ipine tıkla.", 9.0)
 
 
 ## Duraktan ayrılırken: gazete ilavesi ve interkom haberi.
@@ -991,20 +996,48 @@ func _end_game(reason: String) -> void:
 
 # ---------------------------------------------------------------- son durak
 
-func use_exit() -> void:
+## Son durakta arabaya binilir. Ayaktaki herkes binince eve gidilir.
+func use_car(p) -> void:
 	if phase != "done":
-		notify("Sefer daha bitmedi.")
+		tell(p, "Araban seni bekliyor. Önce sefer bitsin.")
+		return
+	if p.seat.has("car"):
+		return
+	if not p.haul.is_empty() or p.tube:
+		tell(p, "Önce elindekini bırak (Q).")
+		return
+	var taken: Array = players.map(func(q): return q.seat.get("car", -1))
+	var free := 0
+	while taken.has(free):
+		free += 1
+	p.sit(depot.car_seat(free, p.pos))
+	if net_on():
+		announce("%s arabaya bindi." % p.nick, 3.0)
+
+
+func _update_ride(delta: float) -> void:
+	var able: Array = players.filter(func(p): return not p.down)
+	var inside: Array = able.filter(func(p): return p.seat.has("car"))
+	station_text = "Haydarpaşa — sefer bitti\nPerondaki arabana bin, eve git"
+	if able.size() > 1:
+		station_text += "\n%d/%d kişi bindi" % [inside.size(), able.size()]
+	if inside.is_empty() or inside.size() < able.size():
+		_ride = 0.0
 		return
 	if kitchen.fire > 0.0:
-		notify("Mutfak yanıyor! Önce yangını söndür.")
+		if _ride == 0.0:
+			announce("Mutfak yanıyor! Önce yangını söndür.")
+		_ride = 0.01
+		station_text = "Haydarpaşa — sefer bitti\nMUTFAK YANIYOR! Önce söndür"
 		return
-	if absf(train.speed) > 0.2:
-		notify("Önce treni durdur.")
-		return
-	if absf(wrapf(float(track.stations[0]["offset"]) - train.wagons_offset(),
-			-track.length / 2.0, track.length / 2.0)) > 60.0:
-		notify("Önce treni Haydarpaşa peronuna geri götür.")
-		return
+	if _ride < RIDE_TIME / 2.0 and _ride + delta >= RIDE_TIME / 2.0:
+		fx_all("blackout")
+	_ride += delta
+	if _ride >= RIDE_TIME:
+		_go_home()
+
+
+func _go_home() -> void:
 	var fines := 0
 	var rewards := 0
 	for entry: Array in ledger:
