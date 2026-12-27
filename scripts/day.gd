@@ -36,6 +36,7 @@ const Workshop = preload("res://scripts/workshop.gd")
 const ShopUi = preload("res://scripts/shop_ui.gd")
 const BarUi = preload("res://scripts/bar_ui.gd")
 const Upgrades = preload("res://scripts/upgrades.gd")
+const Beds = preload("res://scripts/beds.gd")
 const Riders = preload("res://scripts/riders.gd")
 const Freight = preload("res://scripts/freight.gd")
 const FreightUi = preload("res://scripts/freight_ui.gd")
@@ -50,7 +51,6 @@ const QUOTA := 40                # sefer sonunda idareye verilen, 1. gün
 const QUOTA_STEP := 3            # her gün bu kadar artar
 const QUOTA_MAX := 80
 const WAIT_TIME := 60.0          # durakta kalkışa kadar tanınan süre (sn)
-const FIRST_WAIT := 80.0         # Haydarpaşa'da ilk kalkış
 const WAIT_MORE := 45.0          # süre dolduktan sonra her bu kadar sn'de bir ceza daha
 const REDOCK := 34.0             # kalktıktan sonra bu kadar metre içinde durursa yine perondayız
 const MOVED := 0.6               # tren bu kadar metre gidince kalkmış sayılır
@@ -120,6 +120,7 @@ var clue_ui
 var case_ui
 var hygiene := 100.0         # vagonların temizlik puanı
 var riders
+var beds
 var freight
 var freight_ui
 var log_ui
@@ -137,7 +138,8 @@ var printed: Array = []      # yazıcıda bekleyenler
 var leg := 0                 # 0: İzmit'e, 1: Eskişehir'e, 2: Haydarpaşa'ya
 var phase := "start"         # start, ready (kalkışa hazır), leaving (kapılar kapandı, tren kımıldamadı), driving, stopped, done, over
 var time_left := LEG_TIME
-var wait_left := FIRST_WAIT  # durakta kalan süre
+var wait_left := WAIT_TIME   # durakta kalan süre
+var no_rush := true          # ilk durak: geri sayım yok, istediğin zaman kalkarsın
 var station_text := ""
 var _ride := 0.0             # herkes arabada: geçen süre
 var ledger: Array = []       # [tutar, sebep]  (ceza eksi, ikramiye artı)
@@ -249,6 +251,10 @@ func _ready() -> void:
 	riders = Riders.new()
 	add_child(riders)
 	riders.setup(self)
+	beds = Beds.new()
+	add_child(beds)
+	beds.setup(self)
+	orders.beds = beds
 	freight = Freight.new()
 	add_child(freight)
 	freight.setup(self)
@@ -557,6 +563,10 @@ func finish_fix(p, job: String) -> void:
 			kitchen.fix_slot(int(part[1]), p)
 		"ray":
 			roads.rails_fixed()
+		"camasir":
+			beds.washed(p)
+		"yatak":
+			beds.made(int(part[1]), p)
 		"cam":
 			var i := int(part[1])
 			if i >= 0 and i < train.panes.size() and train.panes[i]["state"] == 1 and p.pocket["tahta"] > 0:
@@ -623,6 +633,7 @@ func remove_friend(id: int) -> void:
 			if not p.haul.is_empty():
 				p.held = ""
 				p.drop_item()
+			beds.drop_all(p)
 			for item: String in p.pocket:      # cebindekiler depoya döner
 				train.add_stock(item, p.pocket[item])
 			players.erase(p)
@@ -715,7 +726,7 @@ func _check_redock(delta: float) -> void:
 	phase = "leaving"
 	_left_from = train.distance
 	train.dock(true)
-	announce("Yine perondayız: dış kapıyı açıp inebilirsin. Bekleme süresi kaldığı yerden işliyor.", 5.0)
+	announce("Yine perondayız: dış kapıyı açıp inebilirsin." + ("" if no_rush else " Bekleme süresi kaldığı yerden işliyor."), 5.0)
 
 
 ## Trenin en yakın olduğu durağın numarası.
@@ -874,7 +885,7 @@ func _process(delta: float) -> void:
 		if phase == "leaving":
 			station_text = "Kapılar kapandı\nTreni kaldır: fren bırak (G), gaz aç (R)"
 		var before := wait_left
-		if not workshop.holds_time():      # atölyede geçen süre sayılmaz
+		if not no_rush:
 			wait_left -= delta
 		if before > 15.0 and wait_left <= 15.0:
 			_bell.play()
@@ -900,6 +911,7 @@ func _process(delta: float) -> void:
 	roads.update(delta)
 	war.update(delta)
 	riders.update(delta)
+	beds.update(delta)
 	freight_ui.update()
 	log_ui.update()
 	murder.update(delta)
@@ -1057,6 +1069,7 @@ func _arrive() -> void:
 	murder.on_station()
 	_evaluate()
 	riders.clear()
+	beds.all_back()
 	delivered.clear()
 	freight.arrive(ROUTE[leg], time_left < 0.0)
 	var timing := "Vaktinden %d sn önce vardın." % int(maxf(time_left, 0.0))
@@ -1140,8 +1153,8 @@ func _on_boarding_finished(alighted: int, boarded: int) -> void:
 
 	if phase == "start":
 		phase = "ready"
-		wait_left = FIRST_WAIT
-		notify(text + " Hazır olunca kabinde düdük ipine tıkla. Fazla bekletirsen ceza var!", 8.0)
+		no_rush = true
+		notify(text + " Geri sayım yok: hazır olunca kabinde düdük ipine tıkla.", 8.0)
 		return
 
 	if leg == ROUTE.size() - 1:
@@ -1150,6 +1163,7 @@ func _on_boarding_finished(alighted: int, boarded: int) -> void:
 		return
 
 	phase = "ready"
+	no_rush = false
 	wait_left = WAIT_TIME
 	kitchen.restock()
 	notify(text + " Kömür ve mal için hamallarla konuş ya da depodan taşı. Kalkış: düdük ipine tıkla.", 9.0)
@@ -1313,7 +1327,7 @@ func shoot(origin: Vector3, direction: Vector3, shooter = player) -> void:
 	var targets: Array = []
 	for seat in train.seats:
 		var person = seat["person"]
-		if person != null and person.status not in ["down", "wounded"] and (not person.is_walking() or person == events.rampage):
+		if person != null and person.bunk < 0 and person.status not in ["down", "wounded"] and (not person.is_walking() or person == events.rampage):
 			targets.append(person)
 	if events.thief != null and events.thief.status != "down":
 		targets.append(events.thief)

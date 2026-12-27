@@ -73,6 +73,10 @@ var pocket := {"civata": 0, "ampul": 0, "parca": 0, "ilkyardim": 0, "tahta": 0, 
 var seat: Dictionary = {}    # oturulan koltuk (boş: ayakta)
 var haul_n := {}              # taşınan kolilerde kaçar tane var (yalnız oda sahibinde)
 var on_ground := false       # trenden inmiş, ray kenarında
+var up := false              # VIP salonunun üstündeki yataklı katta
+var dirty := 0               # elindeki kirli çarşaflar
+var clean := 0               # yıkanmış çarşaflar
+var _rise := 0.0             # merdivende kalan yükseklik (kamera yumuşak çıksın)
 var haul: Array = []         # depodan taşınan koli ya da kömür çuvalı
 var tube := false            # yangın tüpü elde mi
 var shovel := false          # kabindeki kürek yanında mı
@@ -109,6 +113,7 @@ var _hammer: Node3D
 var _held_node: Node3D
 var _held_shown := ""
 var _swing := 0.0
+var _slot := 0                # elindekinin gözü (0: 2 tuşu)
 var _order: Array = []
 var digging := false
 var _doing := {}             # basılı tutularak yapılan işler (bırakınca sayaç sıfırlanır)
@@ -228,18 +233,44 @@ func on_platform() -> bool:
 	return pos.x > 1.3 and pos.y > 9.2 and not on_ground
 
 
-## Taşınan eşyalar, alınış sırasıyla (tabanca hariç: o hep 1. gözde).
+## Bu eşya kaç göz kaplar? (bir gözde en çok Goods.POCKET kadar durur)
+func stacks(id: String) -> int:
+	return ceili(pocket[id] / float(Goods.POCKET[id]))
+
+
+## Taşınan eşyalar, alınış sırasıyla (tabanca hariç: o hep 1. gözde). Aynı eşya birkaç göz kaplayabilir.
 func bag() -> Array:
-	_order = _order.filter(func(id): return pocket[id] > 0)
 	for id: String in ["ilkyardim", "civata", "parca", "ampul", "tahta"]:
-		if pocket[id] > 0 and not _order.has(id):
+		while _order.count(id) > stacks(id):
+			_order.remove_at(_order.rfind(id))
+		while _order.count(id) < stacks(id):
 			_order.append(id)
 	return _order
 
 
+## O gözde kaç tane var? Önceki gözler dolu sayılır.
+func in_slot(index: int) -> int:
+	var id: String = bag()[index]
+	return mini(int(pocket[id]) - bag().slice(0, index).count(id) * int(Goods.POCKET[id]), Goods.POCKET[id])
+
+
+## Elindeki eşyanın gözü.
+func held_slot() -> int:
+	return _slot if _slot < bag().size() and bag()[_slot] == held else bag().find(held)
+
+
+## Bundan daha kaç tane alınabilir? Önce yarım göz dolar, sonra boş göze geçilir.
+func room_for(id: String) -> int:
+	var most: int = Goods.POCKET[id]
+	if id == "sarjor":
+		return most - int(pocket[id])
+	var left: int = stacks(id) * most - int(pocket[id])
+	return left if left > 0 else (most if bag().size() < BAG - 1 else 0)
+
+
 ## Bu eşya için yer var mı?
 func can_carry(id: String) -> bool:
-	return id == "sarjor" or pocket[id] > 0 or bag().size() < BAG - 1
+	return id == "sarjor" or room_for(id) > 0
 
 
 ## Eşyanın tuş numarası (yoksa 0).
@@ -261,11 +292,12 @@ func take_slot(index: int) -> void:
 			message.emit("Bu göz boş. Depodan ya da peron deposundan eşya al.")
 		return
 	var what: String = bag()[index - 1]
-	if held == what:
+	if held == what and held_slot() == index - 1:
 		held = ""
 		return
 	armed = false
 	held = what
+	_slot = index - 1
 	click_blocked = not remote
 	if what == "ilkyardim":
 		message.emit("İlk yardım elinde.  SAĞ TIK basılı: kendine   SOL TIK basılı: arkadaşına / yaralıya")
@@ -373,6 +405,9 @@ func can_stand(p: Vector2) -> bool:
 	var body := Rect2(p - Vector2(BODY, BODY), Vector2(BODY, BODY) * 2.0)
 	if on_ground:
 		return _on_field(p)
+	if up:
+		return [Vector2(-BODY, -BODY), Vector2(BODY, -BODY), Vector2(-BODY, BODY), Vector2(BODY, BODY)].all(func(c):
+			return train.deck_walk.any(func(r): return r.has_point(p + c)))
 	for block in train.blocks:
 		if block.intersects(body):
 			return false
@@ -447,6 +482,8 @@ func clear_shot(point: Vector3) -> bool:
 	for door: Dictionary in train.side_doors:
 		if float(door["amount"]) > 0.6 and signf(door["side"]) == signf(hit.x) and absf(float(c["start"]) + float(c["length"]) / 2.0 + hit.z - float(door["s"])) < 0.5 and y > 0.0 and y < 2.1:
 			return true
+	if up:      # üst katın camları
+		return hit.y > Builder.DECK + 0.75 and hit.y < Builder.DECK + 1.55
 	return y > 0.88 and y < 2.02
 
 
@@ -620,7 +657,7 @@ func take_packet(p: Array) -> void:
 func net_state() -> Dictionary:
 	return {"held": held, "reload": reloading > 0.0, "heal": healing > 0.0, "aid": aiding > 0.0, "armed": armed, "tube": tube, "tray": tray.duplicate(), "haul": haul.duplicate(), "coal": holding_coal,
 			"hammer": show_hammer, "shovel": shovel, "dig": digging, "spray": _spraying, "counts": counts.duplicate(), "down": down,
-			"ground": on_ground, "forced": forced, "pos": pos if forced > 0 else Vector2.ZERO, "yaw": yaw if forced > 0 else 0.0,
+			"ground": on_ground, "up": up, "forced": forced, "pos": pos if forced > 0 else Vector2.ZERO, "yaw": yaw if forced > 0 else 0.0,
 			"seat": {} if seat.is_empty() else {"pos": seat["pos"], "stand": seat["stand"], "yaw": seat["yaw"], "lift": seat.get("lift", 0.0), "pitch": seat.get("pitch", -0.12 if seat["yaw"] == 0.0 else -0.5)}}
 
 
@@ -639,6 +676,9 @@ func net_apply(state: Dictionary) -> void:
 	_spraying = state["spray"]
 	down = state["down"]
 	on_ground = state["ground"]
+	if state["up"] != up:
+		_rise = Builder.FLOOR - Builder.DECK if state["up"] else Builder.DECK - Builder.FLOOR
+	up = state["up"]
 	held = state["held"]
 	healing = 1.0 if state["heal"] else 0.0
 	aiding = 1.0 if state["aid"] else 0.0
@@ -673,7 +713,7 @@ static func ground_at(p: Vector2) -> float:
 
 ## Bastığı yerin ray üstüne göre yüksekliği.
 func floor_y() -> float:
-	return GROUND if on_ground else ground_at(pos)
+	return GROUND if on_ground else (Builder.DECK if up else ground_at(pos))
 
 
 ## Kürek elde ve kullanıma hazır mı?
@@ -762,7 +802,8 @@ func _update_camera() -> void:
 		camera.look_at_from_position(from, mid.origin, Vector3.UP)
 		return
 	var bob := sin(_bob) * 0.025
-	var ground := floor_y()
+	_rise = move_toward(_rise, 0.0, get_process_delta_time() * 3.4)
+	var ground := floor_y() + _rise
 	_low = move_toward(_low, 1.0 if crouch else 0.0, get_process_delta_time() * 5.0)
 	var jolt: float = train.shake * train.shake_force * 0.05
 	if jolt > 0.0:
@@ -837,7 +878,7 @@ func _handle_overlay() -> void:
 
 ## Şu an anlamı olmayan şeyler seçilmez.
 func _ignored(it: Dictionary) -> bool:
-	if it.has("platform") != on_platform() or it.has("ground") != on_ground:
+	if it.has("platform") != on_platform() or it.has("ground") != on_ground or (it.has("deck") if it["kind"] != "passenger" else it["person"].rail_y > 2.0) != up:
 		return true
 	if (it.has("needs") and not train.has(it["needs"])) or (it.has("without") and train.has(it["without"])):
 		return true
@@ -895,7 +936,7 @@ func _find_target() -> void:
 			target = it
 	# Baygın ya da yaralı arkadaş
 	for p in day.players:
-		if p == self or not (p.down or (held == "ilkyardim" and p.needs_aid())):
+		if p == self or p.up != up or not (p.down or (held == "ilkyardim" and p.needs_aid())):
 			continue
 		var at: Vector3 = p.chest()
 		var t := (at - origin).dot(dir)
@@ -941,15 +982,15 @@ func _take_item(id: String) -> void:
 		return
 	if Goods.POCKET.has(id):
 		if not can_carry(id):
-			message.emit("Üstünde yer yok: tabanca dahil %d çeşit taşıyabilirsin. Birini eline alıp Q ile bırak." % BAG)
+			message.emit("Üstünde yer yok: tabanca dahil %d gözün var. Birini eline alıp Q ile bırak." % BAG)
 			return
-		var room: int = Goods.POCKET[id] - pocket[id]
+		var room := room_for(id)
 		if room <= 0:
 			message.emit("Cebinde yeterince var: %d %s." % [pocket[id], Goods.ITEMS[id]["low"]])
 			return
 		var got: int = train.take_stock(id, room)
 		pocket[id] += got
-		message.emit("%d %s cebinde." % [got, Goods.ITEMS[id]["low"]])
+		message.emit("%d %s aldın, üstünde %d tane var." % [got, Goods.ITEMS[id]["low"], pocket[id]])
 		return
 	if tray.size() >= TRAY_SIZE:
 		message.emit("Tepsi dolu. Teslim et ya da Q ile bırak.")
@@ -985,8 +1026,9 @@ func _store_haul(where: String) -> void:
 func drop_item() -> void:
 	if held != "":      # eldeki eşya depoya döner, yeri açılır
 		message.emit("%s bırakıldı, depoya döndü." % Goods.ITEMS[held]["name"])
-		train.add_stock(held, pocket[held])
-		pocket[held] = 0
+		var n := in_slot(held_slot())
+		train.add_stock(held, n)
+		pocket[held] -= n
 		held = ""
 		return
 	if not haul.is_empty():
@@ -1068,7 +1110,7 @@ func _deliver(person) -> void:
 	var pay: Array = orders.deliver(person.order)
 	day.pay_cash(-pay[0], Goods.ITEMS[id]["name"] + " satışı")
 	_say(person, "Teşekkür ederim!")
-	message.emit("%s: kasaya +%d kr%s" % [Goods.ITEMS[id]["name"], pay[0], "   sana bahşiş +%d kr" % pay[1] if pay[1] > 0 else ""])
+	message.emit("%s: kasaya +%d kr%s" % [Goods.ITEMS[id]["name"], pay[0], "   VIP bahşişi: sana +%d kr" % pay[1] if pay[1] > 0 else ""])
 
 
 func _refresh_tray() -> void:
@@ -1094,14 +1136,19 @@ func tray_text() -> String:
 		lines.append("Elinde kürek   (Q: yerine as)")
 	if trash > 0:
 		lines.append("Çöp: %d/%d   (depodaki kutuya at)" % [trash, TRASH_MAX])
+	if dirty > 0:
+		lines.append("Kirli çarşaf: %d   (depodaki tekneye)" % dirty)
+	if clean > 0:
+		lines.append("Temiz çarşaf: %d   (üst kattaki yataklara)" % clean)
 	return "\n".join(lines)
 
 
 ## Ekranın altındaki kutular: [ad, adet, elde mi, dolu mu]
 func slots_state() -> Array:
 	var list: Array = [["Tabanca", "%d + %d şarjör" % [ammo, pocket["sarjor"]] if reloading <= 0.0 else "doluyor...", armed, true]]
-	for id: String in bag():
-		list.append([{"ilkyardim": "İlk yardım", "civata": "Cıvata", "parca": "Yedek parça", "ampul": "Ampul", "tahta": "Tahta"}[id], "×%d" % pocket[id], held == id, true])
+	for i in bag().size():
+		var id: String = bag()[i]
+		list.append([{"ilkyardim": "İlk yardım", "civata": "Cıvata", "parca": "Yedek parça", "ampul": "Ampul", "tahta": "Tahta"}[id], "×%d" % in_slot(i), held == id and held_slot() == i, true])
 	while list.size() < BAG:
 		list.append(["", "boş", false, false])
 	return list.slice(0, BAG)
@@ -1120,7 +1167,9 @@ func _use_passenger(person) -> void:
 		message.emit("Kelepçeli. Jandarmayı bekliyor.")
 		return
 	if not person.is_seated():
-		message.emit("Önce yerine otursun.")
+		message.emit("Uyuyor." if person.sleeping else "Önce yerine otursun.")
+		return
+	if not armed and person.order.get("item", "") == "yatak" and day.beds.give(person, self):
 		return
 	if not armed and not person.order.is_empty() and tray.has(person.order["item"]):      # evrakına bakılmamış da olsa, yere yatmış da olsa
 		_deliver(person)
@@ -1275,6 +1324,12 @@ func use_target() -> void:
 			_use_tray(target["tray"])
 		"bin":
 			empty_trash()
+		"ladder":
+			take_ladder()
+		"bed":
+			day.beds.use(target["index"], self)
+		"washer":
+			day.beds.wash(self)
 		"clear":
 			if not day.roads.needs_shovel():
 				start_fix("ray")
@@ -1334,6 +1389,17 @@ func get_off(to: Vector2) -> void:
 	train.held = true
 	forced += 1
 	pos = to
+
+
+## VIP salonu ile yataklı kat arasındaki merdiven.
+func take_ladder() -> void:
+	if not haul.is_empty() or tube:
+		message.emit("Elin doluyken merdivene çıkılmaz. Önce bırak (Q).")
+		return
+	_rise = Builder.DECK - Builder.FLOOR if up else Builder.FLOOR - Builder.DECK
+	up = not up
+	pos = Vector2(0.0, train.deck_s() + Builder.LADDER_Z)
+	forced += 1
 
 
 func climb() -> void:
@@ -1578,6 +1644,12 @@ func _update_prompt() -> void:
 			prompt = "[E] Trenden in" if absf(train.speed) <= 0.1 else "Tren giderken inilmez, önce durdur"
 		"stepup":
 			prompt = "[E] Trene bin" if train.side_doors[target["side"]]["open"] else "[E] Kapıyı aç"
+		"ladder":
+			prompt = "[E] Salona in" if up else "[E] Yataklı kata çık"
+		"bed":
+			prompt = day.beds.prompt(target["index"], self)
+		"washer":
+			prompt = day.beds.wash_prompt(self)
 		"log":
 			prompt = "[E] Seyir defteri: ağırlık ve elektrik hesabı"
 		"freight":
@@ -1681,10 +1753,14 @@ func _passenger_prompt(person) -> String:
 		return "Kelepçeli"
 	if person == day.events.held:
 		return "[E] BASILI TUT: kelepçele  %%%d" % roundi(day.events.cuffing / day.events.CUFF_TIME * 100.0)
+	if person.sleeping:
+		return "Uyuyor"
 	if person.armed_now or not person.is_seated():
 		return ""
 	if armed:
 		return "[E] “Eller yukarı!”"
+	if person.order.get("item", "") == "yatak":
+		return "[E] Yatak ver   (+%d kr)" % Goods.price("yatak", true) if day.beds._free() >= 0 else "[E] Evraka bak\nYatak istiyor: temiz yatak yok, çarşafları yıka"
 	if not person.order.is_empty():
 		var name: String = Goods.ITEMS[person.order["item"]]["name"]
 		return "[E] %s ver" % name if tray.has(person.order["item"]) else "[E] Evraka bak\n" + ("%s istiyor (bar vagonunda hazırla)" if Goods.ITEMS[person.order["item"]].has("drink") else "%s istiyor (personel vagonunda yap)" if Goods.ITEMS[person.order["item"]].has("cook") or Goods.ITEMS[person.order["item"]].has("made") else "%s istiyor (depo vagonunda)") % name

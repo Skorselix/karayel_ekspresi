@@ -13,10 +13,13 @@ const INTERVAL := Vector2(10.0, 18.0)   # bütün zorluklarda aynı
 const RETRY := 3.0             # isteyecek kimse yoksa bu kadar sonra yeniden bakılır
 const EAT_TIME := Vector2(14.0, 24.0)   # tepsideki yemeğin bitmesi (sn)
 
+const TIPS := [[20.0, 4], [40.0, 3], [60.0, 2], [90.0, 1]]   # VIP bahşişi: bu kadar sn içinde kaç kr
+
 signal message(text: String)
 signal expired(item: String)
 
 var train
+var beds                       # beds.gd: yataklı kat
 var list: Array = []           # {person, item, time, label}
 var meals: Array = []          # tepsisinden yiyenler [yolcu, koltuk sırası, kalan sn]
 var money := 0                 # bahşişler: makinistin kendi kazancı
@@ -41,6 +44,7 @@ func update(delta: float, driving: bool = true, moving: bool = true) -> void:
 		return
 	for order: Dictionary in list.duplicate():
 		order["time"] -= delta
+		order["age"] += delta
 		if order["time"] <= 0.0:
 			_remove(order)
 			expired.emit(order["item"])
@@ -69,6 +73,9 @@ func create_order(item: String = "") -> Dictionary:
 		return {}
 	var chosen = candidates.pick_random()
 	if item == "":
+		if beds != null and beds.wants(chosen):
+			item = "yatak"
+	if item == "":
 		var menu: Array = (Goods.SOLD_RICH if chosen.rich else Goods.SOLD).filter(func(id): return train.unlocked(id))
 		item = menu.pick_random()
 	var place: int = train.seats.find(chosen.seat)
@@ -79,7 +86,7 @@ func create_order(item: String = "") -> Dictionary:
 	var text := "%s istiyorum!" % Goods.ITEMS[item]["name"]
 	var label := U.label(chosen.head, text, Vector3(0, 0.4, 0), 0.0024, Vector3.ZERO, Color(1.0, 0.86, 0.2))
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	var order := {"person": chosen, "item": item, "time": patience * (1.3 if train.has("koltuk") else 1.0), "label": label}
+	var order := {"person": chosen, "item": item, "time": patience * (1.3 if train.has("koltuk") else 1.0), "label": label, "age": 0.0}
 	chosen.order = order
 	list.append(order)
 	_ding.play()
@@ -93,10 +100,19 @@ func cancel_for(person) -> void:
 		_remove(person.order)
 
 
-## Siparişi teslim eder: [kasaya giren, bahşiş]. Çabuk getirirsen bahşiş var.
+## Yalnız VIP yolcu bahşiş bırakır; ne kadar çabuk olursan o kadar çok.
+static func tip_for(order: Dictionary) -> int:
+	if order["person"].rich:
+		for step: Array in TIPS:
+			if float(order["age"]) <= float(step[0]):
+				return step[1]
+	return 0
+
+
+## Siparişi teslim eder: [kasaya giren, bahşiş].
 func deliver(order: Dictionary) -> Array:
 	var price := Goods.price(order["item"], order["person"].rich)
-	var tip := roundi(price * 0.5) if float(order["time"]) > patience * 0.5 else 0
+	var tip := tip_for(order)
 	sold += price
 	money += tip
 	delivered += 1
@@ -146,4 +162,6 @@ func summary() -> String:
 	for order in list:
 		var t := int(order["time"])
 		text += "\n%s  %d:%02d" % [describe(order), t / 60, t % 60]
+		if tip_for(order) > 0:
+			text += "  bahşiş %d" % tip_for(order)
 	return text

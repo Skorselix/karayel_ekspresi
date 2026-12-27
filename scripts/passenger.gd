@@ -37,6 +37,10 @@ var dest := 0                # ineceği durağın numarası
 var rail_train = null         # trende vagonlar arası yürürken
 var rail_pos := Vector2.ZERO  # (x, trenin burnundan uzaklık)
 
+var rail_y := 1.2             # bastığı zemin (üst katta daha yüksek)
+var _climb_to := 1.2
+var sleeping := false         # yatakta uyuyor
+var bunk := -1                # ayrılan yatak (yoksa -1)
 var _rail_path: Array[Vector2] = []
 var _heading := 0.0
 var _legs: Array = []         # [kalça, diz]
@@ -299,9 +303,17 @@ func walk_rail(train, from: Vector2, points: Array, speed: float, done: Callable
 	_sit_goal = 0.0
 
 
+## Merdivenden y yüksekliğine çıkar ya da iner.
+func climb(y: float, done: Callable) -> void:
+	_climb_to = y
+	_done = done
+
+
 ## Koltuğuna geri döndüğünde.
 func leave_rail() -> void:
 	rail_train = null
+	rail_y = 1.2
+	_climb_to = 1.2
 	_rail_path.clear()
 	position = seat["pos"]
 	rotation = Vector3.ZERO
@@ -315,6 +327,19 @@ func get_up() -> void:
 
 func sit_down() -> void:
 	_sit_goal = 1.0
+
+
+## Yatağa uzanır: başı arkaya gelir.
+func lie_down() -> void:
+	sleeping = true
+	_heading = 0.0
+	_fall = 0.001
+	_fall_dir = 1.0
+	_rising = false
+
+
+func wake_up() -> void:
+	_rising = true
 
 
 ## Tren içinde bir noktaya dönüp bakar (silah doğrultan hırsız).
@@ -481,6 +506,7 @@ const DUCK := 64
 const CASE := 128
 const EAT := 256
 const RIDE := 512
+const SLEEP := 1024
 
 
 ## parent: 0.. vagon numarası, -1 dünya. Trende yürüyenler (hırsız) raylı konumla gider.
@@ -489,7 +515,7 @@ func net_state(parent: int) -> Array:
 	if (is_walking() and _delay <= 0.0 and _sit <= 0.0 and _fall <= 0.0) or (mounted and gallop > 0.3):
 		bits |= MOVING
 	for pair: Array in [[armed_now, ARMED], [hands_up, HANDS], [cuffed, CUFFS], [has_loot, LOOT], [facing_player, FACING],
-			[duck_goal and duck_in <= 0.0, DUCK], [_case != null, CASE], [eating, EAT], [mounted, RIDE]]:
+			[duck_goal and duck_in <= 0.0, DUCK], [_case != null, CASE], [eating, EAT], [mounted, RIDE], [sleeping, SLEEP]]:
 		if pair[0]:
 			bits |= pair[1]
 	var load_kind := ""
@@ -497,7 +523,7 @@ func net_state(parent: int) -> Array:
 		load_kind = "komur" if _load.position.y > 0.5 else "koli"
 	return [parent, position.snappedf(0.01), rotation.snappedf(0.01), rail_train != null, rail_pos.snappedf(0.01), snappedf(_heading, 0.01),
 			bits, _sit_goal, snappedf(_fall, 0.05), _fall_dir, _marker.text if _marker != null else "",
-			_marker.modulate if _marker != null else Color.WHITE, status, order.get("item", ""), load_kind, shots]
+			_marker.modulate if _marker != null else Color.WHITE, status, order.get("item", ""), load_kind, shots, snappedf(rail_y, 0.02)]
 
 
 func net_apply(s: Array, train) -> void:
@@ -526,6 +552,8 @@ func net_apply(s: Array, train) -> void:
 	facing_player = bits & FACING != 0
 	duck_goal = bits & DUCK != 0
 	eating = bits & EAT != 0
+	sleeping = bits & SLEEP != 0
+	_net_lift = s[16]
 	if (bits & RIDE != 0) != mounted:
 		ride(bits & RIDE != 0)
 	if (bits & CASE != 0) != (_case != null):
@@ -644,11 +672,18 @@ func _process(delta: float) -> void:
 			rotation = Vector3(_fall_dir * PI / 2.0 * k, lerp_angle(rotation.y, 0.0, minf(delta * 6.0, 1.0)) if _to != _from else rotation.y, 0)
 		if _rising and _fall <= 0.0:
 			_rising = false
-			position = _from
-			rotation = Vector3.ZERO
-			sit_down()
+			if rail_train == null:      # yataktan kalkanı beds.gd yürütür
+				position = _from
+				rotation = Vector3.ZERO
+				sit_down()
 	elif _delay > 0.0:
 		_delay -= delta
+	elif rail_train != null and _climb_to != rail_y:
+		moving = true
+		_stride += delta * 5.0
+		rail_y = move_toward(rail_y, _climb_to, delta * 1.3)
+		if rail_y == _climb_to:
+			_finish()
 	elif not _path.is_empty() or not _rail_path.is_empty():
 		if _sit > 0.0:
 			_sit = move_toward(_sit, 0.0, delta * 2.2)   # önce ayağa kalk
@@ -666,7 +701,7 @@ func _process(delta: float) -> void:
 		moving = true
 		_stride += delta * (4.0 + gallop)
 	if rail_train != null:
-		var xf: Transform3D = rail_train.walker_transform(rail_pos.x, rail_pos.y, 1.2)
+		var xf: Transform3D = rail_train.walker_transform(rail_pos.x, rail_pos.y, rail_y)
 		var lean := _tilt()
 		global_transform = xf * Transform3D(Basis(Vector3.UP, _heading), Vector3(0, 0.13 * lean, 0)) \
 				* Transform3D(Basis(Vector3.RIGHT, _fall_dir * PI / 2.0 * lean), Vector3.ZERO)
@@ -835,7 +870,13 @@ func _pose(moving: bool) -> void:
 		(_legs[0][1] as Node3D).rotation.x -= bend + 0.35 * k
 		(_legs[1][0] as Node3D).rotation.x += bend * 0.4
 		(_legs[1][1] as Node3D).rotation.x -= bend * 0.8
-		if status == "wounded":      # yarasını tutar
+		if sleeping:      # sırtüstü, kollar iki yanda
+			for limb: Array in _legs:
+				(limb[0] as Node3D).rotation.x = 0.0
+				(limb[1] as Node3D).rotation.x = 0.0
+			(_arms[0] as Node3D).rotation = Vector3(0.12, 0, -0.08) * k
+			(_arms[1] as Node3D).rotation = Vector3(0.12, 0, 0.08) * k
+		elif status == "wounded":      # yarasını tutar
 			(_arms[0] as Node3D).rotation = Vector3(0.95, 0, 0.5) * k
 			(_arms[1] as Node3D).rotation = Vector3(0.9 + sin(_time * 2.2) * 0.06, 0, -0.5) * k
 		else:

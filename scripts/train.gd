@@ -124,6 +124,10 @@ var load_rows := {}               # yük tablosu: sigorta -> yazı
 var load_title: Label3D
 var load_sum: Label3D
 var cargo := {}                   # yük vagonundaki iş {name, weight, kind}
+var deck: Node3D                 # VIP salonunun üstündeki yataklı kat
+var deck_hang = null             # vinçteyken kayması
+var deck_walk: Array[Rect2] = []
+var bed_nodes: Array = []        # {durum: düğüm}
 var cargo_node: Node3D
 var cargo_blocks: Array[Rect2] = []
 var shovels := SHOVELS            # kabinde asılı duranlar
@@ -314,6 +318,11 @@ func refresh_kit() -> void:
 	kit = kit.filter(func(k): return is_instance_valid(k[0]))
 	for entry: Array in kit:
 		entry[0].visible = _shown(entry[1])
+	if deck != null:
+		if has("yatak"):
+			deck_hang = null
+			deck.position = Vector3.ZERO
+		deck.visible = has("yatak") or deck_hang != null
 	shelf["ham_tost"] = fridge_place if has("buzdolabi") else cupboard_place
 	for id: String in count:
 		if shelf.has(id):
@@ -322,6 +331,32 @@ func refresh_kit() -> void:
 		fuse_nodes[id].visible = fuses.has(id)
 	for id: String in fault_nodes:
 		fault_nodes[id].visible = not id.begins_with("k") or not id.substr(1).is_valid_int() or int(id.substr(1)) < joints.size()
+
+
+func car_of(id: String) -> Dictionary:
+	for c in cars:
+		if c.get("id", "") == id:
+			return c
+	return {}
+
+
+## Yataklı katın ortasının trenin burnuna uzaklığı.
+func deck_s() -> float:
+	return _car_center(deck.get_parent()) if deck != null else 0.0
+
+
+func hang_deck(at: Vector3) -> void:
+	if deck != null:
+		deck_hang = at
+		deck.position = at
+		deck.visible = true
+
+
+## Yatağın görünüşü: hazir (ayrildi), dolu, kirli, bos
+func show_bed(i: int, state: String) -> void:
+	if i < bed_nodes.size():
+		for id: String in bed_nodes[i]:
+			bed_nodes[i][id].visible = id == ("hazir" if state == "ayrildi" else state)
 
 
 func has_wagon(id: String) -> bool:

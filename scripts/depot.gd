@@ -322,14 +322,14 @@ func return_sack() -> void:
 func take_crate(id: String, player) -> void:
 	# Yanda taşınan malzeme (şarjör, ilk yardım, cıvata...) önce üstünü doldurur
 	var unit: int = Goods.COST[id]
-	if Goods.POCKET.has(id) and player.haul.is_empty() and player.can_carry(id) and player.pocket[id] < Goods.POCKET[id]:
-		var want: int = mini(Goods.POCKET[id] - player.pocket[id], maxi(day.cash, 0) / unit)
+	if Goods.POCKET.has(id) and player.haul.is_empty() and player.can_carry(id) and player.room_for(id) > 0:
+		var want: int = mini(player.room_for(id), maxi(day.cash, 0) / unit)
 		if want <= 0:
 			day.notify("Trenin kasasında para kalmadı! Yolculara satış yap.", 4.0)
 			return
 		player.pocket[id] += want
 		day.pay_cash(want * unit, Goods.ITEMS[id]["name"])
-		day.notify("Yanına aldın: %d %s (kasadan %d kr). Bir daha basarsan trene koli taşırsın." % [want, Goods.ITEMS[id]["low"], want * unit], 4.0)
+		day.notify("Yanına aldın: %d %s (kasadan %d kr). Gözlerin dolunca trene koli taşırsın." % [want, Goods.ITEMS[id]["low"], want * unit], 4.0)
 		return
 	if player.haul.has("komur") or player.haul.size() >= CARRY_CRATES:
 		day.notify("Ellerin dolu. Önce bunu bırak (Q: geri koy).")

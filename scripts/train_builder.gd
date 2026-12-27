@@ -16,6 +16,9 @@ const BAR_LENGTH := 11.0
 const FLAT_LENGTH := 10.0
 const DOOR_Z := 5.9         # yan biniş kapılarının vagon ortasına uzaklığı
 const DOOR_WIDTH := 0.92
+const DECK := FLOOR + 2.74          # yataklı katın zemini
+const LADDER_Z := 4.75              # merdivenin VIP vagonunun ortasına uzaklığı
+const BEDS := [Vector2(1.0, -4.3), Vector2(-1.0, -4.3), Vector2(1.0, -1.95), Vector2(-1.0, -1.95), Vector2(1.0, 0.4), Vector2(-1.0, 0.4)]      # (x, z)
 const FIRE_AT := Vector3(-0.5, FLOOR + 1.27, 1.76)      # ocak kapağının üstündeki kömür saati
 
 const BLACK := Color(0.07, 0.07, 0.08)
@@ -1218,9 +1221,12 @@ static func build_wagon(train, car: Node3D, color: Color, number: int, front_gro
 
 	# Çatı ve lambalar
 	var roof := U.mat(Color(0.2, 0.2, 0.22))
-	U.box(car, Vector3(3.15, 0.1, WAGON_LENGTH + 0.1), Vector3(0, FLOOR + 2.5, 0), roof)
-	U.box(car, Vector3(1.8, 0.2, WAGON_LENGTH - 0.5), Vector3(0, FLOOR + 2.65, 0), roof)
-	U.box(car, Vector3(3.0, 0.02, WAGON_LENGTH - 0.1), Vector3(0, FLOOR + 2.44, 0), inner)
+	var cap: Node3D = train.add_kit(U.node(car), "!yatak") if rich else car      # yataklı kat gelince çatı kalkar
+	U.box(cap, Vector3(3.15, 0.1, WAGON_LENGTH + 0.1), Vector3(0, FLOOR + 2.5, 0), roof)
+	U.box(cap, Vector3(1.8, 0.2, WAGON_LENGTH - 0.5), Vector3(0, FLOOR + 2.65, 0), roof)
+	U.box(cap, Vector3(3.0, 0.02, WAGON_LENGTH - 0.1), Vector3(0, FLOOR + 2.44, 0), inner)
+	if rich:
+		_deck(train, car, outer, inner)
 	for z: float in [-3.3, 3.3]:
 		_lamp(train, car, Vector3(0, FLOOR + 2.1, z), 0.95, 5.2, "v%d" % number)
 
@@ -1336,6 +1342,153 @@ static func _rich_seats(train, car: Node3D, number: int) -> void:
 					"table": Vector3(1.05 * side, FLOOR + 0.675, z - 1.12), "fixed": true})
 	for z: float in [-3.3, 3.3]:
 		_chandelier(car, Vector3(0, FLOOR + 2.3, z))
+
+
+## VIP salonunun üstündeki yataklı kat. Zemini DECK'te; merdiven boşluğu sağ arkada.
+static func _deck(train, car: Node3D, outer: Material, inner: Material) -> void:
+	var brass := U.mat(BRASS, 0.35, 0.85)
+	var wood := U.mat(Color(0.3, 0.15, 0.07), 0.4)
+	var rug := U.mat(Color(0.4, 0.05, 0.09), 1.0)
+	var drape := U.mat(Color(0.42, 0.04, 0.09), 1.0)
+	var half := WAGON_LENGTH / 2.0 - 0.15
+	var from := LADDER_Z - 0.5
+	var to := LADDER_Z + 0.5
+	# Salondan görünen merdiven
+	var steps: Node3D = train.add_kit(U.node(car), "yatak")
+	for z: float in [-0.24, 0.24]:
+		U.box(steps, Vector3(0.05, 3.55, 0.05), Vector3(1.02, FLOOR + 1.72, LADDER_Z + z), brass, Vector3(0, 0, -0.2))
+	for i in 11:
+		var y := 0.18 + i * 0.27
+		U.box(steps, Vector3(0.13, 0.035, 0.48), Vector3(0.7 + y * 0.2, FLOOR + y, LADDER_Z), wood)
+	var low := _interact(train, car, Vector3(0.95, FLOOR + 1.35, LADDER_Z), 0.5, "ladder")
+	low["needs"] = "yatak"
+
+	var deck := U.node(car)
+	train.deck = deck
+	var base := DECK - 0.15
+	U.box(deck, Vector3(3.0, 0.28, from + half), Vector3(0, base, (from - half) / 2.0), wood)
+	U.box(deck, Vector3(2.0, 0.28, to - from), Vector3(-0.5, base, LADDER_Z), wood)
+	U.box(deck, Vector3(0.1, 0.28, to - from), Vector3(1.45, base, LADDER_Z), wood)
+	U.box(deck, Vector3(3.0, 0.28, half - to), Vector3(0, base, (to + half) / 2.0), wood)
+	U.box(deck, Vector3(2.96, 0.02, from + half), Vector3(0, base - 0.145, (from - half) / 2.0), inner)
+	U.box(deck, Vector3(0.95, 0.012, half * 2.0 - 0.2), Vector3(0, DECK, 0), rug)
+	for side: float in [-1.0, 1.0]:
+		U.box(deck, Vector3(0.05, 1.03, half * 2.0), Vector3(1.49 * side, DECK + 0.235, 0), outer)
+		U.box(deck, Vector3(0.03, 0.75, half * 2.0), Vector3(1.45 * side, DECK + 0.375, 0), inner)
+		_glass(deck, Vector3(0.015, 0.8, half * 2.0), Vector3(1.47 * side, DECK + 1.15, 0))
+		U.box(deck, Vector3(0.05, 0.5, half * 2.0), Vector3(1.49 * side, DECK + 1.8, 0), outer)
+		U.box(deck, Vector3(0.03, 0.5, half * 2.0), Vector3(1.45 * side, DECK + 1.8, 0), inner)
+		U.box(deck, Vector3(0.02, 0.05, half * 2.0), Vector3(1.525 * side, DECK + 0.62, 0), brass)
+		U.box(deck, Vector3(0.02, 0.04, half * 2.0), Vector3(1.525 * side, DECK - 0.24, 0), brass)
+		U.label(deck, "YATAKLI VAGON", Vector3(1.56 * side, DECK + 0.32, 0), 0.012, Vector3(0, PI / 2 * side, 0), BRASS)
+		for i in 9:
+			U.box(deck, Vector3(0.08, 0.82, 0.2), Vector3(1.47 * side, DECK + 1.15, -half + 0.1 + i * (half * 2.0 - 0.2) / 8.0), outer)
+	for end: float in [-1.0, 1.0]:
+		U.box(deck, Vector3(3.02, 2.35, 0.08), Vector3(0, DECK + 0.89, half * end), outer)
+		U.box(deck, Vector3(2.9, 2.0, 0.02), Vector3(0, DECK + 1.02, (half - 0.05) * end), inner)
+	var roof := U.mat(Color(0.2, 0.2, 0.22))
+	U.box(deck, Vector3(3.15, 0.1, half * 2.0 + 0.15), Vector3(0, DECK + 2.09, 0), roof)
+	U.box(deck, Vector3(1.8, 0.16, half * 2.0 - 0.4), Vector3(0, DECK + 2.21, 0), roof)
+	U.box(deck, Vector3(2.96, 0.02, half * 2.0 - 0.1), Vector3(0, DECK + 2.03, 0), U.mat(CREAM))
+	for z: float in [-3.1, 2.6]:
+		_lamp(train, deck, Vector3(0, DECK + 1.68, z), 0.8, 4.2, "v3")
+	# Merdiven boşluğunun korkuluğu
+	for z: float in [from, to]:
+		U.box(deck, Vector3(0.9, 0.04, 0.04), Vector3(0.98, DECK + 0.85, z), brass)
+		for x: float in [0.55, 0.98, 1.4]:
+			U.box(deck, Vector3(0.035, 0.85, 0.035), Vector3(x, DECK + 0.42, z), brass)
+	var high := _interact(train, deck, Vector3(0.85, DECK + 0.25, LADDER_Z), 0.5, "ladder")
+	high["needs"] = "yatak"
+	high["deck"] = true
+	# Yataklar: ahşap karyola, bölmeler, perdeler
+	for i in BEDS.size():
+		var at: Vector2 = BEDS[i]
+		var side := signf(at.x)
+		var n := U.node(deck, Vector3(at.x, DECK, at.y))
+		U.box(n, Vector3(0.88, 0.2, 2.06), Vector3(0, 0.22, 0), wood)
+		for z: float in [-1.02, 1.02]:
+			U.box(n, Vector3(0.88, 0.62 if z < 0.0 else 0.95, 0.06), Vector3(0, 0.31 if z < 0.0 else 0.47, z), wood)
+			for x: float in [-0.42, 0.42]:
+				U.sphere(n, 0.045, Vector3(x, 0.66 if z < 0.0 else 0.99, z), brass)
+		U.box(n, Vector3(0.9, 1.75, 0.04), Vector3(0.0, 0.87, 1.13), inner)
+		U.box(n, Vector3(0.05, 1.5, 0.22), Vector3(-0.42 * side, 1.05, 1.0), drape)
+		U.box(n, Vector3(0.05, 1.5, 0.22), Vector3(-0.42 * side, 1.05, -1.0), drape)
+		U.cyl(n, 0.012, 2.2, Vector3(-0.42 * side, 1.8, 0), brass, Vector3(PI / 2, 0, 0), -1.0, 6)
+		U.sphere(n, 0.05, Vector3(0.36 * side, 1.35, 1.04), U.glow(Color(1.0, 0.78, 0.42), 1.4))
+		var white := U.mat(Color(0.93, 0.92, 0.88), 1.0)
+		var warm := U.mat(Color(0.45, 0.07, 0.12), 1.0)
+		var stained := U.mat(Color(0.7, 0.66, 0.55), 1.0)
+		var ticking := U.mat(Color(0.72, 0.68, 0.58), 1.0)
+		var looks := {}
+		for id: String in ["hazir", "dolu", "kirli", "bos"]:
+			looks[id] = U.node(n)
+			U.box(looks[id], Vector3(0.8, 0.16, 1.94), Vector3(0, 0.4, 0), ticking if id == "bos" else (stained if id == "kirli" else white))
+		for k in 6:      # çizgili döşek
+			U.box(looks["bos"], Vector3(0.03, 0.005, 1.94), Vector3(-0.33 + k * 0.132, 0.482, 0), U.mat(Color(0.25, 0.32, 0.45), 1.0))
+		U.box(looks["bos"], Vector3(0.5, 0.1, 0.3), Vector3(0, 0.53, 0.76), ticking)
+		for id: String in ["hazir", "dolu"]:
+			U.sphere(looks[id], 0.2, Vector3(0, 0.52, 0.78), white).scale = Vector3(1.45, 0.42, 0.85)
+		U.box(looks["hazir"], Vector3(0.84, 0.06, 1.3), Vector3(0, 0.5, -0.32), warm)
+		U.box(looks["hazir"], Vector3(0.85, 0.065, 0.2), Vector3(0, 0.505, 0.33), white)
+		U.box(looks["dolu"], Vector3(0.84, 0.3, 1.42), Vector3(0, 0.6, -0.26), warm)
+		U.box(looks["dolu"], Vector3(0.5, 0.2, 0.34), Vector3(0, 0.78, -0.82), warm)      # ayakların tümseği
+		U.box(looks["dolu"], Vector3(0.85, 0.305, 0.14), Vector3(0, 0.6, 0.47), white)
+		U.sphere(looks["kirli"], 0.2, Vector3(0.12, 0.52, 0.7), stained).scale = Vector3(1.3, 0.42, 0.9)
+		for k in 7:      # buruşuk çarşaf ve battaniye
+			U.box(looks["kirli"], Vector3(0.5, 0.05, 0.16), Vector3(0.1 * sin(k * 2.1), 0.5, -0.8 + k * 0.17), stained if k % 2 else warm, Vector3(0.2 * sin(k * 1.7), 0.5 * cos(k * 2.3), 0.15 * sin(k)))
+		for id: String in looks:
+			U.bake(looks[id])
+			looks[id].visible = id == "hazir"
+		train.bed_nodes.append(looks)
+		var entry := _interact(train, n, Vector3(-0.12 * side, 0.6, 0), 0.75, "bed")
+		entry["index"] = i
+		entry["needs"] = "yatak"
+		entry["deck"] = true
+	# Arka taraf: iki berjer, çarşaf dolabı, lavabo, ayna
+	var velvet := U.mat(Color(0.1, 0.2, 0.32), 0.95)
+	_armchair(deck, Vector3(0.98, DECK, 2.5), velvet)
+	_side_table(deck, Vector3(1.12, DECK, 1.85))
+	U.box(deck, Vector3(0.5, 1.6, 1.0), Vector3(-1.18, DECK + 0.8, 2.3), wood)
+	for z: float in [2.06, 2.54]:
+		U.box(deck, Vector3(0.02, 1.45, 0.44), Vector3(-0.92, DECK + 0.82, z), inner)
+		U.sphere(deck, 0.025, Vector3(-0.9, DECK + 0.8, z + (0.17 if z < 2.3 else -0.17)), brass)
+	U.box(deck, Vector3(0.5, 0.06, 0.8), Vector3(-1.18, DECK + 0.8, 3.7), U.mat(Color(0.93, 0.92, 0.9), 0.2))
+	U.box(deck, Vector3(0.44, 0.76, 0.72), Vector3(-1.2, DECK + 0.4, 3.7), wood)
+	U.sphere(deck, 0.17, Vector3(-1.14, DECK + 0.86, 3.7), U.mat(Color(0.95, 0.95, 0.95), 0.1)).scale = Vector3(1, 0.4, 1.2)
+	U.cyl(deck, 0.27, 0.03, Vector3(-1.4, DECK + 1.35, 3.7), brass, Vector3(0, 0, PI / 2), -1.0, 20)
+	U.cyl(deck, 0.24, 0.035, Vector3(-1.395, DECK + 1.35, 3.7), U.mat(Color(0.65, 0.72, 0.78), 0.05, 0.9), Vector3(0, 0, PI / 2), -1.0, 20)
+	var middle: float = train._car_center(car)
+	train.deck_walk.append(Rect2(-0.52, middle - half + 0.1, 1.04, half * 2.0 - 0.2))
+	train.deck_walk.append(Rect2(-1.3, middle + to + 0.1, 2.6, half - to - 0.2))
+
+
+## Depodaki kollu çamaşır teknesi.
+static func _washer(train, car: Node3D, at: Vector3) -> void:
+	var n: Node3D = train.add_kit(U.node(car, at), "camasir")
+	var plank := U.mat(Color(0.5, 0.33, 0.18), 0.85)
+	var iron := U.mat(IRON, 0.5, 0.5)
+	var brass := U.mat(BRASS, 0.35, 0.85)
+	for i in 14:      # fıçı tahtaları
+		var a := TAU * i / 14.0
+		U.box(n, Vector3(0.035, 0.52, 0.15), Vector3(cos(a) * 0.3, 0.52, sin(a) * 0.3), plank, Vector3(0, -a, 0))
+	for y: float in [0.36, 0.7]:
+		U.cyl(n, 0.325, 0.035, Vector3(0, y, 0), iron)
+	U.cyl(n, 0.28, 0.03, Vector3(0, 0.66, 0), U.mat(Color(0.7, 0.82, 0.9), 0.1))
+	for i in 9:
+		U.sphere(n, 0.045 + 0.012 * (i % 3), Vector3(cos(i * 2.4) * 0.17, 0.69, sin(i * 2.4) * 0.17), U.mat(Color(0.95, 0.97, 1.0), 0.3))
+	for i in 3:
+		var a := TAU * i / 3.0
+		U.box(n, Vector3(0.05, 0.3, 0.05), Vector3(cos(a) * 0.25, 0.14, sin(a) * 0.25), plank)
+	U.box(n, Vector3(0.07, 0.75, 0.07), Vector3(-0.2, 1.05, -0.36), plank)      # sıkma merdaneleri
+	U.box(n, Vector3(0.07, 0.75, 0.07), Vector3(-0.2, 1.05, 0.36), plank)
+	for y: float in [1.18, 1.32]:
+		U.cyl(n, 0.06, 0.66, Vector3(-0.2, y, 0), U.mat(Color(0.86, 0.8, 0.68), 0.7), Vector3(PI / 2, 0, 0))
+	U.cyl(n, 0.16, 0.025, Vector3(-0.2, 1.32, 0.43), iron, Vector3(PI / 2, 0, 0), -1.0, 16)
+	U.cyl(n, 0.018, 0.12, Vector3(-0.1, 1.42, 0.49), brass, Vector3(PI / 2, 0, 0), -1.0, 8)
+	U.box(n, Vector3(0.04, 0.5, 0.3), Vector3(0.12, 0.88, 0.02), U.mat(Color(0.62, 0.65, 0.68), 0.35, 0.7), Vector3(0, 0, -0.35))      # tahta rende
+	U.label(n, "ÇAMAŞIR", Vector3(-0.32, 1.62, 0), 0.0024, Vector3(0, PI / 2, 0), CREAM)
+	var entry := _interact(train, car, at + Vector3(0.1, 0.85, 0), 0.45, "washer")
+	entry["needs"] = "camasir"
 
 
 static func _chandelier(car: Node3D, at: Vector3) -> void:
@@ -1995,6 +2148,7 @@ static func build_storage(train, car: Node3D, front_group: String, rear_group: S
 		U.box(car, Vector3(0.14, 0.04, 0.8), Vector3(1.0 + 0.16 * (k % 3), FLOOR + 0.04 + 0.05 * (k / 3), 2.1), U.mat(Color(0.55, 0.37, 0.2), 0.95))
 	_cash_box(train, car, Vector3(-1.08, FLOOR + 0.88, 3.05))
 	_trash_bin(train, car, Vector3(1.08, FLOOR, 4.42))
+	_washer(train, car, Vector3(-1.08, FLOOR, 1.05))
 
 	_megaphone(train, car, half)
 	_tail(train, car, half)

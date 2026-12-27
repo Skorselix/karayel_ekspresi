@@ -914,6 +914,198 @@ class Rails extends Game:
 			c.draw_line(mouse - hand.orthogonal() * 30.0, mouse + hand.orthogonal() * 30.0, STEEL, 26.0, true)
 
 
+# ---------------------------------------------------------------- çarşaf yıkama: tekneyi çevir, merdaneden geçir
+
+class Wash extends Game:
+	const TUB := Vector2(265, 250)
+	const CRANK := Vector2(605, 215)
+	const TURNS := 6.0
+	const WRING := 4.0
+	var washed := 0.0
+	var wrung := 0.0
+	var turn := 0.0
+	var _spots: Array = []
+
+	func start() -> void:
+		hint = "Kolu çevir: çarşaflar temizlensin"
+		for i in 16:
+			_spots.append([Vector2.from_angle(i * 2.4) * (24.0 + 6.5 * i), 8.0 + rng.randf() * 11.0])
+
+	func _at() -> Vector2:
+		return TUB if washed < TURNS else CRANK
+
+	func press(_a: Vector2) -> void:
+		grab_turn(_at())
+
+	func move(_a: Vector2) -> void:
+		if not down:
+			return
+		var step := absf(turned(_at()))
+		turn += step * TAU
+		if washed < TURNS:
+			washed = minf(washed + step, TURNS)
+			if washed >= TURNS:
+				hint = "Şimdi merdaneyi çevir: suyunu sık"
+				turn = 0.0
+				grab_turn(CRANK)
+		else:
+			wrung += step
+			if wrung >= WRING:
+				done = true
+
+	func draw(c: Board) -> void:
+		var share := washed / TURNS
+		c.draw_rect(Rect2(Vector2.ZERO, SIZE), Color(0.3, 0.2, 0.12))
+		for i in 9:
+			c.draw_line(Vector2(0, 52 * i), Vector2(SIZE.x, 52 * i), Color(0.22, 0.14, 0.08), 3.0)
+		# tekne
+		c.draw_circle(TUB, 205, Color(0.42, 0.27, 0.14))
+		c.draw_arc(TUB, 198, 0, TAU, 60, IRON, 7.0, true)
+		c.draw_circle(TUB, 182, Color(0.55, 0.72, 0.82).lerp(Color(0.42, 0.4, 0.32), sin(share * PI) * 0.8))
+		if washed < TURNS:
+			c.draw_set_transform(TUB, turn * 0.5)
+			var cloth := PackedVector2Array()
+			for i in 18:
+				cloth.append(Vector2.from_angle(TAU * i / 18.0) * (128.0 + 20.0 * sin(i * 2.0 + turn)))
+			c.draw_colored_polygon(cloth, Color(0.74, 0.7, 0.58).lerp(Color(0.97, 0.97, 0.95), share))
+			for i in 7:
+				c.draw_arc(Vector2.from_angle(i * 0.9) * 55.0, 34, i, i + 1.6, 12, Color(0.6, 0.58, 0.5, 0.6), 3.0, true)
+			for spot: Array in _spots:
+				c.draw_circle(spot[0], spot[1] * (1.0 - share), Color(0.42, 0.3, 0.16, 0.85))
+			c.draw_set_transform(Vector2.ZERO)
+		for i in 22:      # köpük
+			var a := i * 1.7 + turn * 0.3
+			c.draw_circle(TUB + Vector2.from_angle(a) * (110.0 + 62.0 * absf(sin(i * 5.1))), 6.0 + 9.0 * absf(sin(i * 3.3)), Color(1, 1, 1, 0.55 * minf(share * 4.0, 1.0)))
+		if washed < TURNS:
+			var hand := TUB + Vector2.from_angle(turn) * 120.0
+			c.draw_line(TUB, hand, Color(0.36, 0.22, 0.1), 17.0, true)
+			c.draw_circle(TUB, 17, IRON)
+			c.draw_circle(hand, 21, BRASS)
+			c.ring(TUB, 216, share)
+		# merdane
+		c.draw_rect(Rect2(500, 95, 26, 320), Color(0.36, 0.22, 0.1))
+		c.draw_rect(Rect2(690, 95, 26, 320), Color(0.36, 0.22, 0.1))
+		if washed >= TURNS:
+			var k := wrung / WRING
+			c.draw_rect(Rect2(545, 215 - 170 * (1.0 - k), 125, 170 * (1.0 - k)), Color(0.85, 0.9, 0.93))
+			c.draw_rect(Rect2(540, 235, 135, 175 * k), Color(0.97, 0.97, 0.95))
+			for i in 5:
+				if down:
+					c.draw_line(Vector2(555 + i * 25, 262 + fmod(turn * 30.0 + i * 37, 120.0)), Vector2(555 + i * 25, 274 + fmod(turn * 30.0 + i * 37, 120.0)), Color(0.6, 0.8, 0.95, 0.9), 4.0)
+		for y: float in [198.0, 232.0]:
+			c.draw_rect(Rect2(522, y - 17, 172, 34), Color(0.8, 0.72, 0.56))
+			c.draw_rect(Rect2(522, y - 5, 172, 6), Color(0.9, 0.84, 0.7))
+		if washed >= TURNS:
+			var hand := CRANK + Vector2.from_angle(turn) * 72.0
+			c.draw_circle(CRANK, 22, IRON)
+			c.draw_line(CRANK, hand, STEEL, 13.0, true)
+			c.draw_circle(hand, 19, BRASS)
+			c.ring(CRANK, 105, wrung / WRING)
+
+
+# ---------------------------------------------------------------- yatak yapma: çarşafı ger, yastık, battaniye
+
+class MakeBed extends Game:
+	const BED := Rect2(150, 95, 480, 290)
+	var corners: Array = []      # çarşafın köşeleri {at, goal, set}
+	var pillow := {"at": Vector2(700, 110), "set": false}
+	var blanket := {"at": 650.0, "set": false}
+	var held = null
+
+	func start() -> void:
+		hint = "Çarşafın dört köşesini yatağın köşelerine ger"
+		var middle := BED.get_center()
+		var goals := [BED.position, Vector2(BED.end.x, BED.position.y), BED.end, Vector2(BED.position.x, BED.end.y)]
+		for i in 4:
+			corners.append({"at": middle + (goals[i] - middle) * 0.42 + Vector2(rng.randf_range(-22, 22), rng.randf_range(-18, 18)), "goal": goals[i], "set": false})
+
+	func _stretched() -> bool:
+		return corners.all(func(q): return q["set"])
+
+	func press(at: Vector2) -> void:
+		held = null
+		if not _stretched():
+			for q: Dictionary in corners:
+				if not q["set"] and at.distance_to(q["at"]) < 38.0:
+					held = q
+		elif not pillow["set"]:
+			if at.distance_to(pillow["at"]) < 75.0:
+				held = pillow
+		elif absf(at.x - float(blanket["at"])) < 60.0:
+			held = blanket
+
+	func move(at: Vector2) -> void:
+		if held == null:
+			return
+		if is_same(held, blanket):
+			blanket["at"] = clampf(at.x, 285.0, 650.0)
+			if blanket["at"] <= 300.0:
+				blanket["set"] = true
+				done = true
+		else:
+			held["at"] = at
+
+	func release(at: Vector2) -> void:
+		if held == null:
+			return
+		if is_same(held, pillow):
+			if at.distance_to(Vector2(215, 240)) < 85.0:
+				pillow["at"] = Vector2(215, 240)
+				pillow["set"] = true
+				hint = "Battaniyeyi ucundan tutup yastığa doğru çek"
+		elif not is_same(held, blanket) and at.distance_to(held["goal"]) < 45.0:
+			held["at"] = held["goal"]
+			held["set"] = true
+			if _stretched():
+				hint = "Yastığı başucuna koy"
+		held = null
+
+	func draw(c: Board) -> void:
+		c.draw_rect(Rect2(Vector2.ZERO, SIZE), Color(0.33, 0.06, 0.09))
+		for i in 12:
+			c.draw_line(Vector2(i * 72, 0), Vector2(i * 72, SIZE.y), Color(0.38, 0.09, 0.12), 8.0)
+		c.draw_rect(BED.grow(20), Color(0.27, 0.14, 0.06))
+		c.draw_rect(Rect2(BED.position - Vector2(38, 24), Vector2(24, BED.size.y + 48)), Color(0.36, 0.19, 0.08))
+		c.draw_rect(BED, Color(0.76, 0.72, 0.62))
+		for i in 11:
+			c.draw_line(BED.position + Vector2(0, 14 + i * 26), BED.position + Vector2(BED.size.x, 14 + i * 26), Color(0.3, 0.38, 0.52), 4.0)
+		var points := PackedVector2Array()
+		for i in 4:      # kenarlar gerilmedikçe içe çöker
+			var a: Vector2 = corners[i]["at"]
+			var b: Vector2 = corners[(i + 1) % 4]["at"]
+			var slack := 0.0 if corners[i]["set"] and corners[(i + 1) % 4]["set"] else 0.18
+			for k in 6:
+				var t := k / 6.0
+				points.append(a.lerp(b, t).lerp(BED.get_center(), slack * sin(t * PI)))
+		c.draw_colored_polygon(points, Color(0.96, 0.96, 0.93))
+		points.append(points[0])
+		c.draw_polyline(points, Color(0.78, 0.78, 0.74), 3.0, true)
+		if not _stretched():
+			for i in 4:
+				c.draw_line(corners[i]["at"], BED.get_center(), Color(0.85, 0.85, 0.82), 3.0, true)
+			for q: Dictionary in corners:
+				if not q["set"]:
+					c.draw_arc(q["goal"], 20, 0, TAU, 24, Color(1.0, 0.85, 0.4, 0.8), 3.0, true)
+					c.draw_circle(q["at"], 13, BRASS)
+		if _stretched() and pillow["set"]:
+			var x: float = blanket["at"]
+			c.draw_rect(Rect2(x, BED.position.y - 8, BED.end.x + 12 - x, BED.size.y + 16), Color(0.45, 0.07, 0.12))
+			c.draw_rect(Rect2(x, BED.position.y - 8, 34, BED.size.y + 16), Color(0.93, 0.92, 0.88))
+			for i in 5:
+				c.draw_line(Vector2(x + 34, 130 + i * 55), Vector2(BED.end.x + 10, 130 + i * 55), Color(0.55, 0.13, 0.18), 4.0)
+			if not blanket["set"]:
+				c.draw_line(Vector2(x - 12, 240), Vector2(x - 60, 240), BRASS, 5.0, true)
+				c.draw_line(Vector2(x - 60, 240), Vector2(x - 42, 226), BRASS, 5.0, true)
+				c.draw_line(Vector2(x - 60, 240), Vector2(x - 42, 254), BRASS, 5.0, true)
+		if _stretched():
+			if not pillow["set"]:
+				c.draw_rect(Rect2(170, 150, 90, 180), Color(1.0, 0.85, 0.4, 0.8), false, 3.0)
+			var p: Vector2 = pillow["at"]
+			c.draw_rect(Rect2(p - Vector2(42, 85), Vector2(84, 170)), Color(0.99, 0.99, 0.97))
+			c.draw_rect(Rect2(p - Vector2(42, 85), Vector2(84, 170)), Color(0.8, 0.8, 0.77), false, 4.0)
+			c.draw_rect(Rect2(p - Vector2(30, 70), Vector2(60, 140)), Color(0.88, 0.88, 0.86), false, 2.0)
+
+
 # ---------------------------------------------------------------- ekran
 
 func setup(_day) -> void:
@@ -940,6 +1132,12 @@ static func make(what: String) -> Game:
 			g = Coil.new()
 			g.title = "MUTFAK ALETİ TAMİRİ"
 			g.hard = part[2] == "1"
+		"camasir":
+			g = Wash.new()
+			g.title = "ÇARŞAFLARI YIKA"
+		"yatak":
+			g = MakeBed.new()
+			g.title = "YATAĞI YAP"
 		"ray":
 			g = Rails.new()
 			g.title = "SÖKÜK RAYI ONAR"

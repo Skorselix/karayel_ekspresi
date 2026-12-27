@@ -13,10 +13,11 @@ const WEIGHT := {"v1": 14, "v2": 14, "valiz": 10, "personel": 14, "depo": 12, "v
 const FUSE_OF := {"vip": "v3", "bar": "v4"}
 const NAME := {"v1": "1. yolcu vagonu", "v2": "2. yolcu vagonu", "valiz": "Valiz vagonu", "personel": "Mutfak vagonu", "depo": "Depo vagonu",
 		"vip": "VIP salonu", "bar": "Bar vagonu", "yuk": "Yük vagonu"}
-const WEIGHT_MORE := {"tender": 4, "zirh": 6}      # trene ağırlık ekleyen yükseltmeler
+const WEIGHT_MORE := {"tender": 4, "zirh": 6, "yatak": 8}      # trene ağırlık ekleyen yükseltmeler
 ## Sigortaların çektiği elektrik.
 const KW := {"fener": 3, "silecek": 1, "kabin": 2, "v1": 3, "v2": 3, "valiz": 1, "personel": 4, "depo": 1, "v3": 5, "v4": 5}
-const KW_MORE := {"buzdolabi": 2, "doner": 1}      # mutfağa takılan elektrikli aletler
+const KW_MORE := {"buzdolabi": 2, "doner": 1, "yatak": 2}      # sonradan takılanlar
+const KW_AT := {"buzdolabi": "personel", "doner": "personel", "yatak": "v3"}      # hangi sigortaya bağlılar
 const WAGON_FUSES := ["v1", "v2", "valiz", "personel", "depo", "v3", "v4"]
 
 
@@ -38,7 +39,11 @@ static func power(owned: Array) -> int:
 
 ## Bir sigortanın çektiği kW.
 static func kw(fuse: String, owned: Array) -> int:
-	return int(KW[fuse]) + (_more(owned, KW_MORE) if fuse == "personel" else 0)
+	var total := int(KW[fuse])
+	for id: String in KW_MORE:
+		if KW_AT[id] == fuse and owned.has(id):
+			total += int(KW_MORE[id])
+	return total
 
 
 ## Defterdeki ağırlık satırları: [ad, ton]. wagons: takılı vagonların kimlikleri, cargo: yükün ağırlığı.
@@ -48,6 +53,8 @@ static func weights(owned: Array, wagons: Array, cargo: int) -> Array:
 		list.append([NAME[id], WEIGHT[id]])
 	if owned.has("zirh"):
 		list.append(["Çelik levhalar", WEIGHT_MORE["zirh"]])
+	if owned.has("yatak"):
+		list.append(["Yataklı kat", WEIGHT_MORE["yatak"]])
 	if cargo > 0:
 		list.append(["Yük", cargo])
 	return list

@@ -22,6 +22,7 @@ uniform float train_length = 60.0;
 uniform float gaps[8];          // vagon aralarının başladığı yer: orada çatı yok
 uniform float gap_size = 2.4;
 uniform vec2 open_car = vec2(-1000.0);   // üstü açık yük vagonu
+uniform vec2 tall_car = vec2(-1000.0);   // iki katlı vagon
 uniform float glow = 0.12;
 uniform bool in_train = true;
 uniform vec4 roofs[3];         // istasyondaki çatılar: x0, x1, s0, s1
@@ -34,7 +35,7 @@ void vertex() {
 	if (in_train) {
 		float s = player_s + p.z;
 		float half_width = s < 6.2 ? 1.08 : 1.62;
-		float roof = s < 6.2 ? 3.4 : 3.95;
+		float roof = s < 6.2 ? 3.4 : (s > tall_car.x && s < tall_car.y ? 6.3 : 3.95);
 		hide = s > -0.1 && s < train_length && abs(p.x) < half_width && p.y < roof;
 		for (int i = 0; i < 8; i++) {
 			if (s > gaps[i] && s < gaps[i] + gap_size) hide = false;
@@ -192,6 +193,8 @@ func update(delta: float, train, player) -> void:
 	for c: Dictionary in train.cars:
 		if c.get("id", "") == "yuk":
 			_mat.set_shader_parameter("open_car", Vector2(c["start"], float(c["start"]) + float(c["length"])))
+		elif c.get("id", "") == "vip" and train.has("yatak"):
+			_mat.set_shader_parameter("tall_car", Vector2(c["start"], float(c["start"]) + float(c["length"])))
 	_mat.set_shader_parameter("roofs", train.roofs)
 	_mat.set_shader_parameter("gap_size", train.GAP)
 	_mat.set_shader_parameter("in_train", not player.outside)

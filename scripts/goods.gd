@@ -10,6 +10,7 @@ const ITEMS := {
 	"simit": {"name": "Simit", "low": "simit", "price": 6, "cook": 20.0, "doing": "simit pişiyor", "pot": "simit"},
 	"tost": {"name": "Tost", "low": "tost", "price": 10, "cook": 13.0, "doing": "tost kızarıyor", "pot": "tost"},
 	"su": {"name": "Su", "low": "su", "price": 1},
+	"yatak": {"name": "Yatak", "low": "yatak", "price": 8},      # VIP: üst kattaki yataklar (beds.gd)
 	"gazete": {"name": "Gazete", "low": "gazete", "price": 2},
 	"battaniye": {"name": "Battaniye", "low": "battaniye", "price": 5},
 	"yastik": {"name": "Yastık", "low": "yastık", "price": 4},
@@ -119,7 +120,7 @@ const SOLD_RICH := ["havyar", "havyar", "cikolata", "puro", "kahve", "kebap", "b
 		"k_raki", "k_konyak", "k_sampanya", "k_martini", "k_manhattan", "k_cinfiz", "k_kokteyl"]
 const RICH_PRICE := 1.5
 ## Tepsiye konmaz, eline verilir (gerisini tepsisinden yer, sonra çöpü kalır).
-const BY_HAND := ["gazete", "battaniye", "yastik", "puro"]
+const BY_HAND := ["gazete", "battaniye", "yastik", "puro", "yatak"]
 
 
 ## Mal nerede durur: "dolap" (buzdolabı), "bar", "depo".

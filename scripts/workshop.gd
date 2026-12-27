@@ -523,7 +523,7 @@ func buy(id: String, player) -> void:
 	day.state.owned.append(id)
 	queue.append(id)
 	train._snd_clack.play()
-	day.announce("%s alındı: kasadan %d kr. %s" % [item[1], item[3], "Vinç vagonu getiriyor!" if id in Upgrades.WAGONS else "Ustalar yola çıktı."], 5.0)
+	day.announce("%s alındı: kasadan %d kr. %s" % [item[1], item[3], "Vinç getiriyor!" if id in Upgrades.CRANED else "Ustalar yola çıktı."], 5.0)
 
 
 ## Ustalar ya da vinç çalışıyor mu? (tren kalkamaz)
@@ -535,11 +535,6 @@ func busy() -> String:
 	if job.get("state", "") == "back":
 		return ""
 	return "Ustalar hâlâ çalışıyor, biraz bekle."
-
-
-## Salondayken ya da iş sürerken kalkış süresi işlemez.
-func holds_time() -> bool:
-	return not day._started and (busy() != "" or day.players.any(func(p): return p.on_platform() and p.pos.x > 6.0 and absf(p.pos.y - _center() + 3.7) < 14.0))
 
 
 ## Durak ortasının trenin burnuna uzaklığı.
@@ -565,6 +560,8 @@ func _plan(id: String) -> Array:
 			return [_s(train.LUGGAGE), [Vector2(-0.35, _s(k, 0.6)), Vector2(-0.35, _s(k, 1.2)), Vector2(0.3, _s(k, 0.0))]]
 		"tatli":
 			return [_s(train.LUGGAGE), [Vector2(-0.35, _s(k, 2.0)), Vector2(-0.35, _s(k, 2.8)), Vector2(0.3, _s(k, 1.4))]]
+		"camasir":
+			return [_s(train.STORAGE, 3.4), [Vector2(-0.35, _s(train.STORAGE, 0.8)), Vector2(-0.35, _s(train.STORAGE, 1.4)), Vector2(0.35, _s(train.STORAGE, 1.0))]]
 		"raf":
 			return [_s(train.STORAGE, 3.4), [Vector2(-0.35, _s(train.STORAGE, -2.6)), Vector2(-0.35, _s(train.STORAGE, -0.8)), Vector2(0.35, _s(train.STORAGE, -1.6))]]
 		"koltuk":
@@ -577,7 +574,7 @@ func _plan(id: String) -> Array:
 
 
 func _start(id: String) -> void:
-	if id in Upgrades.WAGONS:
+	if id in Upgrades.CRANED:
 		job = {"id": id, "state": "crane", "t": 0.0}
 		return
 	job = {"id": id, "state": "go", "t": 0.0, "there": 0}
@@ -660,7 +657,13 @@ func update(delta: float) -> void:
 				if int(job["there"]) >= _crew.size():
 					job = {}
 			"crane":
-				if job["t"] >= T_END:
+				if job["t"] >= T_END and job["id"] == "yatak":
+					job = {}
+					train.deck_hang = null
+					train.add_upgrade("yatak")
+					day._bell.play()
+					day.announce("Yataklı kat VIP salonunun üstüne oturdu! Salonun arkasındaki merdivenden çık.", 7.0)
+				elif job["t"] >= T_END:
 					job["state"] = "bolts"
 					day.announce("Vagon indi! Kavramasını sıkıştır: trenin en arkasında 4 cıvata.", 8.0)
 			"bolts":
@@ -702,13 +705,48 @@ func show_all(delta: float) -> void:
 			_sparks[i].global_position = train.walker_transform(at.x + reach, at.y, Builder.FLOOR + 0.9 if absf(at.x) < 2.0 else 1.6).origin
 	_steam.emitting = state == "crane"
 	_flood.visible = state in ["crane", "bolts"]
-	if state == "crane":
+	if state == "crane" and job["id"] == "yatak":
+		_run_deck(job["t"])
+	elif state == "crane":
 		_run_crane(job["t"])
 	else:
 		_landed = false
 		if not _crane.has_meta("rest"):
 			_crane.set_meta("rest", true)
 			_pose_crane(-SIDE_X + 0.8, 0.0)
+
+
+## Yataklı kat yan hattan kaldırılır, VIP salonunun üstüne iner.
+func _run_deck(t: float) -> void:
+	_crane.remove_meta("rest")
+	var index: int = train.cars.find(train.car_of("vip"))
+	if index < 0:
+		return
+	_crane_z = _s(index) - _center()
+	var down := -Builder.DECK + 0.1      # yan hattaki arabanın üstünde
+	var x := lerpf(SIDE_X, 0.0, smoothstep(T_LIFT, T_SWING, t))
+	var y := down
+	var z := 90.0 * pow(1.0 - minf(t / T_ROLL, 1.0), 2.0)
+	if t >= T_HOOK:
+		y = lerpf(down, 1.0, smoothstep(T_HOOK, T_LIFT, t))
+	if t >= T_SWING:
+		y = 1.0 - smoothstep(T_SWING, T_LOWER, t)
+	var top := y + 6.3
+	var hook := 9.0
+	if t >= T_ROLL and t < T_HOOK:
+		hook = lerpf(9.0, top, smoothstep(T_ROLL, T_HOOK, t))
+	elif t >= T_HOOK and t < T_LOWER:
+		hook = top
+	elif t >= T_LOWER:
+		hook = lerpf(top, 9.0, smoothstep(T_LOWER, T_END, t))
+	_pose_crane(x - CRANE_X, hook, t >= T_HOOK and t < T_LOWER)
+	if t < T_LOWER:
+		_landed = false
+	elif not _landed:
+		_landed = true
+		train._snd_clack.play()
+		train.jolt(0.3)
+	train.hang_deck(Vector3(x, y, z))
 
 
 func _run_crane(t: float) -> void:

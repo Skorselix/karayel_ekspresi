@@ -19,7 +19,8 @@ YAKALAMA: tabancayla E “Eller yukarı!”, sonra E basılı kelepçele (hırs�
 PUSU ve HAVA SALDIRISI: telsiz söyler, haritada kırmızıyla görünür. “Yere yatın” de, BÜTÜN ışıkları söndür, sen de C ile çömel.
 DIŞ KAPILAR: E ile açılır, tren dururken inilir. Kalkınca peronda yine durursan perona da inebilirsin.
 SÜVARİ: atlılara ve depoya girene ateş et, yeterince vurursan kaçarlar. Sonra in, sökük rayı onar.
-SİPARİŞ: yemek isteyen önündeki tepsiyi açar, tepsiye koy. Yiyince çöpü kalır: topla, depodaki kutuya at. Pislik ceza getirir.
+SİPARİŞ: yemek isteyen önündeki tepsiyi açar, tepsiye koy. Yiyince çöpü kalır: topla, depodaki kutuya at. Pislik ceza getirir. Yalnız VIP bahşiş verir: ne kadar çabuk, o kadar çok.
+YATAKLI KAT: VIP yatak isteyince ona E bas. Kalkınca çarşafı çıkar, depodaki teknede yıka, geri ser.
 MAKAS: haritada sapmayı işaretle, makas kolunun yanında dur, in, E basılı tutup kolu çevir.
 ARIZA: kabindeki kırmızı lamba yerini söyler, parçanın üstünde ! belirir. CAMLAR kırılırsa tahta çak.
 KASA: depo vagonunda. Şirket her gün 20 kr ekler. Kota iki kez kaçarsa maaşından kesilir, üçüncüde işten atılırsın.
@@ -352,7 +353,7 @@ static func state_for(day, player) -> Dictionary:
 	if day.phase == "driving":
 		var t := int(ceil(absf(day.time_left)))
 		clock = ("Süre %d:%02d" if day.time_left >= 0.0 else "GECİKME %d:%02d") % [t / 60, t % 60]
-	elif day.phase in ["ready", "leaving"]:
+	elif day.phase in ["ready", "leaving"] and not day.no_rush:
 		var w := int(ceil(absf(day.wait_left)))
 		clock = ("Kalkışa %d:%02d" if day.wait_left > 0.0 else "GEÇ KALKIŞ %d:%02d") % [w / 60, w % 60]
 	out["money"] = "Kese %d kr     Tren kasası %d/%d kr" % [day.state.money, day.cash, day.quota]

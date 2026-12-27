@@ -304,13 +304,13 @@ gerçekten azalır, biter. Peron deposundaki levhalarda fiyatı ve trende o mald
 - **Hamal:** Perondaki hamala bakıp **E**. Kasadaki para neye yeterse onu gözünün önünde yükler.
 - **Kendin al:** Peron deposundan koli (en çok 3) ya da paletten bir kömür çuvalı al. Koliyi depo vagonundaki rafa
   (kaşar, et ve sütlü malları personel vagonundaki dolaba, şişeleri bar vagonuna), çuvalı tenderdeki kömüre bakıp **E** ile boşalt.
-  Şarjör, ilk yardım, cıvata, parça, ampul ve tahta önce üstüne girer. Tabanca dahil en çok **4 çeşit** eşya
-  taşırsın. Yer açmak için birini eline alıp **Q** ile bırak.
+  Şarjör, ilk yardım, cıvata, parça, ampul ve tahta önce üstüne girer. Tabanca dahil **4 gözün** var;
+  aynı eşyayı birkaç göze alabilirsin (2 ve 3'e ikişer ilk yardım gibi). Yer açmak için birini eline alıp **Q** ile bırak.
 
 Hazır olunca kabinde düdüğü çal: kapılar kapanır. Perondayken, hamallar ya da ustalar çalışırken kapanmaz.
 
-**Bekleme süresi:** duraklarda 1 dakika, ilk kalkışta 80 saniye. Yolcular binince sağ üstte geri sayar,
-tren kımıldayana kadar işler (Cer Atölyesi'ndeyken durur). Geçersen
+**Bekleme süresi:** ilk durakta süre yok, istediğin zaman kalkarsın. Sonraki duraklarda 1 dakika. Yolcular binince sağ üstte geri sayar,
+tren kımıldayana kadar işler. Geçersen
 6 kuruş ceza yersin, sonra her 45 saniyede bir 6 kuruş daha.
 Yolda kömürün tamamen biterse 10 kuruşa yardım gelir.
 
@@ -335,6 +335,9 @@ başlamadan ve sefer bitince çalışır; para trenin kasasından çıkar.
 | Geniş raflar | 25 | Her maldan yarısı kadar fazla durur |
 | VIP salonu | 90 | Zengin yolcular |
 | Bar vagonu | 75 | İçki ve kokteyl (VIP salonu ister) |
+| Yük vagonu | 35 | Duraklarda paralı teslimat |
+| Çamaşır makinesi | 25 | Kirli çarşafları depoda yıkarsın |
+| Yataklı kat | 80 | VIP salonunun üstüne altı yatak (VIP salonu ve çamaşır makinesi ister) |
 
 Ustalar trene gelir, takar, gider. **Yeni vagonu** yan hattan buharlı vinç getirip trenin arkasına indirir;
 sen gidip kavramanın **dört cıvatasını** sıkınca trene eklenir.
@@ -346,6 +349,15 @@ yemekler ister; yemeğe bir buçuk kat öderler. Evrakları herkesinki gibi kont
 
 **Bar:** tezgâha bakıp **E**, içkiyi seç (istenenler işaretlidir). Şişeye basılı tut, çizgiye gelince bırak;
 taşırırsan baştan. Bazısını çalkalamak, bazısını kaşıkla karıştırmak gerekir. Şişeler peron deposundan alınır.
+
+## Yataklı kat
+
+Vinç, VIP salonunun üstüne ikinci bir kat koyar. Salonun arkasındaki **merdivene** bakıp **E** ile çıkar, inersin.
+
+1. Yolda VIP yolcu "Yatak istiyorum!" der. Ona bakıp **E**: 12 kr kasaya girer, kendisi çıkıp yatar. Çabuk verirsen bahşiş de var.
+2. Bir buçuk dakika kadar uyur, durağa gelmeden kalkıp koltuğuna döner. Yatağı kirli kalır.
+3. Kirli yatağa **E**: çarşafı çıkar (elde en çok 4). Depodaki **çamaşır teknesinde** kolu çevirip yıka, merdaneden geçirip sık.
+4. Çarşafsız yatağa **E**: köşeleri ger, yastığı koy, battaniyeyi çek. Yatak yeniden satılır.
 
 ## Valizler
 
@@ -412,6 +424,7 @@ Başlangıçtaki tren ikisinde de tam sınırdadır: 76 ton, 18 kW.
 | Bar vagonu | | 16 ton, 5 kW |
 | Yük vagonu | | 8 ton ve yükü |
 | Buzdolabı / Döner tezgâhı | | 2 / 1 kW |
+| Yataklı kat | | 8 ton, 2 kW |
 
 Eski kayıtta VIP, çelik levha, buzdolabı gibi şeyler varsa gereken lokomotif yükseltmeleri bir kez bedava gelir.
 
@@ -528,8 +541,8 @@ gidişatını oradan öğrenirsin.
 
 - Durağı geçtiysen: tren dururken **YÖN** kolunu değiştirip geri gel.
 - Kabinde değilken vagonlardaki **imdat freni** ile treni durdurabilirsin.
-- Yolcular, evrakına bakılmamış olanlar da, tren **ilerlerken** sipariş verir. Durağa 250 m kala yeni sipariş gelmez, eskiler durur. Götürmezsen ceza yok; götürürsen para,
-  çabuk götürürsen bahşiş kazanırsın. Siparişi bekleyen yolcunun evrakına da bakabilirsin.
+- Yolcular, evrakına bakılmamış olanlar da, tren **ilerlerken** sipariş verir. Durağa 250 m kala yeni sipariş gelmez, eskiler durur. Götürmezsen ceza yok; götürürsen para
+  yalnız trenin kasasına girer. **Bahşişi yalnız VIP yolcu verir:** 20 sn içinde 4 kr, 40 sn'de 3, 60 sn'de 2, 90 sn'de 1. Siparişi bekleyen yolcunun evrakına da bakabilirsin.
 - **Tepsi:** yemek ya da içecek isteyen yolcu, öndeki koltuğun sırtındaki tepsiyi açar. Tepsiye (ya da yolcuya) bakıp **E**
   ile koy; yolcu yere yatmışken de olur. Gazete, battaniye, yastık ve puro eline verilir.
 - **Çöp:** yemeğini bitiren çöpünü tepside bırakır. **E** ile topla (en çok 8), depo vagonunun arkasındaki **büyük çöp
@@ -541,7 +554,7 @@ Eşin Emine, kızların Elif ve Zehra, kayınvaliden Hatice Hanım.
 
 Her akşam kira, erzak, yakacak, fatura, hasta varsa ilaç ve aileden birinin bir
 isteği vardır. Maaşın tam olarak kira, erzak, yakacak
-ve faturaya yeter. İlaç, istekler ve cezalar bahşişten ve ikramiyelerden çıkar.
+ve faturaya yeter. İlaç, istekler ve cezalar ikramiyelerden ve VIP bahşişlerinden çıkar.
 Masraflar her gün biraz artar; kışın yakacak pahalanır. Soğuk ya da
 aç geçen geceler hastalık getirir.
 
@@ -601,7 +614,8 @@ Oyun her günün **başında** kendiliğinden kaydedilir. Gün ortasında ya da 
 | Hırsız süresi, silaha tepki süresi | `scripts/events.gd` en üstteki sabitler |
 | Mermi, başlangıç şarjörü | `scripts/player.gd` → `AMMO`, `START_CLIPS` |
 | Kömür tüketimi, tren gücü | `scripts/train.gd` en üstteki sabitler |
-| Sipariş sıklığı ve sabrı | `scripts/orders.gd` en üstteki sabitler |
+| Sipariş sıklığı, sabrı, VIP bahşişi | `scripts/orders.gd` en üstteki sabitler |
+| Yatak: isteme ihtimali, uyku süresi | `scripts/beds.gd` en üstteki sabitler (ücreti `goods.gd`'de) |
 | Hattın uzunluğu, durak adları | `scripts/track.gd` en üstteki sabitler |
 
 Tarih, haberler ve evraklar oyun için sadeleştirilmiş ve kurgulanmıştır.
