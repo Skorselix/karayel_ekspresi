@@ -12,17 +12,19 @@ const HELP := """W A S D : yürü     Shift : koş     C basılı : çömel     
 R / F : gaz     T / G : fren     düdük ipi (kabinde H) : durakta kapıları kapatır     V : dışarıdan bak     İlk yardım: sağ tık kendine, sol tık arkadaşına
 
 KÜREK: kabinin arkasında asılı. Kömür atmak ve yoldaki kütüğü, taşı temizlemek için al, işin bitince Q ile as.
-KÖMÜR: jeneratör saati %50–80 arası ideal. Azında şalterler atar, %20 altında elektrik kesilir. Basınç kırmızıysa VANA ile boşalt.
-SİGORTALAR: kapattığın her sigorta biraz kömür kazandırır. KABİN kapalıysa interkom, yazıcı, telsiz ve megafon susar.
+KÖMÜR: ocağın yanındaki saat %50–80 arası ideal. Azında elektrik düşer, %20 altında kesilir. Basınç kırmızıysa VANA ile boşalt.
+ELEKTRİK: jeneratörün yanındaki tahtada kim kaç kW yiyor yazar. Yük üretimi geçerse şalter atar, birini kapat. KABİN kapalıysa interkom, yazıcı, telsiz ve megafon susar.
 SERİ KATİL: kimse bakmazken öldürür. Cesedi incele, yolculara “Cinayet anında ne gördün?” diye sor, defterinde ele. Yüzündeki iz değişmez.
 YAKALAMA: tabancayla E “Eller yukarı!”, sonra E basılı kelepçele (hırsızı da). Direnirse çatışırsın.
 PUSU ve HAVA SALDIRISI: telsiz söyler, haritada kırmızıyla görünür. “Yere yatın” de, BÜTÜN ışıkları söndür, sen de C ile çömel.
-DIŞ KAPILAR: E ile açılır, tren dururken inilir. Yol kapalıysa engele değmeden dur, in, yürü, temizle.
+DIŞ KAPILAR: E ile açılır, tren dururken inilir. Kalkınca peronda yine durursan perona da inebilirsin.
+SÜVARİ: atlılara ve depoya girene ateş et, yeterince vurursan kaçarlar. Sonra in, sökük rayı onar.
 SİPARİŞ: yemek isteyen önündeki tepsiyi açar, tepsiye koy. Yiyince çöpü kalır: topla, depodaki kutuya at. Pislik ceza getirir.
 MAKAS: haritada sapmayı işaretle, makas kolunun yanında dur, in, E basılı tutup kolu çevir.
 ARIZA: kabindeki kırmızı lamba yerini söyler, parçanın üstünde ! belirir. CAMLAR kırılırsa tahta çak.
 KASA: depo vagonunda. Şirket her gün 20 kr ekler. Kota iki kez kaçarsa maaşından kesilir, üçüncüde işten atılırsın.
-CER ATÖLYESİ: Haydarpaşa garının içinde. Biriken parayla mutfak, lokomotif, VIP ve bar vagonu alınır; yeni vagonun 4 cıvatasını sık.
+CER ATÖLYESİ: Haydarpaşa garının içinde. Biriken parayla mutfak, lokomotif ve vagon alınır; yeni vagonun 4 cıvatasını sık.
+AĞIRLIK: kabindeki seyir defterine bak. Lokomotifin çektiğini aşan tren çok yavaşlar. Yük işi perondaki memurdan alınır.
 MUTFAK: köfte ve şişin iki yüzü pişer. Döneri şişe tak. Baklavayı fırından sonra şerbetle. PERSONEL sigortası kapalıysa buzdolabı ısınır.
 VALİZLER: valiz vagonunda ara. Saklı bir şey bulursan sahibine “Valizindeki ne?” diye sor.
 KOPARSA: dur, yönü GERİ yap, yavaşça yanaş, cıvataları tak. YANGIN: tüpü al, alevlere sık.
@@ -381,6 +383,8 @@ static func state_for(day, player) -> Dictionary:
 		warning = "Yaranı sarıyorsun...  %%%d" % roundi(player.healing / player.HEAL_TIME * 100.0)
 	elif player.bleeding:
 		warning = "KANAMAN VAR!  " + ("%d: ilk yardımı eline al, SAĞ TIK basılı tut" % player.slot_key("ilkyardim") if player.pocket["ilkyardim"] > 0 else "Depodan ilk yardım çantası al")
+	elif day.riders.active():
+		warning = day.riders.status()
 	elif train.split >= 0:
 		var behind: bool = player.pos.y > float(train.joints[train.split]["to"]) - 1.2
 		if behind and train.gap_open(train.split):

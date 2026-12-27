@@ -2,8 +2,8 @@ extends Node
 ## Arızalar: jeneratör ve atan şalterler, kazan cıvataları, çarpışma hasarı, fener ampulü.
 
 # --- Zorluk ayarları ---
-const TRIP_SLOW := 50.0              # kömür %50'nin hemen altındayken ortalama kaç sn'de bir şalter atar
-const TRIP_FAST := 9.0               # %20'ye inerken kaç sn'de bir
+const TRIP_SLOW := 26.0              # dinamo biraz aşılınca ortalama kaç sn'de bir şalter atar
+const TRIP_FAST := 7.0               # yük üretimin bir buçuk katına varınca
 const BOLT_GRACE := 3.0              # basınç kırmızıya girince ilk cıvata kaç sn sonra atar
 const BOLT_EVERY := 4.0              # sonrakiler
 const BOLT_MAX := 4
@@ -65,6 +65,7 @@ func crash(amount: int, bomb: bool = false) -> void:
 	train.jolt(0.35 + amount * 0.16)
 	if amount >= 2:
 		day.war.tumble()
+		day.freight.shaken()
 	if bomb:
 		amount += 1
 	else:
@@ -195,15 +196,18 @@ func trip(id: String = "") -> void:
 	train.set_fuse(id, false)
 
 
+## Açık sigortalar dinamonun verdiğinden fazlasını isterse biri atar; yük yetene kadar sürer.
 func _update_generator(delta: float) -> void:
-	var share: float = train.coal_share()
-	var level := 2 if share >= train.LOW_POWER else (1 if share > train.NO_POWER else 0)
-	if level == 1 and not train.broken["jenerator"]:
-		var k: float = (share - train.NO_POWER) / (train.LOW_POWER - train.NO_POWER)
-		_trip += delta / lerpf(TRIP_FAST, TRIP_SLOW, k) * _rng.randf_range(0.5, 1.5)
-		if _trip >= 1.0:
-			_trip = 0.0
-			trip()
+	var out: float = train.output()
+	var need: int = train.demand()
+	if out <= 0.0 or need <= out + 0.05:
+		_trip = maxf(_trip - delta * 0.1, 0.0)
+		return
+	var k := clampf((need / out - 1.0) * 2.0, 0.0, 1.0)
+	_trip += delta / lerpf(TRIP_SLOW, TRIP_FAST, k) * _rng.randf_range(0.5, 1.5)
+	if _trip >= 1.0:
+		_trip = 0.0
+		trip()
 
 
 # ---------------------------------------------------------------- her kare

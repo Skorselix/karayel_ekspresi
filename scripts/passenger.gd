@@ -65,6 +65,10 @@ var _duck := 0.0
 var eating := false            # önündeki tepsiden yiyor
 var crouching := false         # arkadaş çömelmiş yürüyor
 var _crouch := 0.0
+var mounted := false           # atın üstünde (look["horse"])
+var gallop := 0.0              # atın hızı (m/sn); konumunu riders.gd verir
+var _horse: Node3D
+var _torch: Node3D
 var _case: Node3D             # elindeki valiz
 var _marker: Label3D
 # --- İnternetten oynarken ---
@@ -94,7 +98,7 @@ func setup(rng: RandomNumberGenerator, sitting: bool, the_look: Dictionary = {})
 	rich = look.get("rich", false)
 	var uniform: bool = look.get("uniform", false)
 	var skin := U.mat(SKIN[look["skin"]])
-	var khaki := Color(0.44, 0.42, 0.24)
+	var khaki := Color(0.44, 0.42, 0.24) if not look.get("enemy", false) else Color(0.3, 0.34, 0.33)
 	var thief: bool = look.get("thief", false)
 	var shirt := U.mat(khaki if uniform else (Color(0.17, 0.16, 0.15) if thief else SHIRT[look["shirt"]]))
 	var pants := U.mat(khaki.darkened(0.25) if uniform else PANTS[look["pants"]])
@@ -173,17 +177,80 @@ func setup(rng: RandomNumberGenerator, sitting: bool, the_look: Dictionary = {})
 		U.box(_rifle, Vector3(0.035, 0.18, 0.05), Vector3(0, -0.12, 0.02), gun, Vector3(0.15, 0, 0))
 		U.box(_rifle, Vector3(0.04, 0.09, 0.24), Vector3(0, -0.03, 0.28), stock_wood, Vector3(0.15, 0, 0))
 		_rifle.rotation = Vector3(-0.35, 0.75, 0)
-	if uniform:
+	if look.get("enemy", false):      # kürk kalpak, çapraz fişeklik
+		U.cyl(head, 0.15, 0.17, Vector3(0, 0.17, 0), U.mat(Color(0.07, 0.06, 0.055), 1.0), Vector3.ZERO, 0.165)
+		U.box(head, Vector3(0.05, 0.05, 0.02), Vector3(0, 0.18, -0.16), U.mat(Color(0.75, 0.1, 0.08)))
+		U.box(body, Vector3(0.07, 0.6, 0.25), Vector3(0, 0.28, 0), U.mat(Color(0.32, 0.19, 0.08)), Vector3(0, 0, -0.6))
+	elif uniform:
 		U.cyl(head, 0.135, 0.09, Vector3(0, 0.14, 0), U.mat(khaki.darkened(0.15)))
 		U.box(body, Vector3(0.05, 0.9, 0.05), Vector3(0.12, 0.35, 0.16), U.mat(Color(0.3, 0.18, 0.08)), Vector3(0, 0, 0.35))
 		U.box(body, Vector3(0.38, 0.06, 0.24), Vector3(0, 0.05, 0), dark)
 
+	if look.get("horse", false):
+		_horse = U.node(self)
+		horse(_horse, look.get("coat", 0))
+		_torch = U.node(body, Vector3(-0.3, -0.08, -0.12))      # karanlıkta yerini belli eden meşale
+		_torch.rotation = Vector3(-0.15, 0, 0.12)
+		U.cyl(_torch, 0.022, 0.75, Vector3(0, 0.25, 0), U.mat(Color(0.3, 0.19, 0.1)))
+		U.sphere(_torch, 0.075, Vector3(0, 0.68, 0), U.glow(Color(1.0, 0.5, 0.12), 4.0))
+		U.sphere(_torch, 0.045, Vector3(0, 0.78, 0), U.glow(Color(1.0, 0.75, 0.3), 5.0))
+		var light := OmniLight3D.new()
+		light.light_color = Color(1.0, 0.62, 0.28)
+		light.light_energy = 2.2
+		light.omni_range = 6.5
+		light.position = Vector3(-0.35, 0.8, -0.3)
+		_torch.add_child(light)
+		mounted = true
 	U.bake(self)
 	add_to_group("kisi")
 	_phase = rng.randf() * TAU
 	_sit = 1.0 if sitting else 0.0
 	_sit_goal = _sit
 	_pose(false)
+
+
+## At modeli: ön -Z. Bacaklar sırayla "b0".."b3" adlı düğümlerdir.
+static func horse(n: Node3D, coat: int) -> void:
+	var hide := U.mat([Color(0.3, 0.17, 0.09), Color(0.14, 0.09, 0.07), Color(0.45, 0.3, 0.17), Color(0.5, 0.48, 0.45)][coat % 4], 0.75)
+	var mane := U.mat(Color(0.05, 0.04, 0.035), 0.9)
+	var leather := U.mat(Color(0.25, 0.12, 0.06), 0.6)
+	var trunk := U.node(n, Vector3(0, 1.12, 0))
+	trunk.name = "govde"
+	U.cyl(trunk, 0.27, 1.15, Vector3(0, 0, 0.05), hide, Vector3(PI / 2, 0, 0), 0.25, 12)
+	U.sphere(trunk, 0.3, Vector3(0, 0.02, 0.6), hide)
+	U.sphere(trunk, 0.27, Vector3(0, 0.02, -0.5), hide)
+	U.cyl(trunk, 0.17, 0.75, Vector3(0, 0.36, -0.78), hide, Vector3(-0.65, 0, 0), 0.11, 10)      # boyun
+	U.box(trunk, Vector3(0.06, 0.62, 0.14), Vector3(0, 0.45, -0.68), mane, Vector3(-0.65, 0, 0))
+	U.box(trunk, Vector3(0.17, 0.2, 0.5), Vector3(0, 0.62, -1.16), hide, Vector3(0.5, 0, 0))
+	U.box(trunk, Vector3(0.14, 0.13, 0.16), Vector3(0, 0.5, -1.38), hide, Vector3(0.5, 0, 0))
+	for x: float in [-0.06, 0.06]:
+		U.box(trunk, Vector3(0.04, 0.13, 0.04), Vector3(x, 0.8, -0.98), hide)
+		U.sphere(trunk, 0.02, Vector3(x * 1.45, 0.66, -1.14), mane)
+	U.cyl(trunk, 0.05, 0.65, Vector3(0, -0.1, 0.94), mane, Vector3(0.35, 0, 0), 0.09, 8)      # kuyruk
+	U.box(trunk, Vector3(0.5, 0.05, 0.55), Vector3(0, 0.27, 0.02), leather)      # eyer
+	U.box(trunk, Vector3(0.56, 0.4, 0.4), Vector3(0, 0.08, 0.02), U.mat(Color(0.4, 0.08, 0.07), 1.0))
+	for i in 4:
+		var leg := U.node(n, Vector3(0.15 if i % 2 else -0.15, 0.98, -0.5 if i < 2 else 0.58))
+		leg.name = "b%d" % i
+		U.cyl(leg, 0.075, 0.52, Vector3(0, -0.22, 0), hide, Vector3.ZERO, 0.1, 8)
+		U.cyl(leg, 0.045, 0.48, Vector3(0, -0.66, 0), hide, Vector3.ZERO, 0.06, 8)
+		U.cyl(leg, 0.065, 0.1, Vector3(0, -0.92, 0), mane, Vector3.ZERO, 0.055, 8)
+
+
+## Dörtnala giden ya da duran atın bacakları.
+static func run_horse(n: Node3D, stride: float, moving: bool) -> void:
+	for i in 4:
+		var leg := n.get_node("b%d" % i) as Node3D
+		leg.rotation.x = sin(stride + [0.0, 0.7, PI, PI + 0.7][i]) * 0.62 if moving else 0.0
+	(n.get_node("govde") as Node3D).position.y = 1.12 + (0.05 * sin(stride * 2.0) if moving else 0.0)
+
+
+## Atından iner ya da yeniden biner.
+func ride(on: bool) -> void:
+	mounted = on
+	if _horse != null:
+		_horse.visible = on
+		_torch.visible = on
 
 
 ## Zenginler: frak ve silindir şapka ya da kürk ve tüylü şapka.
@@ -307,6 +374,8 @@ func put_cuffs() -> void:
 ## Kurşun yer ve yere düşer. hurt: yaşıyor, sarılması gerek.
 func fall(hurt: bool = false) -> void:
 	stop()
+	if mounted:
+		ride(false)
 	duck_goal = false
 	_duck = 0.0
 	if hurt:
@@ -411,16 +480,16 @@ const FACING := 32
 const DUCK := 64
 const CASE := 128
 const EAT := 256
-const CROUCH := 512
+const RIDE := 512
 
 
 ## parent: 0.. vagon numarası, -1 dünya. Trende yürüyenler (hırsız) raylı konumla gider.
 func net_state(parent: int) -> Array:
 	var bits := 0
-	if is_walking() and _delay <= 0.0 and _sit <= 0.0 and _fall <= 0.0:
+	if (is_walking() and _delay <= 0.0 and _sit <= 0.0 and _fall <= 0.0) or (mounted and gallop > 0.3):
 		bits |= MOVING
 	for pair: Array in [[armed_now, ARMED], [hands_up, HANDS], [cuffed, CUFFS], [has_loot, LOOT], [facing_player, FACING],
-			[duck_goal and duck_in <= 0.0, DUCK], [_case != null, CASE], [eating, EAT]]:
+			[duck_goal and duck_in <= 0.0, DUCK], [_case != null, CASE], [eating, EAT], [mounted, RIDE]]:
 		if pair[0]:
 			bits |= pair[1]
 	var load_kind := ""
@@ -457,6 +526,8 @@ func net_apply(s: Array, train) -> void:
 	facing_player = bits & FACING != 0
 	duck_goal = bits & DUCK != 0
 	eating = bits & EAT != 0
+	if (bits & RIDE != 0) != mounted:
+		ride(bits & RIDE != 0)
 	if (bits & CASE != 0) != (_case != null):
 		hold_case(bits & CASE != 0)
 	_sit_goal = s[7]
@@ -591,6 +662,9 @@ func _process(delta: float) -> void:
 		_sit = move_toward(_sit, _sit_goal, delta * 1.8)
 		if _sit_goal > 0.5 and rail_train == null and not armed_now and not hands_up:
 			rotation.y = lerp_angle(rotation.y, 0.0, minf(delta * 8.0, 1.0))
+	if mounted and gallop > 0.3:
+		moving = true
+		_stride += delta * (4.0 + gallop)
 	if rail_train != null:
 		var xf: Transform3D = rail_train.walker_transform(rail_pos.x, rail_pos.y, 1.2)
 		var lean := _tilt()
@@ -746,8 +820,8 @@ func _pose(moving: bool) -> void:
 		var dir := 1.0 if i == 0 else -1.0
 		var thigh: Node3D = _legs[i][0]
 		var shin: Node3D = _legs[i][1]
-		thigh.position.y = hip
-		thigh.position.z = -0.34 * _duck
+		thigh.position = Vector3(0.09 * (-1.0 if i == 0 else 1.0), hip, -0.34 * _duck)
+		thigh.rotation.z = 0.0
 		thigh.rotation.x = _sit * PI / 2.0 + swing * dir
 		var bend := maxf(0.0, cos(_stride) * dir) * 0.7 if moving else 0.0
 		shin.rotation.x = -_sit * PI / 2.0 - bend
@@ -792,6 +866,16 @@ func _pose(moving: bool) -> void:
 		for i in 2:
 			(_legs[i][0] as Node3D).rotation.x += 1.25 * _crouch
 			(_legs[i][1] as Node3D).rotation.x -= 1.95 * _crouch
+	if mounted:      # eyerde: bacaklar iki yana açık
+		run_horse(_horse, _stride, moving)
+		var lift := 1.47 + (0.06 * sin(_stride * 2.0) if moving else 0.0)
+		body.position = Vector3(0, lift, 0.02)
+		for i in 2:
+			var side := -1.0 if i == 0 else 1.0
+			var thigh: Node3D = _legs[i][0]
+			thigh.position = Vector3(0.12 * side, lift, 0.02)
+			thigh.rotation = Vector3(0.95, 0, 0.42 * side)
+			(_legs[i][1] as Node3D).rotation.x = -0.95
 	if _duck > 0.0:
 		for i in 2:
 			(_legs[i][0] as Node3D).rotation.x = lerpf((_legs[i][0] as Node3D).rotation.x, 1.35, _duck)

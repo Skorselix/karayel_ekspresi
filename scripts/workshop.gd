@@ -673,7 +673,7 @@ func update(delta: float) -> void:
 func _joined(id: String) -> void:
 	job = {}
 	train.add_upgrade(id)
-	train.give_starters(["havyar", "cikolata", "puro"] if id == "vip" else ["s_raki", "s_konyak", "s_viski", "s_cin", "s_vermut", "s_sampanya", "s_limon"])
+	train.give_starters([] if id == "yuk" else ["havyar", "cikolata", "puro"] if id == "vip" else ["s_raki", "s_konyak", "s_viski", "s_cin", "s_vermut", "s_sampanya", "s_limon"])
 	train.refresh_kit()
 	train.jolt(0.2)
 	day._bell.play()

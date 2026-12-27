@@ -796,6 +796,124 @@ class Planks extends Game:
 			c.draw_line(mouse - hand.orthogonal() * 24.0, mouse + hand.orthogonal() * 24.0, STEEL, 26.0, true)
 
 
+# ---------------------------------------------------------------- sökük ray: travers, ray, çivi
+
+class Rails extends Game:
+	const SLOTS := [150.0, 270.0, 390.0, 510.0]
+	const RAIL_Y := [165.0, 305.0]
+	const HITS := 2
+	var ties: Array = []         # {at, home, slot}
+	var rails: Array = []        # {at, home, slot}
+	var spikes := {}             # "travers:ray" -> vuruş
+	var held: Dictionary = {}
+	var _swing := 0.0
+
+	func start() -> void:
+		for i in 4:
+			var home := Vector2(655 + (i % 2) * 62, 105 + (i / 2) * 26 + i * 12)
+			ties.append({"at": home, "home": home, "slot": -1, "turn": 0.25 * (i - 1.5)})
+		for i in 2:
+			var home := Vector2(330, 425 + i * 24)
+			rails.append({"at": home, "home": home, "slot": -1})
+		_say()
+
+	func _all_in(list: Array) -> bool:
+		return list.all(func(p): return p["slot"] >= 0)
+
+	func _say() -> void:
+		hint = "Traversleri yerlerine koy" if not _all_in(ties) else ("Rayları traverslerin üstüne oturt" if not _all_in(rails) else "Çivileri çak: her birine %d vuruş" % HITS)
+
+	func press(at: Vector2) -> void:
+		if not _all_in(ties):
+			for p: Dictionary in ties:
+				if p["slot"] < 0 and at.distance_to(p["at"]) < 60.0:
+					held = p
+		elif not _all_in(rails):
+			for p: Dictionary in rails:
+				if p["slot"] < 0 and absf(at.y - p["at"].y) < 15.0 and absf(at.x - p["at"].x) < 290.0:
+					held = p
+		else:
+			_swing = 0.12
+			for i in 4:
+				for k in 2:
+					if at.distance_to(Vector2(SLOTS[i], RAIL_Y[k])) < 34.0:
+						var key := "%d:%d" % [i, k]
+						spikes[key] = mini(int(spikes.get(key, 0)) + 1, HITS)
+			if spikes.size() == 8 and spikes.values().all(func(n): return n >= HITS):
+				done = true
+
+	func move(at: Vector2) -> void:
+		if not held.is_empty():
+			held["at"] = at
+
+	func release(at: Vector2) -> void:
+		if held.is_empty():
+			return
+		var p := held
+		held = {}
+		p["at"] = p["home"]
+		if ties.has(p):
+			for i in 4:
+				if absf(at.x - SLOTS[i]) < 50.0 and at.y > 70.0 and at.y < 400.0 and not ties.any(func(o): return o["slot"] == i):
+					p["slot"] = i
+					p["at"] = Vector2(SLOTS[i], 235)
+					break
+		else:
+			for i in 2:
+				if absf(at.y - RAIL_Y[i]) < 45.0 and not rails.any(func(o): return o["slot"] == i):
+					p["slot"] = i
+					p["at"] = Vector2(330, RAIL_Y[i])
+					break
+		_say()
+
+	func tick(delta: float) -> void:
+		_swing = maxf(_swing - delta, 0.0)
+
+	func _tie(c: Board, at: Vector2, turn: float) -> void:
+		c.draw_set_transform(at, turn)
+		c.draw_rect(Rect2(-24, -122, 48, 244), Color(0.36, 0.23, 0.13))
+		for x: float in [-12.0, 3.0, 14.0]:
+			c.draw_line(Vector2(x, -118), Vector2(x + 2, 118), Color(0.26, 0.16, 0.09), 2.0)
+		c.draw_set_transform(Vector2.ZERO)
+
+	func _rail(c: Board, at: Vector2) -> void:
+		c.draw_rect(Rect2(at - Vector2(285, 11), Vector2(570, 22)), STEEL.darkened(0.45))
+		c.draw_rect(Rect2(at - Vector2(285, 5), Vector2(570, 10)), STEEL)
+
+	func draw(c: Board) -> void:
+		c.draw_rect(Rect2(Vector2.ZERO, SIZE), Color(0.27, 0.25, 0.22))
+		var rock := RandomNumberGenerator.new()
+		rock.seed = 3
+		for i in 170:      # balast taşları
+			c.draw_circle(Vector2(rock.randf() * SIZE.x, rock.randf() * SIZE.y), rock.randf_range(4, 11), Color(0.36, 0.34, 0.31).darkened(rock.randf() * 0.35))
+		for y: float in RAIL_Y:      # iki uçtaki sağlam ray
+			for x: float in [0.0, 590.0]:
+				c.draw_rect(Rect2(x, y - 11, 45, 22), STEEL.darkened(0.45))
+				c.draw_rect(Rect2(x, y - 5, 45, 10), STEEL)
+		for i in 4:
+			c.draw_rect(Rect2(SLOTS[i] - 26, 111, 52, 248), Color(0.95, 0.85, 0.5, 0.45), false, 2.0)
+		for p: Dictionary in ties:
+			_tie(c, p["at"], 0.0 if p["slot"] >= 0 or held == p else p["turn"])
+		if _all_in(ties):
+			for i in 2:
+				if not rails.any(func(o): return o["slot"] == i):
+					c.draw_rect(Rect2(45, RAIL_Y[i] - 12, 570, 24), Color(0.95, 0.85, 0.5, 0.45), false, 2.0)
+		for p: Dictionary in rails:
+			_rail(c, p["at"])
+		if _all_in(rails):
+			for i in 4:
+				for k in 2:
+					var n: int = spikes.get("%d:%d" % [i, k], 0)
+					for side: float in [-1.0, 1.0]:
+						var at := Vector2(SLOTS[i], RAIL_Y[k] + side * 17.0)
+						c.draw_circle(at, 9.0 - n * 1.5, BRASS if n < HITS else IRON.lightened(0.25))
+					if n < HITS:
+						c.draw_arc(Vector2(SLOTS[i], RAIL_Y[k]), 32, 0, TAU, 28, Color(1.0, 0.85, 0.4, 0.8), 3.0, true)
+			var hand := Vector2.from_angle(0.95 if _swing > 0.0 else 0.25)
+			c.draw_line(mouse + hand * 12.0, mouse + hand * 150.0, Color(0.42, 0.26, 0.12), 12.0, true)
+			c.draw_line(mouse - hand.orthogonal() * 30.0, mouse + hand.orthogonal() * 30.0, STEEL, 26.0, true)
+
+
 # ---------------------------------------------------------------- ekran
 
 func setup(_day) -> void:
@@ -822,6 +940,9 @@ static func make(what: String) -> Game:
 			g = Coil.new()
 			g.title = "MUTFAK ALETİ TAMİRİ"
 			g.hard = part[2] == "1"
+		"ray":
+			g = Rails.new()
+			g.title = "SÖKÜK RAYI ONAR"
 		"cam":
 			g = Planks.new()
 			g.title = "KIRIK CAMI KAPAT"

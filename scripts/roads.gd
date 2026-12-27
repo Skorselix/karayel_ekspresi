@@ -1,10 +1,9 @@
 extends Node3D
-## Yol olayları ve telsiz: kütük, heyelan, buzlanma, haydut, yıkık köprü.
+## Yol olayları ve telsiz: kütük, heyelan, buzlanma, düşman süvarisi, yıkık köprü.
 ## Merkez telsizden haber verir; dinlemezsen olayla burun buruna gelirsin.
 
 const U = preload("res://scripts/util.gd")
 const Builder = preload("res://scripts/train_builder.gd")
-const Passenger = preload("res://scripts/passenger.gd")
 
 # --- Zorluk ayarları ---
 const CHANCE := 0.7              # bir ayakta yol olayı çıkma ihtimali (ilk ayakta hep çıkar)
@@ -13,14 +12,13 @@ const DIG_FAR := 33.0            # engelin bu kadar yakınında durmak yeter: ge
 const SOFT_HIT := 3.0            # m/sn: bundan yavaşsa çarpma hasarsız
 const ICE_SPEED := 9.8           # m/sn (35 km/sa): buzda bunun üstü kaydırır
 const ICE_GRACE := 3.0
-const ROB_TIME := 16.0
 const FINE_RESCUE := 10
 const SOUND := "res://sesler/telsiz.ogg"
 const SOUND_DB := -20.0
 
 const CALL := {
 	"kutuk": "{a} rayına fırtınadan kütük devrilmiş, yol kapalı.\n\n{b} sapmasını haritada işaretle. {p} biterken makasın önünde dur, inip kolu elle çevir. {n} başında ana hatta dönersin. Ya da kütüğün önünde dur, kürekle yoldan çek.",
-	"haydut": "{a} civarında haydutlar yolu kesmiş, rayları söküyorlar.\n\nSakın girme! {b} sapmasını haritada işaretle, makasın önünde dur, inip kolu elle çevir. {n} başında ana hatta dönersin.",
+	"asker": "{a} civarında düşman süvarisi görüldü, rayları söküyorlar.\n\nGirersen atlarla depoya saldırırlar: tabancanı doldur, yolcuları yere yatır, atlılara ateş et. Dolaşmak istersen {b} sapmasını haritada işaretle, makasın önünde dur, inip kolu elle çevir. {n} başında ana hatta dönersin.",
 	"kopru": "Gece deprem oldu. {a} üstündeki köprü YIKIK!\n\n{b} sapmasındaki köprü sağlam: haritada işaretle, makasın önünde dur, inip kolu elle çevir. {n} başında ana hatta dönersin.",
 	"hava": "{a} rayına HAVA SALDIRISI ihtimali var, düşman tayyareleri havada.\n\nMümkünse {b} sapmasını haritada işaretle, makasın önünde dur, inip kolu elle çevir. Girersen ışıkları söndür, yolculara “Sıkı tutunun” de.",
 	"buz": "{a} rayı baştan başa buz tutmuş. O blokta sapma yok.\n\nTabelayı görünce hızını 35 km/sa altına indir. Fren de zor tutar, erken davran.",
@@ -29,7 +27,7 @@ const CALL := {
 const CHATTER := ["Hat açık görünüyor Karayel. Yolunuz açık olsun.",
 		"Önünüzdeki hat temiz. Fırtına batıdan geliyor, feneri açık tutun.",
 		"Merkezden Karayel'e: sefer tarifesinde değişiklik yok. İyi yolculuklar."]
-const TITLES := {"kutuk": "KÜTÜK", "haydut": "HAYDUT", "kopru": "KÖPRÜ YIKIK", "buz": "BUZ", "heyelan": "HEYELAN", "hava": "HAVA SALDIRISI"}
+const TITLES := {"kutuk": "KÜTÜK", "asker": "DÜŞMAN SÜVARİSİ", "kopru": "KÖPRÜ YIKIK", "buz": "BUZ", "heyelan": "HEYELAN", "hava": "HAVA SALDIRISI"}
 const POINT_TIME := 2.4          # makas kolunu çevirme (E basılı, sn)
 const DETOUR_TIME := 45.0        # sapmaya yollanınca tarifeye eklenen süre
 const AIR_REAL := 0.85           # hava saldırısı ihbarının doğru çıkma ihtimali
@@ -48,10 +46,8 @@ var turning := 0.0
 var calls: Array = []            # telsizde bekleyenler [metin, konu]; konu: "event", "raid" ya da ""
 var _near_told := -1
 var _chatter_in := -1.0
-var _rob_left := 0.0
 var _slip := 0.0
 var _obstacle: Node3D
-var _bandits: Array = []
 var _piles: Array = []
 var _radio: AudioStreamPlayer
 var _first := true
@@ -103,7 +99,7 @@ func plan(leg: int, type: String, index: int = -1) -> void:
 		match type:
 			"kopru":
 				index = track.BRIDGE_BLOCK
-			"kutuk", "haydut", "hava":
+			"kutuk", "asker", "hava":
 				index = track.SIDE_BLOCKS[_rng.randi() % track.SIDE_BLOCKS.size()]
 			_:
 				index = [3, 5][_rng.randi() % 2]
@@ -113,7 +109,7 @@ func plan(leg: int, type: String, index: int = -1) -> void:
 			"call": leg * track.LEG_BLOCKS + maxi(0, index - 3), "state": "planned", "known": false, "real": type != "hava" or _rng.randf() < AIR_REAL}
 	_obstacle = U.node(self)
 	_obstacle.transform = track.line_transform(at, -1)
-	if type in ["kutuk", "heyelan", "haydut"]:      # yanına yürüyüp temizlenir
+	if type in ["kutuk", "heyelan", "asker"]:      # yanına yürüyüp temizlenir
 		for x: float in [-1.7, 1.7]:
 			var spot := U.node(_obstacle, Vector3(x, 0.55, 0))
 			train.interactables.append({"node": spot, "radius": 1.35, "kind": "clear", "ground": true})
@@ -122,7 +118,7 @@ func plan(leg: int, type: String, index: int = -1) -> void:
 			_make_log()
 		"heyelan":
 			_make_rocks()
-		"haydut":
+		"asker":
 			_make_gap()
 		"kopru":
 			track.break_bridge(block, true)
@@ -181,7 +177,6 @@ func finish() -> void:
 	blocked = false
 	clearing = 0.0
 	_slip = 0.0
-	_rob_left = 0.0
 	_piles.clear()
 	if train != null:
 		train.grip = 1.0
@@ -192,7 +187,6 @@ func finish() -> void:
 		if child is Node3D:
 			child.queue_free()
 	_obstacle = null
-	_bandits.clear()
 
 
 # ---------------------------------------------------------------- telsiz
@@ -350,14 +344,13 @@ func update(delta: float) -> void:
 	match event["type"]:
 		"kutuk", "heyelan":
 			_update_obstacle(d)
-		"haydut":
-			_update_bandits(d, delta)
+		"asker":
+			_update_riders(d)
 		"kopru":
 			_update_bridge(d)
 	if not event.is_empty():
 		var d2 := _ahead(event["at"])
-		blocked = event["type"] != "kopru" and d2 < 7.0 and absf(train.speed) < 0.4 and _rob_left <= 0.0 \
-				and (event["type"] != "haydut" or event["state"] == "robbed")
+		blocked = event["type"] != "kopru" and d2 < 7.0 and absf(train.speed) < 0.4 and (event["type"] != "asker" or event["state"] == "torn")
 
 
 ## Tren engelin içinden geçemez.
@@ -384,13 +377,13 @@ func _update_obstacle(d: float) -> void:
 
 ## Engel önümüzde ve yanına yürünecek kadar yakın mı?
 func can_clear() -> bool:
-	return not event.is_empty() and event["type"] in ["kutuk", "heyelan", "haydut"] and not on_bypass() and absf(train.speed) < 0.1 \
-			and _ahead(event["at"]) < DIG_FAR + 3.0 and _ahead(event["at"]) > -8.0 and _rob_left <= 0.0 and (event["type"] != "haydut" or event["state"] == "robbed")
+	return not event.is_empty() and event["type"] in ["kutuk", "heyelan", "asker"] and not on_bypass() and absf(train.speed) < 0.1 \
+			and _ahead(event["at"]) < DIG_FAR + 3.0 and _ahead(event["at"]) > -8.0 and (event["type"] != "asker" or event["state"] == "torn")
 
 
 ## Kütük ve taş kürek ister; sökük ray elle döşenir.
 func needs_shovel() -> bool:
-	return event.get("type", "") != "haydut"
+	return event.get("type", "") != "asker"
 
 
 func clear_track(delta: float) -> void:
@@ -399,7 +392,7 @@ func clear_track(delta: float) -> void:
 	clearing += delta
 	_show_piles()
 	if clearing >= CLEAR_TIME:
-		day.announce("Raylar onarıldı, yol açık." if event["type"] == "haydut" else "Yol temizlendi, devam!", 4.0)
+		day.announce("Yol temizlendi, devam!", 4.0)
 		finish()
 
 
@@ -413,59 +406,46 @@ func _show_piles() -> void:
 func clear_prompt(shovel: bool) -> String:
 	if needs_shovel() and not shovel:
 		return "%s: önce kabindeki küreği al" % ("Kütük" if event.get("type", "") == "kutuk" else "Taşlar")
-	var what: String = {"kutuk": "kütüğü kürekle yoldan it", "heyelan": "taşları kürekle", "haydut": "rayı onar"}.get(event.get("type", ""), "")
+	if event.get("type", "") == "asker":
+		return "[E] Sökük rayı onar"
+	var what: String = {"kutuk": "kütüğü kürekle yoldan it", "heyelan": "taşları kürekle"}.get(event.get("type", ""), "")
 	return "[E] BASILI TUT: %s  %%%d" % [what, roundi(clearing / CLEAR_TIME * 100.0)]
 
 
-func _update_bandits(d: float, delta: float) -> void:
-	if event["state"] == "robbed":
+## Süvariler rayı sökmüş: makinist görünce frene asılır, tren durunca çatışma başlar.
+func _update_riders(d: float) -> void:
+	if event["state"] == "torn":
 		if d <= 1.6 and train.speed > 0.0:
 			_hold(event["at"] - 1.6)
 		return
-	if _rob_left > 0.0:
-		_hold(train.distance)
-		_rob_left -= delta
-		if _rob_left <= 0.0:
-			_robbed()
+	if day.riders.active():
+		if d <= 1.6 and train.speed > 0.0:
+			_hold(event["at"] - 1.6)
 		return
 	if d < 130.0:                     # makinist sökük rayı görüp frene asılır
 		train.regulator = 0.0
 		train.brake = 1.0
 		if d <= 1.6:
 			_hold(event["at"] - 1.6)
+		elif absf(train.speed) < 1.2 and d > DIG_FAR - 6.0:      # yürünecek kadar yaklaşsın
+			train.speed = 1.2
+			train.brake = 0.0
 		if absf(train.speed) < 0.2:
-			_start_robbery()
+			day.riders.start()
 
 
-func _start_robbery() -> void:
-	_rob_left = ROB_TIME
-	day.notify("HAYDUTLAR! Yolu kesmişler, depoyu soyuyorlar...", ROB_TIME)
-	day.events._alarm.play()
-	var middle: float = float(train.cars[train.STORAGE]["start"]) + 6.0
-	for i in 3:
-		var p := Passenger.new()
-		add_child(p)
-		p.setup(_rng, false, {"female": false, "hair": 0, "mustache": true, "beard": i != 1, "glasses": false,
-				"skin": 2, "shirt": 0, "pants": 2, "thief": true, "rifle": i == 0})
-		var from: Vector3 = train.walker_transform(12.0 + i, middle + i * 1.5, -0.3).origin
-		var to: Vector3 = train.walker_transform(2.4, middle + i * 1.5, -0.3).origin
-		p.position = from
-		p.walk([to], 2.6, func(): p.show_loot(true); p.walk([from], 2.0, Callable(), 4.0))
-		_bandits.append(p)
+## Çatışma bitti: sökük ray kaldı.
+func riders_gone() -> void:
+	if event.get("type", "") == "asker":
+		event["state"] = "torn"
 
 
-func _robbed() -> void:
-	event["state"] = "robbed"
-	var lost := 0
-	for id: String in train.count:
-		lost += train.take_stock(id, ceili(train.count[id] * 0.5))
-	var loot: int = clampi(day.cash / 3, 0, 25)
-	day.pay_cash(loot, "Haydutlar aldı")
-	day.notify("Haydutlar %d parça mal ve kasadan %d kr götürdü. Sökük raya yanaş, in ve rayı onar." % [lost, loot], 9.0)
-	for p in _bandits:
-		if is_instance_valid(p):
-			p.queue_free()
-	_bandits.clear()
+## Ray küçük oyunla döşendi.
+func rails_fixed() -> void:
+	if event.get("type", "") != "asker" or event["state"] != "torn":
+		return
+	day.announce("Raylar onarıldı, yol açık.", 4.0)
+	finish()
 
 
 func _update_bridge(d: float) -> void:

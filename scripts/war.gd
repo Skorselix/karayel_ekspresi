@@ -29,7 +29,7 @@ const COLD_EVERY := 45.0
 const FINE_COLD := 3
 
 const SAYS := [["yat", "YERE YATIN!"], ["tutun", "SIKI TUTUNUN!"], ["kalk", "TEHLİKE GEÇTİ, YERİNİZE OTURUN"]]
-const LIGHT_CAR := {"kabin": 0, "fener": 0, "v1": 2, "v2": 3, "valiz": 4, "personel": 5, "depo": 6, "v3": 7, "v4": 8}
+const LIGHT_CAR := {"kabin": 0, "fener": 0, "v1": 2, "v2": 3, "valiz": 4, "personel": 5, "depo": 6}
 
 var active := true                # test için kapatılabilir
 var day
@@ -116,7 +116,7 @@ func end_raid() -> void:
 
 ## Pusu ya da bombardıman sürüyor mu?
 func danger() -> bool:
-	return under_fire() or air_now() or day.events.rampage != null or day.events.standoff != null
+	return under_fire() or air_now() or day.events.rampage != null or day.events.standoff != null or day.riders.active()
 
 
 ## Telsizin haber verdiği tehlikeye az kaldı mı? (anons erken yapılabilir)
@@ -260,6 +260,16 @@ func _boom_all(at: Vector3, kind: String) -> void:
 	day.fx_all("boom|%s|%.1f|%.1f|%.1f" % [kind, at.x, at.y, at.z])
 
 
+## Sigortanın aydınlattığı vagonun sırası.
+func _car_of(fuse: String) -> int:
+	if LIGHT_CAR.has(fuse):
+		return LIGHT_CAR[fuse]
+	for i in train.cars.size():
+		if train.Loads.FUSE_OF.get(train.cars[i].get("id", ""), "") == fuse:
+			return i
+	return train.STORAGE
+
+
 func _fits(pane: Dictionary, car_no: int, side: float) -> bool:
 	return pane["state"] == 0 and (car_no == 0 or pane["car_no"] == car_no) and (side == 0.0 or pane["side"] == side)
 
@@ -358,7 +368,7 @@ func _update_raid(delta: float) -> void:
 
 ## Bir kurşun: cam kırar, duvarı deler, ayakta kalanı yaralar.
 func _shot(seen: bool) -> void:
-	var targets: Array = train.lit_fuses().map(func(id): return LIGHT_CAR[id]) if seen else range(1, train.cars.size())
+	var targets: Array = train.lit_fuses().map(func(id): return _car_of(id)) if seen else range(1, train.cars.size())
 	var i: int = targets[_rng.randi() % targets.size()]
 	if i == 0 and _rng.randf() < 0.6:
 		i = 1

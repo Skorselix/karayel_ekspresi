@@ -217,17 +217,17 @@ Kabinin arka duvarında sekiz sigorta var; her birine bakıp **E**:
 | PERSONEL | Mutfak kararır, tost makinesi ve **buzdolabı** çalışmaz |
 | DEPO | Depo kararır |
 
-Sigortalar yalnız jeneratör zayıflayınca atar; panelden geri kaldır. Kapalı her sigorta kömür tüketimini %2,5 azaltır.
+Sigortalar yük üretimi aşınca ya da jeneratör zayıflayınca atar; panelden geri kaldır. Kapalı her sigorta kömür tüketimini %2,5 azaltır.
 
 ## Jeneratör
 
-Sigorta panosunun altında; gücünü ocaktan alır, üstündeki **0–100 saatinde** görünür.
+Sigorta panosunun altında; gücünü ocaktan alır. Üstündeki saat **yükü** gösterir: %100 tam sınırdır, kırmızıda şalterler atar.
 
-| Ocaktaki kömür | Elektrik |
+| Ocaktaki kömür | Üretim |
 |---|---|
-| %50 ve üstü | Yeşil: hiçbir sigorta atmaz |
-| %50 – %20 | Sarı: arada sigorta atar, %20'ye yaklaştıkça sıklaşır, ışıklar kısılır |
-| %20 ve altı | Kırmızı: bütün trende elektrik kesilir |
+| %50 ve üstü | Tam güç |
+| %50 – %20 | Düşer: açık sigortalar fazla gelir, ışıklar kısılır, şalter atar. Bazılarını kapat |
+| %20 ve altı | Bütün trende elektrik kesilir |
 
 ## Buhar basıncı ve cıvatalar
 
@@ -372,7 +372,7 @@ hangi sapmaya gireceğini söyler. Cevap vermezsen haberin olmaz.
 | Kütük | Makası elle çevir, sapmaya gir. Ya da önünde dur, kürekle temizle | Hızlı çarparsan ağır hasar |
 | Heyelan | Sapması yok: önünde dur, kürekle temizle | Hızlı çarparsan ağır hasar |
 | Yıkık köprü | Mutlaka sapmaya gir | Tren uçurumun kenarından çekilir, ağır hasar ve masraf |
-| Haydut pususu | Sapmaya gir | Yolu söküp treni durdurur, depoyu soyarlar; sonra rayı sen onarırsın |
+| Düşman süvarisi | Sapmaya gir ya da çatış | Rayı söküp treni durdurur, atlarla depoya saldırırlar; sonra rayı sen onarırsın |
 | Raylarda buz | Sapması yok: 35 km/sa altında geç | Tren kayar, hasar alır |
 | Hava saldırısı ihtimali | Sapmaya gir; ana hattaki bombaları uzaktan duyarsın. Giremezsen ışıkları söndür, "Sıkı tutunun" de | Yakına bomba düşer, isabet ederse arıza çıkar ve camlar kırılır |
 
@@ -381,9 +381,48 @@ Bunların hiçbiri tek başına oyunu bitirmez.
 **Kürekle temizlemek:** engele değmen gerekmez, 30 metre kala durman yeter. Kabinden küreği al, trenden in,
 engele yürü, bakıp **E'yi basılı tut**. İşin bitince **Q** ile yerine asarsın.
 
+## Düşman süvarisi
+
+Rayı söküp treni durdururlar (en az 4 atlı; gün ve arkadaş sayısı arttıkça çoğalır). İkisi atından inip depoya girer,
+çuvallara mal doldurur; ötekiler trenin çevresinde dolaşıp ateş eder.
+
+- Camdan, geçitten, açık kapıdan ya da yere inip ateş et. Her asker iki isabette düşer.
+- Toplam canları yarının altına inince kaçarlar: çuvalları bırakırlar, +12 kr ödül gelir.
+- 55 saniyede püskürtemezsen çaldıklarıyla ve kasanın en çok 25 kr'siyle giderler.
+- **C** ile çömelen neredeyse hiç vurulmaz.
+
+Sonra trenden in, sökük raya yürü, **E**: traversleri yerleştir, rayları oturt, çivileri çak.
+
+## Ağırlık, elektrik ve seyir defteri
+
+Kabinin solundaki **seyir defteri** (E) trenin ağırlığını, lokomotifin çekişini, elektrik ihtiyacını ve üretimi yazar.
+Başlangıçtaki tren ikisinde de tam sınırdadır: 76 ton, 18 kW.
+
+- **Ağırlık** çekişi aşarsa tren zor hızlanır, yavaş gider ve çok kömür yakar.
+- **Elektrik** ihtiyacı üretimi aşarsa ışıklar titrer ve şalterler atar. Önemsiz bir vagonun sigortasını kapat.
+- Jeneratörün saati yükü (%100 sınır), yanındaki kara tahta beslenen vagonları ve her birinin kW'ını gösterir.
+- Ocak kapağının yanındaki **OCAK** saati içerideki kömürü gösterir.
+
+| Alınan | Kattığı | İstediği |
+|---|---|---|
+| Kızdırıcılı kazan / İkiz silindir / Ağır çeker dingil | +18 / +22 / +26 ton çekiş | |
+| Buharlı dinamo / Siemens dinamo | +8 / +12 kW | |
+| VIP salonu | | 18 ton, 5 kW |
+| Bar vagonu | | 16 ton, 5 kW |
+| Yük vagonu | | 8 ton ve yükü |
+| Buzdolabı / Döner tezgâhı | | 2 / 1 kW |
+
+Eski kayıtta VIP, çelik levha, buzdolabı gibi şeyler varsa gereken lokomotif yükseltmeleri bir kez bedava gelir.
+
+## Yük teslimatı
+
+**Yük vagonunu** alınca her durakta perondaki **YÜK MEMURU**'ndan (E) bir iş seçebilirsin. Para varınca trenin kasasına girer.
+Geç kalırsan ya da kırılacak yükle çarpışırsan yarısı ödenir. Ağır yükten önce seyir defterine bak.
+
 ## Dış kapılar
 
 Yolcu vagonlarının iki yanındaki, valiz, depo ve bar vagonlarının sağındaki dış kapılar her zaman **E** ile açılır.
+Düdükten sonra ya da kalkıp peronda yeniden durunca dış kapıyı açıp perona inebilirsin; bekleme süresi kaldığı yerden işler.
 Tren **dururken** kapı eşiğine bakıp **E** ile inersin; trenin çevresinde yürüyüp herhangi bir kapıdan binebilirsin.
 
 ## Pusu, karartma ve megafon

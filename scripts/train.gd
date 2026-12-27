@@ -7,6 +7,7 @@ const Builder = preload("res://scripts/train_builder.gd")
 const Goods = preload("res://scripts/goods.gd")
 const Passenger = preload("res://scripts/passenger.gd")
 const Upgrades = preload("res://scripts/upgrades.gd")
+const Loads = preload("res://scripts/loads.gd")
 
 # --- Oyunu kolaylaştırmak / zorlaştırmak için bu değerlerle oynayabilirsin ---
 const WAGON_COUNT := 2            # yolcu vagonu sayısı
@@ -19,12 +20,14 @@ const TENDER_CAPACITY := 200.0    # kömür vagonunun kapasitesi (kg)
 const TENDER_BIG := 300.0         # yüksek tender
 const SHOVEL := 8.0               # bir kürek (kg)
 const BURN_IDLE := 0.05           # kg/sn, gaz kapalıyken
+const DRAG := 1.25                # fazla yükün yavaşlatması: %10 fazlada bile belli olur
 const BURN_FULL := 0.21           # kg/sn, tam gazda
 const POWER := 1.1                # tam güçte ivme (m/sn²)
 const GAP := 2.4                  # vagonlar arasındaki açık geçit (m)
 const DOOR_TIME := 0.33           # vagon kapılarının açılma / kapanma süresi (sn)
 const SHAKE_TIME := 1.6
 const DOOR_DB := -1.5               # kapı sesinin yüksekliği
+const CARGO_MAX := 24              # yük vagonunun taşıdığı en çok ağırlık (ton)
 const PLATFORM_DOOR_TIME := 0.67   # peron kapıları
 const FUSE_SAVING := 0.025         # kapalı her sigorta kömürü bu oranda azaltır
 const SHOVELS := 2                 # kabinde asılı kürek sayısı
@@ -110,10 +113,19 @@ var broken := {"fener": false, "makine": false, "silindir": false, "tampon": fal
 var spots := {}                   # hasar yeri -> {node, steam, label}
 var bolts: Array = []             # kazan cıvataları {node, steam, out, hits}
 var platform_walk: Array[Rect2] = []   # duraktayken yürünebilen peron
+var door_walk: Array = []               # peron kapılarının eşikleri [alan, kapı]: yalnız kapı açıkken geçilir
+var docked := false                     # tren peronda, inilebilir
 var platform_blocks: Array[Rect2] = []
 var halls := {}                   # durak -> {walk, blocks, roofs}: binaların içi (durak ortasına göre x, z)
 var roofs := PackedVector4Array([Vector4.ZERO, Vector4.ZERO, Vector4.ZERO])
-var gen_needle: Node3D            # jeneratörün göstergesi: 0–100
+var gen_needle: Node3D            # jeneratörün yük saati: ihtiyaç / üretim, 100 sınırdır
+var fire_needle: Node3D           # ocaktaki kömür saati
+var load_rows := {}               # yük tablosu: sigorta -> yazı
+var load_title: Label3D
+var load_sum: Label3D
+var cargo := {}                   # yük vagonundaki iş {name, weight, kind}
+var cargo_node: Node3D
+var cargo_blocks: Array[Rect2] = []
 var shovels := SHOVELS            # kabinde asılı duranlar
 var shovel_models: Array = []
 var trays := {}                   # koltuk sırası -> [durum, mal]: "open" boş bekliyor, "food" yeniyor, "trash" çöp
@@ -333,7 +345,7 @@ func attach_wagon(id: String) -> int:
 			return cars.find(c)
 	var before: Dictionary = cars[-1]
 	var index := cars.size()
-	var length: float = Builder.WAGON_LENGTH if id == "vip" else Builder.BAR_LENGTH
+	var length: float = {"vip": Builder.WAGON_LENGTH, "bar": Builder.BAR_LENGTH, "yuk": Builder.FLAT_LENGTH}[id]
 	_add_car(float(before["start"]) + float(before["length"]) + GAP, length)
 	cars[index]["id"] = id
 	total_length = float(cars[index]["start"]) + length
@@ -344,14 +356,18 @@ func attach_wagon(id: String) -> int:
 	var link := U.node(before["node"])
 	Builder._coupling(self, link, float(before["length"]) / 2.0)
 	U.bake(link)
-	var fuse := "v3" if id == "vip" else "v4"
-	fuses[fuse] = true
-	if id == "vip":
+	if Loads.FUSE_OF.has(id):
+		fuses[Loads.FUSE_OF[id]] = true
+	if id == "yuk":
+		Builder.build_flat(self, cars[index]["node"])
+	elif id == "vip":
 		Builder.build_wagon(self, cars[index]["node"], Color(0.3, 0.05, 0.1), 3, "vip_on", "vip_arka", true)
 	else:
 		Builder.build_bar(self, cars[index]["node"], "bar_on", "bar_arka")
 	U.bake(cars[index]["node"])
-	_finish_joint(joints.size() - 1, "%s – %s" % ["depo" if index == STORAGE + 1 else "VIP", "VIP" if id == "vip" else "bar"])
+	_finish_joint(joints.size() - 1, "%s – %s" % ["depo" if index == STORAGE + 1 else SHORT[before["id"]], SHORT[id]])
+	if id == "yuk" and not cargo.is_empty():
+		set_cargo(cargo)
 	if platform_doors_open:
 		set_platform_doors(true)
 	refresh_kit()
@@ -362,6 +378,9 @@ func attach_wagon(id: String) -> int:
 ## Yolcu taşıyan vagonların sırası.
 func passenger_cars() -> Array:
 	return range(cars.size()).filter(func(i): return cars[i].has("no") and not cars[i].has("hang"))
+
+
+const SHORT := {"vip": "VIP", "bar": "bar", "yuk": "yük"}
 
 
 func car_title(no: int) -> String:
@@ -388,6 +407,36 @@ func coal_share() -> float:
 	return firebox / FIREBOX_CAPACITY
 
 
+## Dinamonun şu an verebildiği (kW): ocak %50'nin altına indikçe düşer, %20'de biter.
+func output() -> float:
+	var share := coal_share()
+	if broken["jenerator"] or share <= NO_POWER:
+		return 0.0
+	return Loads.power(owned) * (1.0 if share >= LOW_POWER else lerpf(0.35, 1.0, (share - NO_POWER) / (LOW_POWER - NO_POWER)))
+
+
+## Açık sigortaların istediği (kW).
+func demand() -> int:
+	var total := 0
+	for id: String in fuses:
+		if fuses[id]:
+			total += Loads.kw(id, owned)
+	return total
+
+
+func wagon_ids() -> Array:
+	return cars.filter(func(c): return c.has("id") and not c.has("hang")).map(func(c): return c["id"])
+
+
+func weight() -> int:
+	return Loads.total(Loads.weights(owned, wagon_ids(), cargo.get("weight", 0)))
+
+
+## Yük / çekiş. 1'in üstünde tren ağırlaşır.
+func strain() -> float:
+	return weight() / float(Loads.pull(owned)) if split < 0 else 0.7
+
+
 ## Jeneratör ana makineye bağlıdır: ocak %20'nin altındaysa güç üretemez.
 func has_power() -> bool:
 	return coal_share() > NO_POWER and not broken["jenerator"]
@@ -399,15 +448,17 @@ func powered(id: String) -> bool:
 
 
 func _update_power(delta: float) -> void:
-	var share := coal_share()
+	var out := output()
+	var need := demand()
+	var ratio := need / out if out > 0.0 else 0.0
 	var strength := 1.0
-	if share < LOW_POWER:      # düşük güçte ışıklar kısılır ve titrer
-		strength = lerpf(0.4, 0.85, clampf((share - NO_POWER) / (LOW_POWER - NO_POWER), 0.0, 1.0))
-		strength *= 0.88 + 0.12 * sin(_time * 21.0) * sin(_time * 3.7)
-	var goal := lerpf(2.2, -2.2, clampf(share, 0.0, 1.0) if not broken["jenerator"] else 0.0)
-	if share < LOW_POWER and has_power():      # düşük güçte ibre titrer
+	if ratio > 1.001:      # dinamo yetmiyor: ışıklar kısılır ve titrer
+		strength = clampf(1.0 / ratio, 0.4, 0.92) * (0.88 + 0.12 * sin(_time * 21.0) * sin(_time * 3.7))
+	var goal := lerpf(2.2, -2.2, clampf(ratio / 1.5, 0.0, 1.0))
+	if ratio > 1.001:
 		goal += 0.05 * sin(_time * 21.0)
-	gen_needle.rotation.z = lerp_angle(gen_needle.rotation.z, goal, minf(delta * 4.0, 1.0))
+	_show_loads(out, need)
+	gen_needle.rotation.z = lerpf(gen_needle.rotation.z, goal, minf(delta * 4.0, 1.0))
 	if has_power():
 		gen_wheel.rotation.x += delta * 14.0 * strength
 	for entry: Dictionary in lights:
@@ -433,6 +484,46 @@ func _update_power(delta: float) -> void:
 	U.front_glass().set_shader_parameter("wiped", _wiped)
 	for arm: Node3D in wipers:
 		arm.rotation.z = sin(_time * 4.5) * 0.42 if wiping else 0.42
+
+
+## Jeneratörün yanındaki yük tablosu: hangi vagon ne yiyor?
+func _show_loads(out: float, need: int) -> void:
+	var fed: int = Loads.WAGON_FUSES.filter(func(id): return fuses.get(id, false) and out > 0.0).size()
+	load_title.text = "BESLENEN: %d VAGON" % fed
+	load_sum.text = "ÜRETİM %d kW   YÜK %d kW" % [roundi(out), need]
+	load_sum.modulate = Color(1.0, 0.45, 0.3) if need > out + 0.05 else Color(0.6, 1.0, 0.6)
+	for id: String in load_rows:
+		var row: Label3D = load_rows[id][0]
+		var here: bool = fuses.has(id)
+		row.visible = here
+		load_rows[id][1].visible = here
+		if here:
+			load_rows[id][1].text = "%d kW" % Loads.kw(id, owned)
+			var tint := Color(0.95, 0.93, 0.85) if fuses[id] and out > 0.0 else Color(0.42, 0.42, 0.4)
+			row.modulate = tint
+			load_rows[id][1].modulate = tint
+
+
+## Yük vagonuna yükü koyar ya da boşaltır.
+func set_cargo(load: Dictionary) -> void:
+	cargo = load.duplicate()
+	for r: Rect2 in cargo_blocks:
+		blocks.erase(r)
+	cargo_blocks.clear()
+	if cargo_node == null:
+		return
+	for child in cargo_node.get_children():
+		child.queue_free()
+	if cargo.is_empty():
+		return
+	var pile := U.node(cargo_node)
+	Builder.cargo_model(pile, cargo["kind"], cargo["weight"])
+	U.bake(pile, [], false)
+	var c: float = _car_center(cargo_node.get_parent())
+	for side: float in [-1.0, 1.0]:
+		var r := Rect2(-1.4 if side < 0.0 else 0.55, c - 3.9, 0.85, 7.8)
+		blocks.append(r)
+		cargo_blocks.append(r)
 
 
 func _add_car(start: float, length: float) -> void:
@@ -635,15 +726,25 @@ func auto_close_doors(players: Array, walkers: Array = []) -> void:
 		if door["open"] and door["auto"] and not near.has(door["group"]):
 			door["open"] = false
 	for door in side_doors:      # dış kapı: yanında kimse yoksa ve inen kalmadıysa kapanır
-		if door["open"] and not held and not players.any(func(s): return absf(s - float(door["s"])) < 2.6):
+		if door["open"] and not held and not door.get("busy", false) and not players.any(func(s): return absf(s - float(door["s"])) < 2.6):
 			door["open"] = false
 
 
 func set_platform_doors(open: bool) -> void:
 	platform_doors_open = open
+	for door: Dictionary in side_doors:
+		door["open"] = false
+	if open:
+		dock(true)
+
+
+## Peronu yürünebilir yapar ya da kapatır (kapılar kapalıyken de tren peronda olabilir).
+func dock(on: bool) -> void:
+	docked = on
 	platform_walk.clear()
 	platform_blocks.clear()
-	if open:      # duraktayken perona inilebilir
+	door_walk.clear()
+	if on:
 		var center := INF
 		var here := 0
 		for i in track.stations.size():
@@ -653,9 +754,8 @@ func set_platform_doors(open: bool) -> void:
 				here = i
 		platform_walk.append(Rect2(1.98, center - track.PLATFORM_FRONT + 0.5, 3.95, track.PLATFORM_FRONT + track.PLATFORM_BACK - 1.0))
 		for door: Dictionary in side_doors:
-			door["open"] = false
 			if door["side"] > 0.0:
-				platform_walk.append(Rect2(1.1, float(door["s"]) - 0.42, 1.2, 0.84))
+				door_walk.append([Rect2(1.1, float(door["s"]) - 0.42, 1.2, 0.84), door])
 		if halls.has(here):
 			for r: Rect2 in halls[here]["walk"]:
 				platform_walk.append(Rect2(r.position + Vector2(0, center), r.size))
@@ -801,7 +901,7 @@ func _update_physics(delta: float) -> void:
 		distance = fposmod(distance + step, track.length)
 		_travel += step
 		return
-	firebox = maxf(firebox - lerpf(BURN_IDLE, BURN_FULL, regulator) * (0.8 if has("kazan") else 1.0) * fuse_saving() * delta, 0.0)
+	firebox = maxf(firebox - lerpf(BURN_IDLE, BURN_FULL, regulator) * (0.8 if has("kazan") else 1.0) * fuse_saving() * clampf(strain(), 0.85, 1.4) * delta, 0.0)
 	# Buhar dengesi: kömür %50–80 arasında basınç yeşilde durur. Fazlası kırmızıya iter, azı çekişi düşürür.
 	var heat := clampf(firebox / 45.0, 0.0, 1.0) * 0.79 + clampf((firebox - 45.0) / 45.0, 0.0, 1.0) * 0.12
 	var produced := heat * (0.17 + 0.53 * regulator) * (0.9 if door_open else 1.0)
@@ -822,13 +922,15 @@ func _update_physics(delta: float) -> void:
 		power *= 0.4
 	if broken["silindir"]:
 		power *= 0.6
-	if has("kazan"):
-		power *= 1.2
+	var load_share := strain()
+	power *= 1.0 + 0.5 * clampf(1.0 - load_share, 0.0, 0.4) if load_share <= 1.0 else maxf(1.0 - 1.6 * (load_share - 1.0), 0.45)
 	speed += direction * regulator * power * POWER * grip * delta
 	var stopping := 1.8 * grip * (0.5 if broken["fren"] else 1.0) * (1.4 if has("fren") else 1.0)
 	var resist := 0.06 + 0.0022 * speed * speed + brake * stopping
 	if broken["tampon"] and absf(speed) > 11.0:      # sürtüyor: 40 km/sa üstüne çıkamaz
 		resist += 1.2
+	if load_share > 1.0:      # çekebileceğinden ağır: güçlükle ilerler
+		resist += DRAG * (load_share - 1.0) * clampf(absf(speed) / 4.0, 0.0, 1.0)
 	speed = move_toward(speed, 0.0, resist * delta)
 	if is_locked():
 		speed = 0.0
@@ -900,7 +1002,7 @@ func place_of(s: float) -> String:
 		return "tender"
 	for c in cars:
 		if s >= float(c["start"]) and s <= float(c["start"]) + float(c["length"]):
-			return "vagon"
+			return "vagon" if c.get("id", "") != "yuk" else "gecit"      # yük vagonunun üstü açık
 	return "gecit"
 
 
@@ -982,6 +1084,7 @@ func _update_parts(delta: float) -> void:
 	fire_door.rotation.y = move_toward(fire_door.rotation.y, -1.9 if door_open else 0.0, delta * 6.0)
 
 	needle.rotation.z = lerpf(2.35, -2.35, pressure / MAX_PRESSURE)
+	fire_needle.rotation.z = lerpf(fire_needle.rotation.z, lerpf(2.2, -2.2, coal_share()), minf(delta * 5.0, 1.0))
 	speed_needle.rotation.z = lerp_angle(speed_needle.rotation.z, lerpf(2.35, -2.35, clampf(absf(speed) * 3.6 / 100.0, 0.0, 1.0)), minf(delta * 6.0, 1.0))
 	_update_fault_lamps()
 	reg_lever.rotation.x = lerpf(-0.1, 0.85, regulator)
@@ -1018,7 +1121,7 @@ func _update_parts(delta: float) -> void:
 ## Basınç saatinin üstündeki lambalar: [ad, yazı]. Arıza olunca o lamba kırmızı yanar.
 const FAULTS := [["fener", "FENER"], ["makine", "MAKİNE"], ["silindir", "SİLİNDİR"], ["tampon", "TAMPON"], ["fren", "FREN"],
 		["jenerator", "JENERATÖR"], ["kazan", "KAZAN"], ["boru1", "BORU 1"], ["boru2", "BORU 2"], ["k0", "KAVR. 1"],
-		["k1", "KAVR. 2"], ["k2", "KAVR. 3"], ["k3", "KAVR. 4"], ["k4", "KAVR. 5"], ["mutfak", "MUTFAK"], ["cam", "CAMLAR"], ["k5", "KAVR. 6"], ["k6", "KAVR. 7"]]
+		["k1", "KAVR. 2"], ["k2", "KAVR. 3"], ["k3", "KAVR. 4"], ["k4", "KAVR. 5"], ["mutfak", "MUTFAK"], ["cam", "CAMLAR"], ["k5", "KAVR. 6"], ["k6", "KAVR. 7"], ["k7", "KAVR. 8"]]
 
 
 func has_fault(id: String) -> bool:
@@ -1029,7 +1132,7 @@ func has_fault(id: String) -> bool:
 			return kitchen_fault
 		"cam":
 			return panes.any(func(p): return p["state"] == 1)
-		"k0", "k1", "k2", "k3", "k4", "k5", "k6":
+		"k0", "k1", "k2", "k3", "k4", "k5", "k6", "k7":
 			var index := int(id.substr(1))
 			return index < joints.size() and (split == index or joints[index]["bolts"].any(func(b): return b["state"] > 0))
 	return broken[id]
@@ -1209,9 +1312,9 @@ func net_state() -> Dictionary:
 	return {"owned": owned.duplicate(), "wagons": cars.filter(func(c): return c.has("id")).map(func(c): return [c["id"], c.has("hang")]), "fuses": fuses.duplicate(), "broken": broken.duplicate(), "count": count.duplicate(),
 			"bolts": bolts.map(func(b): return b["out"]), "doors": doors.map(func(d): return d["open"]), "sides": side_doors.map(func(d): return d["open"]), "trays": trays.duplicate(), "shovels": shovels,
 			"joints": joints.map(func(j): return j["bolts"].map(func(b): return b["state"])),
-			"platform": platform_doors_open, "split": split, "touching": touching, "door": door_open, "vent": venting,
+			"platform": platform_doors_open, "dock": docked, "split": split, "touching": touching, "door": door_open, "vent": venting,
 			"whistle": whistling, "dir": direction, "held": held, "panes": panes.map(func(p): return p["state"]),
-			"holes": holes.duplicate(), "heat": snappedf(fridge_heat, 0.02), "shake": shake_force if shake > 0.0 else 0.0}
+			"holes": holes.duplicate(), "cargo": cargo.duplicate(), "heat": snappedf(fridge_heat, 0.02), "shake": shake_force if shake > 0.0 else 0.0}
 
 
 func net_apply(s: Dictionary) -> void:
@@ -1252,6 +1355,9 @@ func net_apply(s: Dictionary) -> void:
 	if s["platform"] != platform_doors_open:
 		distance = _net_distance if _net_distance > 0.0 else distance
 		set_platform_doors(s["platform"])
+	if s["dock"] != docked:
+		distance = _net_distance if _net_distance > 0.0 else distance
+		dock(s["dock"])
 	split = s["split"]
 	touching = s["touching"]
 	door_open = s["door"]
@@ -1260,6 +1366,8 @@ func net_apply(s: Dictionary) -> void:
 	direction = s["dir"]
 	held = s["held"]
 	fridge_heat = s["heat"]
+	if s["cargo"] != cargo:
+		set_cargo(s["cargo"])
 	for i in panes.size():
 		set_pane(i, s["panes"][i])
 	for i in range(holes.size(), s["holes"].size()):

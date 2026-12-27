@@ -38,6 +38,7 @@ var slipped_yesterday := 0
 var caught_yesterday := 0
 var quota_missed := 0         # kota kaç sefer dolmadı (üçüncüde işten atılırsın)
 var quota_short := 0          # dünkü eksik (0: kota tamamdı)
+var motor := 1                # kaydın türü (ağırlık hesabı olan sürüm)
 var cash := 0                 # trenin kasasında biriken (kota düştükten sonra)
 var owned: Array = []         # Cer Atölyesi'nden alınanlar
 
@@ -88,6 +89,7 @@ func save_game() -> void:
 	var cfg := ConfigFile.new()
 	for key in KEYS:
 		cfg.set_value("oyun", key, get(key))
+	cfg.set_value("oyun", "motor", 1)
 	cfg.save(SAVE_PATH)
 
 
@@ -97,6 +99,15 @@ func load_game() -> bool:
 		return false
 	for key in cfg.get_section_keys("oyun"):
 		set(key, cfg.get_value("oyun", key))
+	if not cfg.has_section_key("oyun", "motor"):      # ağırlık ve elektrik hesabından önceki kayıt: lokomotif güçlendirilmiş gelsin
+		var gift: Array = ["dinamo"] if owned.any(func(id): return id in ["buzdolabi", "doner", "vip"]) else []
+		if owned.has("zirh") or owned.has("tender") or owned.has("vip"):
+			gift.append("kazan")
+		if owned.has("vip"):
+			gift.append_array(["dinamo2", "ikiz"])
+		for id: String in gift:
+			if not owned.has(id):
+				owned.append(id)
 	return true
 
 

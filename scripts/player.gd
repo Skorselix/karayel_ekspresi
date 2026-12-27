@@ -401,6 +401,12 @@ func can_stand(p: Vector2) -> bool:
 					inside = true
 					break
 		if not inside:
+			for pair: Array in train.door_walk:
+				var r: Rect2 = pair[0]
+				if c.x >= r.position.x and c.x <= r.end.x and c.y >= r.position.y and c.y <= r.end.y and (train._side_amount > 0.6 or float(pair[1]["amount"]) > 0.6):
+					inside = true
+					break
+		if not inside:
 			return false
 	return true
 
@@ -411,6 +417,37 @@ func try_move(step: Vector2) -> void:
 		pos.x += step.x
 	if can_stand(Vector2(pos.x, pos.y + step.y)):
 		pos.y += step.y
+
+
+## Trenin içinden dışarıdaki noktaya kurşun çıkar mı? Pencere, açık kapı, geçit ve kömür vagonu serbesttir.
+func clear_shot(point: Vector3) -> bool:
+	if on_ground or outside or on_platform():
+		return true
+	var where: String = train.place_of(pos.y)
+	if where == "gecit" or pos.y < 6.0:
+		return true
+	var c: Dictionary = {}
+	for car: Dictionary in train.cars:
+		if pos.y >= float(car["start"]) - 0.2 and pos.y <= float(car["start"]) + float(car["length"]) + 0.2:
+			c = car
+	if c.is_empty():
+		return true
+	var inv: Transform3D = (c["node"] as Node3D).global_transform.affine_inverse()
+	var a := inv * camera.global_position
+	var b := inv * point
+	if absf(b.x) < 1.5 or absf(b.x - a.x) < 0.01:
+		return where != "vagon"
+	var k := (1.46 * signf(b.x) - a.x) / (b.x - a.x)
+	var hit := a.lerp(b, k)
+	var y := hit.y - Builder.FLOOR
+	if where == "tender":
+		return y > (1.35 if hit.x > 0.0 else 1.02)
+	if absf(hit.z) > float(c["length"]) / 2.0 - 0.1:      # uç duvar
+		return false
+	for door: Dictionary in train.side_doors:
+		if float(door["amount"]) > 0.6 and signf(door["side"]) == signf(hit.x) and absf(float(c["start"]) + float(c["length"]) / 2.0 + hit.z - float(door["s"])) < 0.5 and y > 0.0 and y < 2.1:
+			return true
+	return y > 0.88 and y < 2.02
 
 
 func at_controls() -> bool:
@@ -791,6 +828,8 @@ func _handle_overlay() -> void:
 		day.case_ui.close()
 	elif leave:
 		day.clue_ui.close()
+		day.freight_ui.close()
+		day.log_ui.close()
 		day.repair_ui.close()
 		day.bag_ui.close()
 		day.bulb_ui.close()
@@ -811,8 +850,8 @@ func _ignored(it: Dictionary) -> bool:
 			return int(day.depot.sacks[it["station"]]) >> int(it["n"]) & 1 == 0
 		"clear":
 			return not (day.roads.can_clear() if it.has("ground") else day.roads.blocked)
-		"outdoor":
-			return day.phase != "driving"
+		"outdoor":      # duraktayken biniş kapıları zaten açıktır; kalkışta perona bakanlar elle açılır
+			return not (day.phase == "driving" or (day.phase == "leaving" and train.side_doors[it["side"]]["side"] > 0.0))
 		"stepoff":
 			return day.phase != "driving" or not train.side_doors[it["side"]]["open"]
 		"shovel":
@@ -1236,6 +1275,13 @@ func use_target() -> void:
 			_use_tray(target["tray"])
 		"bin":
 			empty_trash()
+		"clear":
+			if not day.roads.needs_shovel():
+				start_fix("ray")
+		"log":
+			day.fx("log", self)
+		"freight":
+			day.fx("freight", self)
 		"climb":
 			climb()
 		"cross":
@@ -1297,7 +1343,7 @@ func climb() -> void:
 
 
 func _station_index() -> int:
-	return 0 if not day._started else day.ROUTE[day.leg]
+	return day.here()
 
 
 func _say(person, line: String) -> void:
@@ -1383,10 +1429,10 @@ func _handle_controls(delta: float) -> void:
 		_doing["points"] = true
 	elif _doing.erase("points"):
 		day.roads.turning = 0.0
-	digging = kind == "clear" and holding and (shovel_ready() or not day.roads.needs_shovel())
+	digging = kind == "clear" and holding and shovel_ready() and day.roads.needs_shovel()
 	if digging:
 		day.roads.clear_track(delta)      # yarım kalan iş durur, sonra sürer
-		if _throw <= 0.0 and day.roads.needs_shovel():      # her savuruşta kürek sesi
+		if _throw <= 0.0:      # her savuruşta kürek sesi
 			_throw = 0.6
 			counts[1] += 1
 			train._snd_shovel.play()
@@ -1532,6 +1578,10 @@ func _update_prompt() -> void:
 			prompt = "[E] Trenden in" if absf(train.speed) <= 0.1 else "Tren giderken inilmez, önce durdur"
 		"stepup":
 			prompt = "[E] Trene bin" if train.side_doors[target["side"]]["open"] else "[E] Kapıyı aç"
+		"log":
+			prompt = "[E] Seyir defteri: ağırlık ve elektrik hesabı"
+		"freight":
+			prompt = "[E] Yük memuru: teslimat işleri" if train.cargo.is_empty() else "Yük memuru\nYükümüz: %s, %d ton" % [train.cargo["name"], train.cargo["weight"]]
 		"tray":
 			prompt = _tray_prompt(target["tray"])
 		"bin":
@@ -1563,7 +1613,7 @@ func _update_prompt() -> void:
 		"fuse":
 			for info: Array in train.FUSES:
 				if info[0] == target["fuse"]:
-					prompt = "[E] %s: %s\n%s" % [info[1], "KAPAT" if train.fuses[info[0]] else "AÇ", info[2]]
+					prompt = "[E] %s: %s   (%d kW)\n%s" % [info[1], "KAPAT" if train.fuses[info[0]] else "AÇ", train.Loads.kw(info[0], train.owned), info[2]]
 		"printer":
 			prompt = "Yazıcı: kabinin elektriği yok" if not train.powered("kabin") else ("[E] İlanları al" if not day.printed.is_empty() else "İlan yazıcısı")
 		"valve":

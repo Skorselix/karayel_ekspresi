@@ -5,7 +5,7 @@ extends Node
 ## İnternetten bağlantı Cloudflare "Quick Tunnel" ile kurulur: hesap ve ücret gerekmez.
 ## Oda sahibinin bilgisayarında "cloudflared" programı bulunmalıdır.
 
-const VERSION := 14               # herkes aynı sürümü kullanmalı
+const VERSION := 15               # herkes aynı sürümü kullanmalı
 const PORT := 7777
 const MAX_PLAYERS := 6
 const TICK := 0.05                # konumlar saniyede 20 kez
@@ -324,7 +324,7 @@ func _do(player, what: String, data: Variant) -> void:
 		"buy", "drink", "clue":
 			if data is String:
 				day.act(player, what, data)
-		"say", "bag_found", "bag_closed", "suspect":
+		"say", "bag_found", "bag_closed", "suspect", "freight":
 			if data is int:
 				day.act(player, what, data)
 		"radio":
@@ -411,7 +411,7 @@ func _host_tick(slow: bool) -> void:
 	var parts := {}
 	if slow:
 		parts = {"train": day.train.net_state(), "day": day.net_state(), "roads": day.roads.net_state(), "kitchen": day.kitchen.net_state(),
-				"war": day.war.net_state(), "shop": day.workshop.net_state(), "bags": day.luggage.net_state(), "case": day.murder.net_state()}
+				"war": day.war.net_state(), "shop": day.workshop.net_state(), "bags": day.luggage.net_state(), "case": day.murder.net_state(), "horses": day.riders.net_state()}
 		var alive := PackedInt32Array()
 		for person in get_tree().get_nodes_in_group("kisi"):
 			if not is_instance_valid(person) or person.is_queued_for_deletion() or not day.is_ancestor_of(person):
@@ -561,6 +561,8 @@ func _take_state(day, data: Array) -> void:
 		day.war.net_apply(parts["war"])
 	if parts.has("bags"):
 		day.luggage.net_apply(parts["bags"])
+	if parts.has("horses"):
+		day.riders.net_apply(parts["horses"])
 	if parts.has("case"):
 		day.murder.net_apply(parts["case"])
 	if parts.has("kitchen"):

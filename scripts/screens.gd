@@ -16,7 +16,9 @@ Evrakta iki bilgiye tıkla, uyuşuyor mu gör. Valizleri de ara.
 Yolculara yemek ve mal sat: para trenin kasasına girer.
 Duraklarda mal o kasadan alınır. Sefer kotasını doldur!
 Artan parayla Haydarpaşa'daki Cer Atölyesi'nden treni yükselt.
-Yol kapalıysa sapmaya geç ya da önünde dur, in, kürekle temizle.
+Yol kapalıysa sapmaya geç ya da önünde dur, in, temizle.
+Süvari yolu keserse ateş et, depoyu koru, sonra rayı onar.
+Ağırlık ve elektrik hesabı kabindeki seyir defterinde.
 Pusuyu telsiz söyler: “Yere yatın” de, ışıkları söndür, C ile çömel.
 Seri katili kanıtlardan bul: cesedi incele, yolcuları sorgula.
 Kırılan camları tahtayla kapat, yolcular üşümesin.

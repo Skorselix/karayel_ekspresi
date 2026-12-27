@@ -5,29 +5,36 @@ extends RefCounted
 ## [kimlik, ad, açıklama, fiyat, önce gerekenler]
 const GROUPS := [
 	["MUTFAK", [
-		["buzdolabi", "Buzdolabı", "Et ve sütlü mallar için. Kaşar yeri 3'ten 6'ya çıkar. Elektriksiz kalırsa içindekiler bozulur.", 25, []],
+		["buzdolabi", "Buzdolabı", "Et ve sütlü mallar. Elektriksiz kalırsa içi bozulur.", 25, []],
 		["izgara", "Izgara", "Izgara köfte ve hamburger satılır.", 30, ["buzdolabi"]],
 		["doner", "Döner tezgâhı", "Bir şiş et dört döner eder.", 45, ["buzdolabi"]],
 		["kebap", "Kebap mangalı", "İki şişlik özel ocak. Pahalıya satılır.", 40, ["buzdolabi"]],
 		["tatli", "Tatlı tezgâhı", "Baklava; buzdolabı da varsa sütlaç.", 35, []],
 	]],
 	["LOKOMOTİF", [
-		["kazan", "Kızdırıcılı kazan", "Çekiş %20 artar, kömür %20 az gider.", 40, []],
-		["fren", "Westinghouse havalı fren", "Tren %40 daha kısa yolda durur.", 30, []],
-		["tender", "Yüksek tender", "200 yerine 300 kg kömür taşır.", 25, []],
+		["kazan", "Kızdırıcılı kazan", "Kömür %20 az gider.", 40, []],
+		["ikiz", "İkiz silindir", "İkinci silindir çifti.", 45, ["kazan"]],
+		["dingil", "Ağır çeker dingil", "Büyük tekerler, uzun kollar.", 60, ["ikiz"]],
+		["fren", "Westinghouse havalı fren", "%40 kısa yolda durur.", 30, []],
+		["tender", "Yüksek tender", "200 yerine 300 kg kömür.", 25, []],
 	]],
 	["VAGONLAR", [
 		["koltuk", "Kadife koltuklar", "Rahat yolcu siparişini %30 daha uzun bekler.", 30, []],
 		["zirh", "Çelik levhalar", "Pusuda camlar ve yolcular yarı yarıya az vurulur.", 35, []],
 		["raf", "Geniş raflar", "Depoda, dolapta ve barda her maldan yarısı kadar daha fazla durur.", 25, []],
 	]],
+	["ELEKTRİK", [
+		["dinamo", "Buharlı dinamo", "Kendi türbini olan ikinci jeneratör.", 30, []],
+		["dinamo2", "Siemens dinamo", "Almanya'dan gelen büyük jeneratör.", 50, ["dinamo"]],
+	]],
 	["YENİ VAGON", [
-		["vip", "VIP salonu", "Zenginler biner: havyar, çikolata, puro isterler, yemeğe bir buçuk kat öderler.", 90, []],
-		["bar", "Bar vagonu", "VIP yolculara içki ve kokteyl hazırlanır. Dört koltuğu vardır.", 75, ["vip"]],
+		["vip", "VIP salonu", "Zenginler biner, pahalı ister, yemeğe bir buçuk kat öder.", 90, []],
+		["bar", "Bar vagonu", "Zenginlere içki ve kokteyl. Dört koltuğu var.", 75, ["vip"]],
+		["yuk", "Yük vagonu", "Duraklardaki yük memurundan paralı teslimat alırsın. En çok 24 ton taşır.", 35, []],
 	]],
 ]
-const WAGONS := ["vip", "bar"]      # trene takılış sırası
-const WAGON_NAME := {"vip": "VIP salonu", "bar": "bar vagonu"}
+const WAGONS := ["vip", "bar", "yuk"]      # trene takılış sırası
+const WAGON_NAME := {"vip": "VIP salonu", "bar": "bar vagonu", "yuk": "yük vagonu"}
 
 
 static func info(id: String) -> Array:
