@@ -25,6 +25,10 @@ Seri katili kanıtlardan bul: cesedi incele, yolcuları sorgula.
 Kırılan camları tahtayla kapat, yolcular üşümesin.
 Son durakta perondaki arabana bin, eve git."""
 
+const BAR := 14.0              # kaydırma çubuğuna ayrılan en
+
+var _fit_frame := -1
+var _fits := 0
 var live := false             # arkadaşlarla oynarken sayfalar oyunu durdurmaz
 var is_open := false
 var kind := ""
@@ -65,6 +69,7 @@ func begin(the_kind: String, bg: Color, width: float, backdrop: float = 0.62) ->
 	var sheet := UI.panel(center, bg, UI.INK.lightened(0.15), 24)
 	var scroll := ScrollContainer.new()      # uzun sayfa ekrana sığmazsa tekerlekle kayar
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_RESERVE      # çubuğun yeri hep ayrılır: yazının eni değişmesin
 	sheet.add_child(scroll)
 	var box := UI.vbox(scroll, 10)
 	box.custom_minimum_size = Vector2(width, 0)
@@ -81,9 +86,18 @@ func begin(the_kind: String, bg: Color, width: float, backdrop: float = 0.62) ->
 func _fit() -> void:
 	if _scroll == null or not is_instance_valid(_scroll):
 		return
+	# Boy ile en birbirini kovalarsa sonsuza kadar hesaplanmasın (oyunu çökertiyordu)
+	if Engine.get_process_frames() != _fit_frame:
+		_fit_frame = Engine.get_process_frames()
+		_fits = 0
+	_fits += 1
+	if _fits > 24:
+		return
 	var need := _box.get_combined_minimum_size()
 	var room := get_viewport().get_visible_rect().size.y - 76.0 - (_foot.get_combined_minimum_size().y + 12.0 if _foot != null and is_instance_valid(_foot) else 0.0)
-	_scroll.custom_minimum_size = Vector2(need.x + (14.0 if need.y > room else 0.0), minf(need.y, room))
+	var size := Vector2(need.x + BAR, minf(need.y, room))
+	if not _scroll.custom_minimum_size.is_equal_approx(size):
+		_scroll.custom_minimum_size = size
 
 
 ## Düğmeler hep görünsün diye kayan kısmın altında durur.
