@@ -9,6 +9,7 @@ const Builder = preload("res://scripts/train_builder.gd")
 const PLATFORM_Y := 1.3          # peron yüksekliği (yerden)
 const QUEUE_GAP := 0.42           # aynı kapıdan geçenler arası süre (sn)
 const BAD_SHARE := Vector2(0.1, 0.18)   # binenlerin ne kadarı sorunlu (arananlar dahil, en çok beşte bir)
+const RICH_LEAST := 0.35         # VIP ve bar bundan boş kalmaz: parasını çıkarsın
 const SPAWN_EVERY := 2           # kaç karede bir yolcu üretilir (takılmasın)
 const ROUTE := [1, 2, 0]         # sırayla uğranan duraklar; 0 = Haydarpaşa (hem ilk hem son)
 const JANDARMA_SPOT := Vector3(4.7, PLATFORM_Y, -7.0)   # durak ortasına göre
@@ -120,7 +121,7 @@ func crowd_for(index: int, rich: bool) -> int:
 		var p = seat["person"]
 		if p != null and p.dest != index and p.status in ["new", "ok"]:
 			staying += 1
-	var part := share if fill == Vector2.ZERO else _rng.randf_range(fill.x, fill.y)
+	var part := (maxf(share, RICH_LEAST) if rich else share) if fill == Vector2.ZERO else _rng.randf_range(fill.x, fill.y)
 	return maxi(ceili(total * part) - staying, 0)
 
 

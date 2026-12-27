@@ -412,6 +412,7 @@ func choose_level() -> void:
 		var part := UI.label(row, "%%%d dolu" % roundi(info[1] * 100.0), 19, Color.WHITE)
 		part.custom_minimum_size = Vector2(110, 0)
 		UI.text(row, info[2], 17, Color(0.85, 0.83, 0.75), 500)
+	UI.label(box, "Yolcu arttıkça siparişler de sıklaşır.", 16, Color(0.85, 0.83, 0.75), HORIZONTAL_ALIGNMENT_CENTER)
 	UI.label(box, "Sonradan da değiştirebilirsin: Esc → Zorluk", 15, Color(0.75, 0.73, 0.66), HORIZONTAL_ALIGNMENT_CENTER)
 	var actions: Array = []
 	for i in State.LEVELS.size():

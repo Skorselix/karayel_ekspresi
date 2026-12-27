@@ -71,12 +71,14 @@ Bilmen gerekenler:
 
 **Yeni oyun** deyince seçilir, oyun içinde **Esc → Zorluk** ile değişir (sıradaki duraktan başlar). Odada oda sahibi seçer.
 
-| Zorluk | Dolu koltuk |
-|---|---|
-| Kolay | %20 |
-| Normal | %45 |
-| Zor | %70 |
-| Hardcore | %100 |
+| Zorluk | Dolu koltuk | Kime göre | Aynı anda en çok sipariş |
+|---|---|---|---|
+| Kolay | %15 (10 yolcu) | Tek başına | 2 |
+| Normal | %30 (20 yolcu) | 2 kişi | 3 |
+| Zor | %45 (29 yolcu) | 3 kişi | 4 |
+| Hardcore | %65 (42 yolcu) | 4 ve üstü | 5 |
+
+VIP ve bar vagonu her zorlukta en az üçte bir dolar, oralar birer sipariş daha ekler.
 
 ## Kontroller
 
@@ -530,7 +532,7 @@ Oyun her günün **başında** kendiliğinden kaydedilir. Gün ortasında ya da 
 | Haydarpaşa garı, ustalar, vinç | `scripts/workshop.gd` |
 | Tamir oyunları | `scripts/repair_ui.gd` |
 | Valizde silah ihtimali | `scripts/papers.gd` → `WEAPON_SHARE`, `PERMIT_CHANCE` |
-| Zorluklar, trenin doluluğu | `scripts/state.gd` → `LEVELS` |
+| Zorluklar: doluluk, sipariş sıklığı | `scripts/state.gd` → `LEVELS` |
 | Sorunlu yolcu payı | `scripts/boarding.gd` → `BAD_SHARE` |
 | Seri katil: sıklık, kanıt, ödül | `scripts/murder.gd` en üstteki sabitler; `scripts/day.gd` → `KILLER_DAYS`, `SECRET_SHARE` |
 | Çöp ve temizlik | `scripts/day.gd` → `TRASH_FREE`, `TRASH_COST`, `DIRTY` |

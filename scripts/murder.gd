@@ -10,6 +10,7 @@ const Builder = preload("res://scripts/train_builder.gd")
 const FIRST := Vector2(35.0, 65.0)     # yola çıkınca ilk cinayete kadar (sn)
 const EVERY := Vector2(80.0, 125.0)    # sonrakiler
 const LEG_MAX := 2                     # iki durak arasında en çok kaç cinayet
+const SMALL_CAR := 9                   # vagonda bundan az yolcu varsa ayak başına tek cinayet
 const FIND_NEAR := 5.5                 # ceset bu kadar yakından fark edilir (m)
 const CLUES_EACH := 2                  # her cesette kaç kanıt saklı
 const REWARD := 35                     # gizli katili kelepçeleyip teslim etmek
@@ -72,6 +73,11 @@ func appoint(person) -> void:
 		var swap: String = _pool[i]
 		_pool[i] = _pool[k]
 		_pool[k] = swap
+
+
+## Katilin vagonunda kaç yolcu var?
+func _crowd() -> int:
+	return train.seats.filter(func(s): return s["person"] != null and s["car_no"] == killer.seat["car_no"]).size()
 
 
 func loose() -> bool:
@@ -322,7 +328,7 @@ func update(delta: float) -> void:
 		killer.stop()
 		day.events.start_rampage(killer, "SUÇÜSTÜ! Katili kurbanının başında gördün, silahını çekti! (%s)" % train.car_title(killer.seat["car_no"]))
 		return
-	if not active or state != "" or day.phase != "driving" or not day.under_way() or _leg_kills >= LEG_MAX:
+	if not active or state != "" or day.phase != "driving" or not day.under_way() or _leg_kills >= (LEG_MAX if _crowd() >= SMALL_CAR else 1):
 		return
 	if killer == day.events.rampage or killer == day.events.held or killer == day.events.standoff:
 		return
