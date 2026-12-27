@@ -8,14 +8,14 @@ const SAVE_PATH := "user://kayit.cfg"
 const INFLATION := 0.05       # her gün pahalılık artışı
 const START_MONEY := 15
 
-## Zorluk: [ad, kalkışta dolu koltuk payı, kime göre, aynı anda en çok kaç sipariş, siparişlerin aralık çarpanı]
+## Zorluk: [ad, kalkışta dolu koltuk payı, kime göre]. Siparişler her zorlukta aynıdır (orders.gd).
 ## Hesap: bir ayakta (yol 355 sn + bekleme 80 sn) kömür, sürüş, yol olayı, tamir ve siparişler toplam 350 sn kadar iş tutar.
 ## Bir evrak yürümesiyle 18–25 sn. Artan süreye 2 kişi 16–22, 3 kişi 30–42, 4 kişi 45 ve üstü evrak sığdırır.
 const LEVELS := [
-	["Kolay", 0.15, "Tek başına oynayana göre. 10 kadar yolcu.", 2, 1.15],
-	["Normal", 0.3, "2 kişiye göre. 20 kadar yolcu.", 3, 1.0],
-	["Zor", 0.45, "3 kişiye göre. 30 kadar yolcu.", 4, 0.9],
-	["Hardcore", 0.65, "4 ve daha kalabalık ekibe göre. 40'tan fazla yolcu.", 5, 0.8],
+	["Kolay", 0.15, "Tek başına oynayana göre. 10 kadar yolcu."],
+	["Normal", 0.3, "2 kişiye göre. 20 kadar yolcu."],
+	["Zor", 0.45, "3 kişiye göre. 30 kadar yolcu."],
+	["Hardcore", 0.65, "4 ve daha kalabalık ekibe göre. 40'tan fazla yolcu."],
 ]
 const NORMAL := 1
 

@@ -439,6 +439,7 @@ func show_state(s: Dictionary, covered: bool) -> void:
 		return
 	_radio.visible = s["radio"] and not covered
 	if _radio.visible:
+		_radio.offset_top = maxf(262.0, 164.0 + _orders.get_line_count() * 26.0)      # uzun sipariş listesinin altına iner
 		_radio.queue_redraw()
 	_health.value = s["hp"]
 	_money.text = s["money"]

@@ -347,8 +347,6 @@ func _new_wanted(kind: String) -> Dictionary:
 func _apply_level() -> void:
 	var info: Array = state.LEVELS[clampi(state.level, 0, state.LEVELS.size() - 1)]
 	boarding.share = info[1]
-	orders.most = info[3]
-	orders.pace = info[4]
 
 
 ## Sıradaki durağın kalabalığı, tren oraya yönelince toplanır.

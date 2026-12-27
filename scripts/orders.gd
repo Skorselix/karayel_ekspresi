@@ -5,11 +5,12 @@ const U = preload("res://scripts/util.gd")
 const Goods = preload("res://scripts/goods.gd")
 const Sfx = preload("res://scripts/sfx.gd")
 
-const MAX_ORDERS := 3          # aynı anda en fazla sipariş (VIP ve bar birer tane artırır)
+const MAX_ORDERS := 6          # aynı anda en fazla sipariş (VIP ve bar birer tane artırır)
 const PATIENCE := 160.0        # yolcunun bekleme süresi (sn), 1. gün
 const PATIENCE_STEP := 3.5     # her gün bu kadar kısalır
-const FIRST_ORDER := 10.0
-const INTERVAL := Vector2(20.0, 36.0)
+const FIRST_ORDER := 5.0
+const INTERVAL := Vector2(10.0, 18.0)   # bütün zorluklarda aynı
+const RETRY := 3.0             # isteyecek kimse yoksa bu kadar sonra yeniden bakılır
 const EAT_TIME := Vector2(14.0, 24.0)   # tepsideki yemeğin bitmesi (sn)
 
 signal message(text: String)
@@ -22,8 +23,6 @@ var money := 0                 # bahşişler: makinistin kendi kazancı
 var sold := 0                  # satışlar: trenin kasası
 var delivered := 0
 var patience := PATIENCE
-var most := MAX_ORDERS         # zorluğa göre (state.gd, LEVELS)
-var pace := 1.0                # aralık çarpanı
 
 var _timer := FIRST_ORDER
 var _ding: AudioStreamPlayer
@@ -49,9 +48,9 @@ func update(delta: float, driving: bool = true, moving: bool = true) -> void:
 		return
 	_timer -= delta
 	if _timer <= 0.0:
-		_timer = randf_range(INTERVAL.x, INTERVAL.y) * pace * (1.0 - 0.15 * (train.passenger_cars().size() - train.WAGON_COUNT))
-		if list.size() < most + train.passenger_cars().size() - train.WAGON_COUNT:
-			create_order()
+		_timer = randf_range(INTERVAL.x, INTERVAL.y) * (1.0 - 0.15 * (train.passenger_cars().size() - train.WAGON_COUNT))
+		if list.size() < MAX_ORDERS + train.passenger_cars().size() - train.WAGON_COUNT and create_order().is_empty():
+			_timer = RETRY
 
 
 func create_order(item: String = "") -> Dictionary:
@@ -62,6 +61,10 @@ func create_order(item: String = "") -> Dictionary:
 			candidates.append(person)
 			if person.rich:      # zenginler daha sık ister
 				candidates.append(person)
+	# Önünde çöp duran yemek isteyemez: önce tepsisi temiz olanlara bak
+	var clean := candidates.filter(func(p): return train.trays.get(train.seats.find(p.seat), ["", ""])[0] != "trash")
+	if not clean.is_empty():
+		candidates = clean
 	if candidates.is_empty():
 		return {}
 	var chosen = candidates.pick_random()
