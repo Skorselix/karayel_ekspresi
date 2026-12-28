@@ -88,6 +88,12 @@ var _net_heading := 0.0
 var _net_lift := 1.2          # raylı konumda zemin yüksekliği
 var _net_moving := false
 var _net_fall := 0.0
+var urge := false:             # tuvalete sıkıştı, gidemiyor
+	set(on):
+		if on != urge:
+			urge = on
+			_show_urge()
+var _urge: Label3D
 var _want: Label3D            # istediği şey
 var _clock: Label3D           # altındaki kalan süre
 var _want_time := 0.0
@@ -524,6 +530,7 @@ const CASE := 128
 const EAT := 256
 const RIDE := 512
 const SLEEP := 1024
+const URGE := 2048
 
 
 ## parent: vagonun kimliği, "" dünya. Trende yürüyenler (hırsız) raylı konumla gider.
@@ -532,7 +539,7 @@ func net_state(parent: String) -> Array:
 	if (is_walking() and _delay <= 0.0 and _sit <= 0.0 and _fall <= 0.0) or (mounted and gallop > 0.3):
 		bits |= MOVING
 	for pair: Array in [[armed_now, ARMED], [hands_up, HANDS], [cuffed, CUFFS], [has_loot, LOOT], [facing_player, FACING],
-			[duck_goal and duck_in <= 0.0, DUCK], [_case != null, CASE], [eating, EAT], [mounted, RIDE], [sleeping, SLEEP]]:
+			[duck_goal and duck_in <= 0.0, DUCK], [_case != null, CASE], [eating, EAT], [mounted, RIDE], [sleeping, SLEEP], [urge, URGE]]:
 		if pair[0]:
 			bits |= pair[1]
 	var load_kind := ""
@@ -571,6 +578,7 @@ func net_apply(s: Array, train) -> void:
 	duck_goal = bits & DUCK != 0
 	eating = bits & EAT != 0
 	sleeping = bits & SLEEP != 0
+	urge = bits & URGE != 0
 	_net_lift = s[16]
 	if (bits & RIDE != 0) != mounted:
 		ride(bits & RIDE != 0)
@@ -593,6 +601,16 @@ func net_apply(s: Array, train) -> void:
 	elif s[15] != shots:
 		muzzle()
 		shots = s[15]
+
+
+func _show_urge() -> void:
+	if _urge != null:
+		_urge.queue_free()
+		_urge = null
+	if urge:
+		_urge = U.label(head, "TUVALET!", Vector3(0, 0.4 + crown, 0), 0.003, Vector3.ZERO, Color(1.0, 0.55, 0.3))
+		_urge.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		_urge.visibility_range_end = 13.0
 
 
 ## Başının üstünde istediği şey ve altında küçükçe kalan süre. "" siler.
@@ -668,6 +686,9 @@ func net_mate(train, at: Vector2, yaw: float, lift: float, moving: bool, seated:
 		_hold_node = U.node(body, Vector3(0, 0.1, -0.36))
 		Goods.make(_hold_node, "ilkyardim", Vector3.ZERO)
 		carrying = true
+	elif what == "paspas":
+		_hold_node = U.node(body, Vector3(0.2, -0.75, -0.3))
+		load("res://scripts/train_builder.gd").mop_model(_hold_node)
 	elif what == "tepsi":
 		_hold_node = U.node(body, Vector3(0, 0.12, -0.38))
 		U.box(_hold_node, Vector3(0.36, 0.015, 0.22), Vector3.ZERO, U.mat(Color(0.75, 0.76, 0.8), 0.3, 0.8))

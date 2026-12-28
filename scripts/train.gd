@@ -130,6 +130,11 @@ var load_rows := {}               # yük tablosu: sigorta -> yazı
 var load_title: Label3D
 var load_sum: Label3D
 var cargo := {}                   # yük vagonundaki iş {name, weight, kind}
+var wcs: Array = []              # tuvaletler {car, door, label, stains, paper, inside, fuse}
+var closets: Array = []          # hizmet dolapları {mop, taken}
+var radiators: Array = []        # petekler (kalorifer gelince ısınacak)
+var tank_caps := {}              # atık ve su depolarının kapakları
+var tank_labels := {}
 var deck: Node3D                 # VIP salonunun üstündeki yataklı kat
 var deck_hang = null             # vinçteyken kayması
 var deck_walk: Array[Rect2] = []
@@ -150,6 +155,8 @@ var shake := 0.0                  # çarpışma sarsıntısı: kalan süre (sn)
 var shake_force := 1.0            # 0..1
 var fault_lamps := {}             # kabindeki uyarı lambaları: ad -> malzeme
 var kitchen_fault := false
+var waste_full := false           # kabindeki ATIK lambası
+var water_low := false            # SU lambası
 var speed_needle: Node3D
 var _wiped := 0.0
 
@@ -742,6 +749,26 @@ func show_horns(text: String) -> void:
 
 # ---------------------------------------------------------------- yolcular
 
+## Koltuktan koridora inen yol (vagonun kendi eksenlerinde).
+func path_down(seat: Dictionary) -> Array:
+	var pos: Vector3 = seat["pos"]
+	return [Vector3(pos.x, pos.y, pos.z - 0.52), Vector3(0, pos.y, pos.z - 0.52)]
+
+
+## Koridordan koltuğa.
+func path_up(seat: Dictionary) -> Array:
+	var list: Array = path_down(seat)
+	list.reverse()
+	list.append(seat["pos"])
+	return list
+
+
+## Vagonun bu noktasına (x, z) basılabilir mi?
+func stands(car: Dictionary, at: Vector2) -> bool:
+	var p := Vector2(at.x, at.y + float(car["start"]) + float(car["length"]) / 2.0)
+	return own_walk.any(func(r): return r.has_point(p))
+
+
 func add_talk(person) -> void:
 	interactables.append({"node": person.head, "radius": 0.24, "kind": "passenger", "person": person})
 
@@ -839,6 +866,11 @@ func trash_count() -> int:
 	return trays.values().filter(func(t): return t[0] == "trash").size()
 
 
+func show_mops() -> void:
+	for c: Dictionary in closets:
+		c["mop"].visible = not c["taken"]
+
+
 func show_shovels() -> void:
 	for i in shovel_models.size():
 		shovel_models[i].visible = i < shovels
@@ -868,6 +900,11 @@ func auto_close_doors(players: Array, walkers: Array = []) -> void:
 		for s: float in players:
 			if absf(s - float(door["s"])) < 2.2:
 				near[door["group"]] = true
+		if door.has("wc"):      # tuvalet kapısı yalnız giren çıkan yolcuya açılır
+			if door.get("pass", false):
+				near[door["group"]] = true
+				door["open"] = true
+			continue
 		for s: float in walkers:
 			if absf(s - float(door["s"])) < 1.4:
 				near[door["group"]] = true
@@ -1282,7 +1319,7 @@ func _update_parts(delta: float) -> void:
 ## Basınç saatinin üstündeki lambalar: [ad, yazı]. Arıza olunca o lamba kırmızı yanar.
 const FAULTS := [["fener", "FENER"], ["makine", "MAKİNE"], ["silindir", "SİLİNDİR"], ["tampon", "TAMPON"], ["fren", "FREN"],
 		["jenerator", "JENERATÖR"], ["kazan", "KAZAN"], ["boru1", "BORU 1"], ["boru2", "BORU 2"], ["k0", "KAVR. 1"],
-		["k1", "KAVR. 2"], ["k2", "KAVR. 3"], ["k3", "KAVR. 4"], ["k4", "KAVR. 5"], ["mutfak", "MUTFAK"], ["cam", "CAMLAR"], ["k5", "KAVR. 6"], ["k6", "KAVR. 7"], ["k7", "KAVR. 8"]]
+		["k1", "KAVR. 2"], ["k2", "KAVR. 3"], ["k3", "KAVR. 4"], ["k4", "KAVR. 5"], ["mutfak", "MUTFAK"], ["cam", "CAMLAR"], ["k5", "KAVR. 6"], ["k6", "KAVR. 7"], ["k7", "KAVR. 8"], ["atik", "ATIK"], ["su", "SU"]]
 
 
 func has_fault(id: String) -> bool:
@@ -1291,6 +1328,10 @@ func has_fault(id: String) -> bool:
 			return leaks() > 0
 		"mutfak":
 			return kitchen_fault
+		"atik":
+			return waste_full
+		"su":
+			return water_low
 		"cam":
 			return panes.any(func(p): return p["state"] == 1)
 		"k0", "k1", "k2", "k3", "k4", "k5", "k6", "k7":

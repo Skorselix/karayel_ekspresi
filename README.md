@@ -73,10 +73,10 @@ Bilmen gerekenler:
 
 | Zorluk | Dolu koltuk | Kime göre |
 |---|---|---|
-| Kolay | %15 (10 yolcu) | Tek başına |
-| Normal | %30 (20 yolcu) | 2 kişi |
-| Zor | %45 (29 yolcu) | 3 kişi |
-| Hardcore | %65 (42 yolcu) | 4 ve üstü |
+| Kolay | %20 (10 yolcu) | Tek başına |
+| Normal | %40 (19 yolcu) | 2 kişi |
+| Zor | %60 (29 yolcu) | 3 kişi |
+| Hardcore | %86 (41 yolcu) | 4 ve üstü |
 
 VIP ve bar vagonu her zorlukta en az üçte bir dolar, oralar birer sipariş daha ekler.
 Sipariş her zorlukta aynıdır: 10–18 saniyede bir, aynı anda en çok 6. Kirli tepsili yolcu yemek istemez, çöpleri topla.
@@ -124,6 +124,16 @@ Gaz ve fren kollarına bakıp sol tık (artır) / sağ tık (azalt) da yapabilir
    Vagonları perona getirip durman yeter; biniş kapıları kendiliğinden açılır.
 5. **Son durak:** Trenden in, istersen garın içindeki **Cer Atölyesi**'nde treni yükselt. Sonra peronda deponun ötesindeki **arabana** bin (**E**). Arkadaşların da binince eve gidilir.
 6. **Ev:** Aileni dinle, masadaki **hesap defterini** aç, neyi ödeyeceğini seç, yat.
+
+## Tuvalet, temizlik ve su
+
+- Her yolcu vagonunun sonunda sağda **tuvalet**, karşısında **hizmet dolabı** var. Yolcular kendileri gidip gelir; birkaç kullanımda pislenir.
+- **Paspası dolaptan al** (E), pis tuvalete ya da yerdeki çamura bak, **E**: lekeleri ov, kâğıdı tak, zinciri çek; yerde kovaya batır ve sil. **Q** paspası dolabına koyar.
+- Tuvalet **elektrik yoksa, su bittiyse, atık deposu dolduysa ya da pisse** çalışmaz. Gidemeyenin üstünde **TUVALET!** yazar; uzun sürerse şikâyet eder (1 kr), sonra altına kaçırabilir (2 kr ve yeri silmen gerekir).
+- Lokomotifin sol altında **atık** ve **temiz su** depoları var. Kabindeki arıza panelinde **ATIK** ve **SU** lambaları yanar.
+- Durakta **soldan in**. Yerdeki kahverengi hortumu **ATIK**, mavi hortumu **SU** kapağına tak, depo boşalınca/dolunca çıkar. Hortum takılıyken kalkamazsın.
+- Çay, kahve, çamaşır ve paspas da temiz su harcar; su yoksa yapılamaz.
+- Camların altındaki petekler şimdilik süs, kalorifer sonra gelecek.
 
 ## Karşılaştırma
 

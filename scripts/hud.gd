@@ -20,6 +20,7 @@ PUSU ve HAVA SALDIRISI: telsiz söyler, haritada kırmızıyla görünür. “Ye
 DIŞ KAPILAR: E ile açılır, tren dururken inilir. Kalkınca peronda yine durursan perona da inebilirsin.
 SÜVARİ: atlılara ve depoya girene ateş et, yeterince vurursan kaçarlar. Sonra in, sökük rayı onar.
 SİPARİŞ: başının üstünde ne istediği ve kalan süre yazar, istediğini tepsisine koy. Vagon karanlıksa yiyemez, ödemez. Yiyince çöpü kalır: topla, depodaki kutuya at. Pislik ceza getirir. Yalnız VIP bahşiş verir: ne kadar çabuk, o kadar çok.
+TEMİZLİK: vagonun sonunda solda hizmet dolabı, sağda tuvalet. Paspası al, kire bak, E. ATIK ya da SU lambası yanarsa durakta soldan in, hortumu lokomotifin altındaki kapağa tak.
 HİKÂYE: üstünde sarı ! olanla konuş (E). İyiliğin ilerde sana döner. RÜŞVET alırsan adam yakalanınca cezası sana da kesilir.
 YATAKLI KAT: VIP yatak isteyince ona E bas. Kalkınca çarşafı çıkar, depodaki teknede yıka, geri ser.
 MAKAS: haritada sapmayı işaretle, makas kolunun yanında dur, in, E basılı tutup kolu çevir.

@@ -12,10 +12,10 @@ const START_MONEY := 15
 ## Hesap: bir ayakta (yol 355 sn + bekleme 80 sn) kömür, sürüş, yol olayı, tamir ve siparişler toplam 350 sn kadar iş tutar.
 ## Bir evrak yürümesiyle 18–25 sn. Artan süreye 2 kişi 16–22, 3 kişi 30–42, 4 kişi 45 ve üstü evrak sığdırır.
 const LEVELS := [
-	["Kolay", 0.15, "Tek başına oynayana göre. 10 kadar yolcu."],
-	["Normal", 0.3, "2 kişiye göre. 20 kadar yolcu."],
-	["Zor", 0.45, "3 kişiye göre. 30 kadar yolcu."],
-	["Hardcore", 0.65, "4 ve daha kalabalık ekibe göre. 40'tan fazla yolcu."],
+	["Kolay", 0.2, "Tek başına oynayana göre. 10 kadar yolcu."],
+	["Normal", 0.4, "2 kişiye göre. 20 kadar yolcu."],
+	["Zor", 0.6, "3 kişiye göre. 30 kadar yolcu."],
+	["Hardcore", 0.86, "4 ve daha kalabalık ekibe göre. 40'tan fazla yolcu."],
 ]
 const NORMAL := 1
 

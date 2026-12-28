@@ -171,6 +171,9 @@ func use(slot: Dictionary, player) -> void:
 			if id == "tost" and not train.powered("personel"):
 				message.emit("Tost makinesine elektrik gelmiyor: PERSONEL sigortasını aç.", 4.0)
 				return
+			if id in ["cay", "kahve"] and day.water.why_dry(id) != "":
+				message.emit("%s: %s yapılamaz. Durakta soldan inip hortumu tak." % [day.water.why_dry(id), Goods.ITEMS[id]["low"]], 4.0)
+				return
 			player.start_fix("pisir|%d|%s" % [slots.find(slot), id])
 		"cooking":
 			message.emit("Daha olmadı, %d sn var." % ceili(slot["t"]), 2.0)
@@ -215,6 +218,10 @@ func put_in(index: int, id: String, player) -> void:
 		if slot["state"] != "empty" or slot["broken"]:
 			player.message.emit("%s dolmuş, biraz bekle." % slot["name"])
 			return
+	if id in ["cay", "kahve"]:
+		if day.water.why_dry(id) != "":
+			return
+		day.water.use(id)
 	player.tray.erase(Goods.raw(id))
 	player._refresh_tray()
 	slot["item"] = id

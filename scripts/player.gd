@@ -77,6 +77,8 @@ var haul_n := {}              # taşınan kolilerde kaçar tane var (yalnız oda
 var on_ground := false       # trenden inmiş, ray kenarında
 var up := false              # VIP salonunun üstündeki yataklı katta
 var bomb := false            # tik tak eden koli elinde
+var mop := false              # paspas elinde
+var mop_from := -1
 var dirty := 0               # elindeki kirli çarşaflar
 var clean := 0               # yıkanmış çarşaflar
 var _rise := 0.0             # merdivende kalan yükseklik (kamera yumuşak çıksın)
@@ -113,6 +115,7 @@ var _spraying := false
 var _lamp: OmniLight3D
 var _haul_node: Node3D
 var _hammer: Node3D
+var _mop: Node3D
 var _held_node: Node3D
 var _held_shown := ""
 var _swing := 0.0
@@ -144,6 +147,11 @@ func setup(the_train) -> void:
 	_haul_node = U.node(camera, Vector3(0, -0.42, -0.62))
 	_held_node = U.node(camera, Vector3(0.2, -0.22, -0.46))
 	_make_hammer()
+	_mop = U.node(camera, Vector3(0.3, -0.95, -0.75))
+	Builder.mop_model(_mop)
+	_mop.rotation = Vector3(0.35, 0, 0.12)
+	U.bake(_mop, [], false)
+	_mop.visible = false
 	_snd_shot = Sfx.player(self, Sfx.file("tabanca"), -1.0, "Savas")
 	_snd_reload = Sfx.player(self, Sfx.file("sarjor"), -2.0, "Savas")
 	_update_camera()
@@ -589,6 +597,7 @@ func _update_hands(delta: float) -> void:
 		_tube.visible = free_hands and tube
 		_spray.emitting = _spraying and free_hands
 		_shovel.visible = free_hands and shovel_ready()
+		_mop.visible = free_hands and mop and not armed and not tube and held == "" and haul.is_empty() and tray.is_empty()
 		_tray_node.visible = free_hands and not tube and haul.is_empty() and held == "" and not _hammer.visible and not tray.is_empty()
 		_shovel_coal.visible = holding_coal
 		_shovel.position = Vector3(0.27, -0.3, -0.55 - 0.4 * sin(PI * _throw / 0.35))
@@ -676,7 +685,7 @@ func take_packet(p: Array) -> void:
 
 ## Oda sahibinden arkadaşa: elinde ne var, canı kaç, nereye oturdu.
 func net_state() -> Dictionary:
-	return {"held": held, "reload": reloading > 0.0, "heal": healing > 0.0, "aid": aiding > 0.0, "armed": armed, "tube": tube, "tray": tray.duplicate(), "haul": haul.duplicate(), "coal": holding_coal,
+	return {"held": held, "reload": reloading > 0.0, "heal": healing > 0.0, "aid": aiding > 0.0, "armed": armed, "mop": mop, "tube": tube, "tray": tray.duplicate(), "haul": haul.duplicate(), "coal": holding_coal,
 			"hammer": show_hammer, "shovel": shovel, "dig": digging, "spray": _spraying, "counts": counts.duplicate(), "down": down,
 			"ground": on_ground, "up": up, "forced": forced, "pos": pos if forced > 0 else Vector2.ZERO, "yaw": yaw if forced > 0 else 0.0,
 			"seat": {} if seat.is_empty() else {"pos": seat["pos"], "stand": seat["stand"], "yaw": seat["yaw"], "lift": seat.get("lift", 0.0), "pitch": seat.get("pitch", -0.12 if seat["yaw"] == 0.0 else -0.5)}}
@@ -685,6 +694,7 @@ func net_state() -> Dictionary:
 func net_apply(state: Dictionary) -> void:
 	armed = state["armed"]
 	tube = state["tube"]
+	mop = state["mop"]
 	if tray != state["tray"]:
 		tray.assign(state["tray"])
 		_refresh_tray()
@@ -739,12 +749,12 @@ func floor_y() -> float:
 
 ## Kürek elde ve kullanıma hazır mı?
 func shovel_ready() -> bool:
-	return shovel and not armed and not tube and held == "" and haul.is_empty() and tray.is_empty()
+	return shovel and not mop and not armed and not tube and held == "" and haul.is_empty() and tray.is_empty()
 
 
 ## Arkadaşların ekranında bu oyuncu: [x, s, bakış, yürüyor, oturuyor, baygın, elinde, zemin, çömelmiş]
 func mate_state() -> Array:
-	var what := "silah" if armed else (("yardim" if held == "ilkyardim" else "") if held != "" else ("tup" if tube else ("komur" if haul.has("komur") else ("koli" if not haul.is_empty() else ("tepsi" if not tray.is_empty() else "")))))
+	var what := "silah" if armed else (("yardim" if held == "ilkyardim" else "") if held != "" else ("tup" if tube else ("komur" if haul.has("komur") else ("koli" if not haul.is_empty() else ("tepsi" if not tray.is_empty() else ("paspas" if mop else ""))))))
 	return [snappedf(pos.x, 0.01), snappedf(pos.y, 0.01), snappedf(yaw, 0.02), moving, not seat.is_empty(), down, what, floor_y(), crouch]
 
 
@@ -921,9 +931,11 @@ func _ignored(it: Dictionary) -> bool:
 		"clear":
 			return not (day.roads.can_clear() if it.has("ground") else day.roads.blocked)
 		"outdoor":      # duraktayken biniş kapıları zaten açıktır; kalkışta perona bakanlar elle açılır
-			return not (day.phase == "driving" or (day.phase == "leaving" and train.side_doors[it["side"]]["side"] > 0.0))
+			return not (day.phase in ["driving", "leaving"] or train.side_doors[it["side"]]["side"] < 0.0)      # soldan her zaman inilir
 		"stepoff":
-			return day.phase != "driving" or not train.side_doors[it["side"]]["open"]
+			return (day.phase != "driving" and train.side_doors[it["side"]]["side"] > 0.0) or not train.side_doors[it["side"]]["open"]
+		"wc":
+			return float(it["door"]["amount"]) < 0.5 and pos.x < 0.55
 		"shovel":
 			return not shovel and train.shovels <= 0
 		"tray":
@@ -983,7 +995,7 @@ func _behind_closed_door(it: Dictionary, point: Vector3) -> bool:
 func blocked_by_door(point: Vector3, except_group: String = "") -> bool:
 	var s: float = train.s_of(point)
 	for door in train.doors:
-		if float(door["amount"]) > 0.5 or door["group"] == except_group:
+		if door.has("wc") or float(door["amount"]) > 0.5 or door["group"] == except_group:
 			continue
 		if (pos.y - float(door["s"])) * (s - float(door["s"])) < 0.0:
 			return true
@@ -1052,7 +1064,37 @@ func _store_haul(where: String) -> void:
 	message.emit("Yerleşti: " + ", ".join(names) + ("" if rest.is_empty() else ".  Kalanı %s koy." % Goods.HOME_NAME[Goods.home(rest[0])]))
 
 
+## Hizmet dolabından paspası alır ya da geri koyar.
+func use_closet(index: int) -> void:
+	if mop:
+		put_mop()
+		message.emit("Paspas dolaba kondu.")
+	elif train.closets[index]["taken"]:
+		message.emit("Bu dolabın paspası alınmış.")
+	elif not haul.is_empty() or tube:
+		message.emit("Önce elindekini bırak (Q).")
+	else:
+		mop = true
+		mop_from = index
+		armed = false
+		held = ""
+		train.closets[index]["taken"] = true
+		train.show_mops()
+		message.emit("Paspas elinde. Yerdeki kirlere ve pis tuvaletlere bak, E.")
+
+
+func put_mop() -> void:
+	if mop and mop_from >= 0:
+		train.closets[mop_from]["taken"] = false
+		train.show_mops()
+	mop = false
+	mop_from = -1
+
+
 func drop_item() -> void:
+	if day.water.drop_by(self):
+		message.emit("Hortum yere bırakıldı.")
+		return
 	if bomb:
 		day.stories.throw_bomb(self)
 		return
@@ -1083,6 +1125,10 @@ func drop_item() -> void:
 			message.emit("%s depoya geri kondu." % Goods.ITEMS[id]["name"])
 		else:
 			message.emit("%s bırakıldı." % Goods.ITEMS[id]["name"])
+		return
+	if mop:
+		put_mop()
+		message.emit("Paspas dolabına kondu.")
 		return
 	if shovel:
 		hang_shovel()
@@ -1171,6 +1217,8 @@ func tray_text() -> String:
 		lines.append("Taşıyor: %s   (Q: bırak)" % ", ".join(haul.map(func(id): return Goods.ITEMS[id]["low"])))
 	elif not tray.is_empty():
 		lines.append("Tepside: %s   (Q: bırak)" % ", ".join(tray.map(func(id): return Goods.ITEMS[id]["name"])))
+	elif mop and held == "" and not armed:
+		lines.append("Elinde paspas   (Q: dolaba koy)")
 	elif shovel and held == "" and not armed:
 		lines.append("Elinde kürek   (Q: yerine as)")
 	if trash > 0:
@@ -1370,6 +1418,16 @@ func use_target() -> void:
 			_use_tray(target["tray"])
 		"bin":
 			empty_trash()
+		"hose":
+			day.water.take(target, self)
+		"cap":
+			day.water.use_cap(target, self)
+		"wc":
+			day.wc.use(target["index"], self)
+		"closet":
+			use_closet(target["index"])
+		"spot":
+			day.wc.use_spot(target["spot"], self)
 		"ladder":
 			take_ladder()
 		"story":
@@ -1427,8 +1485,8 @@ func start_fix(job: String) -> void:
 
 ## Tren dururken burundaki merdivenden ray kenarına iner.
 func get_off(to: Vector2) -> void:
-	if absf(train.speed) > 0.1 or day.phase != "driving":
-		message.emit("Önce treni durdur." if day.phase == "driving" else "Duraktayken perondan in.")
+	if absf(train.speed) > 0.1 or train.yard:
+		message.emit("Önce treni durdur." if not train.yard else "Vinç çalışıyor, bekle.")
 		return
 	if not haul.is_empty() or tube:
 		message.emit("Önce elindekini bırak (Q).")
@@ -1694,6 +1752,16 @@ func _update_prompt() -> void:
 			prompt = "[E] Trene bin" if train.side_doors[target["side"]]["open"] else "[E] Kapıyı aç"
 		"story":
 			prompt = day.stories.prompt(target)
+		"hose":
+			prompt = day.water.prompt_hose(target, self)
+		"cap":
+			prompt = day.water.prompt_cap(target, self)
+		"wc":
+			prompt = day.wc.prompt(target["index"], self)
+		"closet":
+			prompt = "[E] Paspası koy" if mop else ("[E] Paspası al" if not train.closets[target["index"]]["taken"] else "Hizmet dolabı: paspas alınmış")
+		"spot":
+			prompt = day.wc.prompt_spot(target["spot"], self)
 		"ladder":
 			prompt = "[E] Salona in" if up else "[E] Yataklı kata çık"
 		"bed":
@@ -1769,7 +1837,7 @@ func _update_prompt() -> void:
 		"cash":
 			prompt = "[E] Trenin kasası: %d kr   (kota %d kr)" % [day.cash, day.quota]
 		"getoff":
-			prompt = "[E] Trenden in" if absf(train.speed) <= 0.1 and day.phase == "driving" else "Merdiven (tren dururken inilir)"
+			prompt = "[E] Trenden in" if absf(train.speed) <= 0.1 else "Merdiven (tren dururken inilir)"
 		"climb":
 			prompt = "[E] Trene bin"
 		"points":

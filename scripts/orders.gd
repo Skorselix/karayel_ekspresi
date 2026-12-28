@@ -68,7 +68,7 @@ func create_order(item: String = "") -> Dictionary:
 	var candidates: Array = []
 	for seat in train.seats:
 		var person = seat["person"]
-		if person != null and person.status in ["new", "ok"] and person.is_seated() and not person.papers.has("story") and person.order.is_empty() and not person.duck_goal and not person.eating and not person.armed_now:
+		if person != null and person.status in ["new", "ok"] and person.is_seated() and not person.papers.has("story") and person.order.is_empty() and not person.duck_goal and not person.eating and not person.armed_now and not person.urge:
 			candidates.append(person)
 			if person.rich:      # zenginler daha sık ister
 				candidates.append(person)

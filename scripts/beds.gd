@@ -200,7 +200,9 @@ func wash_prompt(player) -> String:
 
 
 func wash(player) -> void:
-	if player.dirty + basket > 0:
+	if player.dirty + basket > 0 and day.water.why_dry("camasir") != "":
+		player.message.emit(day.water.why_dry("camasir") + ": çamaşır yıkanamaz.")
+	elif player.dirty + basket > 0:
 		player.start_fix("camasir")
 	else:
 		player.message.emit("Yıkanacak bir şey yok. Kirli çarşaflar üst kattaki yataklardan çıkar.")
@@ -212,6 +214,7 @@ func washed(player) -> void:
 	if n <= 0:
 		return
 	player.clean += n
+	day.water.use("camasir")
 	player.dirty = 0
 	basket = 0
 	player.message.emit("%d çarşaf yıkandı, sıkıldı. Üst kattaki yataklara ser." % n)

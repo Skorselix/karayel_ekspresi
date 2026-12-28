@@ -39,6 +39,8 @@ const Upgrades = preload("res://scripts/upgrades.gd")
 const Stories = preload("res://scripts/stories.gd")
 const StoryUi = preload("res://scripts/story_ui.gd")
 const Outpost = preload("res://scripts/outpost.gd")
+const Water = preload("res://scripts/water.gd")
+const Wc = preload("res://scripts/wc.gd")
 const Beds = preload("res://scripts/beds.gd")
 const Runaway = preload("res://scripts/runaway.gd")
 const Riders = preload("res://scripts/riders.gd")
@@ -126,6 +128,8 @@ var hygiene := 100.0         # vagonların temizlik puanı
 var riders
 var runaway                      # imdat frenini çekip kaçan savaş kaçağı
 var beds
+var water                        # temiz su ve atık depoları, hortumlar
+var wc                           # tuvaletler, yerlerin kiri
 var stories                  # rüşvet teklifleri ve küçük hikâyeler
 var story_ui
 var outpost                  # köy, değirmen, karakol
@@ -271,6 +275,12 @@ func _ready() -> void:
 	riders = Riders.new()
 	add_child(riders)
 	riders.setup(self)
+	water = Water.new()
+	add_child(water)
+	water.setup(self)
+	wc = Wc.new()
+	add_child(wc)
+	wc.setup(self)
 	beds = Beds.new()
 	add_child(beds)
 	beds.setup(self)
@@ -599,6 +609,10 @@ func finish_fix(p, job: String) -> void:
 		"pisir":
 			if part.size() > 2:
 				kitchen.put_in(int(part[1]), part[2], p)
+		"wc":
+			wc.cleaned(int(part[1]), p)
+		"sil":
+			wc.wiped(int(part[1]), p)
 		"camasir":
 			beds.washed(p)
 		"yatak":
@@ -670,6 +684,8 @@ func remove_friend(id: int) -> void:
 				p.held = ""
 				p.drop_item()
 			beds.drop_all(p)
+			water.drop_by(p)
+			p.put_mop()
 			for item: String in p.pocket:      # cebindekiler depoya döner
 				train.add_stock(item, p.pocket[item])
 			players.erase(p)
@@ -706,13 +722,16 @@ func depart() -> void:
 	if phase != "ready":
 		return
 	for p in players:
+		if p.on_ground:
+			notify("Önce trene bin!" if p == who() else "%s hâlâ aşağıda!" % p.nick)
+			return
 		if p.on_platform():
 			notify("Önce trene bin!" if p == who() else "%s hâlâ peronda!" % p.nick)
 			return
 	if depot.busy:
 		notify("Hamallar hâlâ yüklüyor, biraz bekle.")
 		return
-	for why: String in [workshop.busy(), freight.busy()]:
+	for why: String in [workshop.busy(), freight.busy(), water.busy()]:
 		if why != "":
 			notify(why, 5.0)
 			return
@@ -861,7 +880,7 @@ func dump_trash(count: int) -> void:
 
 
 func _update_hygiene(delta: float) -> void:
-	hygiene = maxf(hygiene - maxi(train.trash_count() - TRASH_FREE, 0) * TRASH_COST * delta, 0.0)
+	hygiene = maxf(hygiene - maxi(train.trash_count() + wc.mess() - TRASH_FREE, 0) * TRASH_COST * delta, 0.0)
 
 
 ## Trenin kasası. Alışverişte artı, satışta eksi tutar verilir.
@@ -905,6 +924,8 @@ func _process(delta: float) -> void:
 		return
 	delta = minf(delta, 0.05)
 	train.kitchen_fault = kitchen.fire > 0.0 or kitchen.slots.any(func(slot): return slot["broken"])
+	train.waste_full = water.waste >= water.HIGH
+	train.water_low = water.clean <= water.LOW
 	train.update(delta)
 	if phase == "driving":
 		if not runaway.active():      # kovalamaca sürerken yol süresi durur
@@ -923,7 +944,7 @@ func _process(delta: float) -> void:
 		station_text = "%s durağı — ikmal yapabilirsin\nHazırsan kabinde düdük ipine tıkla" % track.stations[here()]["name"]
 		if phase == "leaving":
 			station_text = "Kapılar kapandı\nTreni kaldır: fren bırak (G), gaz aç (R)"
-		station_text += stories.hint()
+		station_text += water.hint() + stories.hint()
 		var before := wait_left
 		if not no_rush and freight.lift.is_empty():      # vinç çalışırken süre durur
 			wait_left -= delta
@@ -955,6 +976,8 @@ func _process(delta: float) -> void:
 	outpost.update(delta)
 	stories.update(delta)
 	beds.update(delta)
+	water.update(delta)
+	wc.update(delta)
 	freight.update(delta)
 	freight_ui.update()
 	log_ui.update()
@@ -989,6 +1012,8 @@ func _process(delta: float) -> void:
 ## Katılanın ekranı: hesap yok, yalnız gelen durum canlandırılır.
 func _guest_process(delta: float) -> void:
 	train.kitchen_fault = kitchen.fire > 0.0 or kitchen.slots.any(func(slot): return slot["broken"])
+	train.waste_full = water.waste >= water.HIGH
+	train.water_low = water.clean <= water.LOW
 	train.update(delta)
 	depot.cull(train.cars[2]["node"].global_position)
 	train.intercom_lamp.visible = ringing and fmod(Time.get_ticks_msec() / 1000.0, 0.7) < 0.4
@@ -1002,6 +1027,8 @@ func _guest_process(delta: float) -> void:
 	riders.show_all(delta)
 	outpost.show_all(delta)
 	stories.net_update(delta)
+	water.show_all()
+	wc.show_all()
 	freight.net_update(delta)
 	freight_ui.update()
 	log_ui.update()
@@ -1118,6 +1145,7 @@ func _arrive() -> void:
 	stories.on_station()
 	riders.clear()
 	beds.all_back()
+	wc.all_back()
 	delivered.clear()
 	freight.arrive(ROUTE[leg], time_left < 0.0)
 	var timing := "Vaktinden %d sn önce vardın." % int(maxf(time_left, 0.0))
@@ -1197,6 +1225,8 @@ func _on_boarding_finished(alighted: int, boarded: int) -> void:
 	if taken > 0:
 		text += " Jandarma %d kişiyi aldı." % taken
 	_bell.play()
+	for i in 2:      # binenlerin ayakkabısından
+		wc.add_mud()
 	freight.refresh(here(), boarding.destinations(here()) if leg < ROUTE.size() - 1 else [])
 
 	if phase == "start":
