@@ -11,19 +11,24 @@ const MAX_PLAYERS := 6
 const TICK := 0.05                # konumlar saniyede 20 kez
 const SLOW := 0.1                 # değişen her şey saniyede 10 kez
 const TUNNEL := ".trycloudflare.com"
+const JOIN_TIME := 45.0           # odaya girmeyi kaç sn dener
+const TRY_TIME := 12.0            # bir deneme en çok kaç sn
+const Relay = preload("res://scripts/relay.gd")
 
 signal changed                    # oda ekranı yenilensin (kod geldi, biri katıldı...)
 signal joined                     # odaya girildi
 signal lost(reason: String)       # bağlantı koptu
+signal trying(text: String)       # bağlanma ekranındaki yazı
 
 var main
 var active := false
 var hosting := false
 var nick := "Makinist"
 var code := ""                    # arkadaşlara verilecek kod
-var tunnel_state := ""            # "", "bekliyor", "hazir", "yok" (cloudflared kurulu değil), "hata"
+var tunnel_state := ""            # "", "bekliyor", "baglaniyor" (kod var, hat daha açılmadı), "hazir", "yok" (cloudflared kurulu değil), "hata"
 var friends := {}                 # ağ numarası -> ad
 
+var _port := PORT
 var _pid := -1
 var _log := ""
 var _wait := 0.0
@@ -35,7 +40,15 @@ var _ids := {}                    # yolcu düğümü -> numara
 var _people := {}                 # numara -> yolcu
 var _next := 1
 var _heard := {}                  # tek seferlik sesler: ad -> çalarken kaldığı yer
-var _join_time := 0.0
+var _join_time := 0.0             # vazgeçmeye kalan süre
+var _try_left := 0.0
+var _tries := 0
+var _address := ""                # wss://... ya da ws://ip:kapı
+var _why := ""                    # son denemenin sebebi: "", "ad" (adres bulunamadı), "kapali", "engel"
+var _relay: Node
+var _probing := false
+var _through := ""                # köprünün adresi
+var _http2 := false               # hat ikinci yoldan (TCP) deneniyor
 
 
 func _ready() -> void:
@@ -43,8 +56,8 @@ func _ready() -> void:
 	api.server_relay = false
 	api.peer_packet.connect(_on_packet)
 	multiplayer.peer_disconnected.connect(_on_left)
-	multiplayer.connected_to_server.connect(func(): send(1, "hello", [VERSION, nick]))
-	multiplayer.connection_failed.connect(func(): _drop("Odaya ulaşılamadı. Kodu ve oda sahibinin oyununun açık olduğunu kontrol et."))
+	multiplayer.connected_to_server.connect(func(): _join_time = maxf(_join_time, 15.0); _try_left = 0.0; send(1, "hello", [VERSION, nick]))
+	multiplayer.connection_failed.connect(_missed)
 	multiplayer.server_disconnected.connect(func(): _drop("Oda kapandı ya da bağlantı koptu."))
 
 
@@ -70,6 +83,7 @@ func host(the_nick: String, use_tunnel: bool = true, port: int = PORT) -> String
 	active = true
 	hosting = true
 	main.screens.live = true
+	_port = port
 	if use_tunnel:
 		_open_tunnel(port)
 	return ""
@@ -99,7 +113,9 @@ static func find_cloudflared() -> String:
 	return ""
 
 
-func _open_tunnel(port: int) -> void:
+## http2: UDP kapalı internetlerde hat böyle açılır.
+func _open_tunnel(port: int, http2: bool = false) -> void:
+	_http2 = http2
 	var program := find_cloudflared()
 	if program == "":
 		tunnel_state = "yok"
@@ -110,14 +126,17 @@ func _open_tunnel(port: int) -> void:
 	# Oyun editörden durdurulunca kapanmadan kalmış eski tünelimiz varsa kapat (yalnız bizim komutumuz)
 	if OS.get_name() != "Windows":
 		OS.execute("pkill", ["-f", "cloudflared tunnel --no-autoupdate --url http://127.0.0.1:%d" % port])
-	_pid = OS.create_process(program, ["tunnel", "--no-autoupdate", "--url", "http://127.0.0.1:%d" % port, "--logfile", _log])
+	var words: Array = ["tunnel", "--no-autoupdate", "--url", "http://127.0.0.1:%d" % port, "--logfile", _log]
+	if http2:
+		words.append_array(["--protocol", "http2"])
+	_pid = OS.create_process(program, words)
 	tunnel_state = "bekliyor" if _pid > 0 else "hata"
 	_wait = 0.0
 
 
 ## cloudflared adresini günlüğüne yazar; oradan okunur.
 func _watch_tunnel(delta: float) -> void:
-	if tunnel_state != "bekliyor":
+	if not tunnel_state in ["bekliyor", "baglaniyor"]:
 		return
 	var before := int(_wait * 2.0)
 	_wait += delta
@@ -125,15 +144,33 @@ func _watch_tunnel(delta: float) -> void:
 		return
 	var file := FileAccess.open("user://tunel.log", FileAccess.READ)
 	if file != null:
-		var found := find_code(file.get_as_text())
-		if found != "":
+		var text := file.get_as_text()
+		var found := find_code(text)
+		if found != "" and is_open(text):      # kod ancak hat açılınca işe yarar
 			code = found
 			tunnel_state = "hazir"
 			changed.emit()
 			return
-	if _wait > 45.0 or not OS.is_process_running(_pid):
+		if found != "" and tunnel_state == "bekliyor":
+			tunnel_state = "baglaniyor"
+			changed.emit()
+	var dead := not OS.is_process_running(_pid)
+	if not _http2 and (dead or _wait > 20.0):      # ilk yol açılmadı: ikinci yoldan yeni kod alınır
+		if not dead:
+			OS.kill(_pid)
+		_open_tunnel(_port, true)
+		changed.emit()
+	elif dead or _wait > 45.0:
+		if not dead:
+			OS.kill(_pid)
+		_pid = -1
 		tunnel_state = "hata"
 		changed.emit()
+
+
+## cloudflared hattı gerçekten açtı mı?
+static func is_open(text: String) -> bool:
+	return text.contains("Registered tunnel connection") or (text.contains("Connection") and text.contains("registered connIndex"))
 
 
 static func find_code(text: String) -> String:
@@ -148,8 +185,15 @@ static func find_code(text: String) -> String:
 
 ## where: oda kodu, tam adres ya da ev ağındaki IP.
 static func address_of(where: String) -> String:
-	var text := where.strip_edges().to_lower().trim_prefix("https://").trim_prefix("wss://").trim_prefix("ws://").trim_prefix("http://").trim_suffix("/")
-	text = text.replace(" ", "")
+	var text := where.strip_edges().replace("İ", "i").replace("I", "i").replace("ı", "i").to_lower()      # Türkçe klavye
+	var inside := find_code(text)      # mesajın tamamını yapıştırmış olabilir
+	if inside != "":
+		return "wss://" + inside + TUNNEL
+	text = text.trim_prefix("https://").trim_prefix("wss://").trim_prefix("ws://").trim_prefix("http://").trim_suffix("/")
+	for mark: String in ["\"", "'", "“", "”", "\n", "\r", "\t"]:
+		text = text.replace(mark, " ")
+	text = text.replace("–", "-").replace("—", "-").replace("_", "-").strip_edges()
+	text = text.replace(" ", "") if text.contains("-") else "-".join(text.split(" ", false))
 	if text == "":
 		return ""
 	if text.ends_with(TUNNEL):
@@ -166,21 +210,115 @@ func join(where: String, the_nick: String) -> String:
 	var address := address_of(where)
 	if address == "":
 		return "Önce oda kodunu yaz."
-	var peer := _peer()
-	if peer.create_client(address) != OK:
-		return "Kod geçersiz görünüyor."
-	multiplayer.multiplayer_peer = peer
+	_address = address
+	_why = ""
+	_through = ""
+	_probing = false
+	_tries = 0
 	active = true
 	hosting = false
-	_join_time = 20.0
+	if not _attempt():
+		leave()
+		return "Kod geçersiz görünüyor."
+	_join_time = JOIN_TIME if address.begins_with("wss://") else 20.0
 	main.screens.live = true
 	return ""
+
+
+func _attempt() -> bool:
+	var peer := _peer()
+	if peer.create_client(_through if _through != "" else _address) != OK:
+		return false
+	multiplayer.multiplayer_peer = peer
+	_probing = false
+	_tries += 1
+	_try_left = TRY_TIME
+	if _tries > 1:
+		trying.emit("Odaya bağlanılıyor... (%d. deneme)\n%s" % [_tries, {"ad": "Adres internette aranıyor, yeni kodlarda yarım dakika sürebilir.", "kapali": "Oda bulundu ama şu an cevap vermiyor.", "engel": "Bağlantı yarıda kesiliyor."}.get(_why, "")])
+	return true
+
+
+## Deneme tutmadı: sebebine bakılır, süre varsa yeniden denenir.
+func _missed() -> void:
+	if not active or hosting or _join_time <= 0.0 or _probing:
+		return
+	_probing = true
+	_try_left = 0.0
+	multiplayer.multiplayer_peer.close()
+	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
+	if not _address.begins_with("wss://"):
+		_drop(_reason())
+		return
+	var mine := _address
+	var ask := HTTPRequest.new()
+	ask.timeout = 8.0
+	ask.process_mode = Node.PROCESS_MODE_ALWAYS
+	add_child(ask)
+	ask.request_completed.connect(func(result: int, status: int, _headers: PackedStringArray, _body: PackedByteArray):
+		ask.queue_free()
+		if not active or hosting or _address != mine:
+			return
+		_why = verdict(result, status)
+		if _why == "ad" and _relay == null:      # sağlayıcının DNS'i bilmiyor: açık DNS'ten sor
+			_relay = Relay.new()
+			add_child(_relay)
+			_relay.ready_at.connect(func(address: String): _through = address; _again() if address != "" else _forget_relay())
+			_relay.find(mine.trim_prefix("wss://"))
+			return
+		_again())
+	if ask.request("https://" + mine.trim_prefix("wss://")) != OK:
+		ask.queue_free()
+		_again()
+
+
+static func verdict(result: int, status: int) -> String:
+	if result == HTTPRequest.RESULT_CANT_RESOLVE:
+		return "ad"
+	if result != HTTPRequest.RESULT_SUCCESS:
+		return "engel"
+	return "kapali" if status in [404, 502, 521, 522, 523, 530] else "engel"
+
+
+func _forget_relay() -> void:
+	if _relay != null:
+		_relay.queue_free()
+	_relay = null
+	_through = ""
+	_again()
+
+
+func _again() -> void:
+	await get_tree().create_timer(3.0, true).timeout
+	if active and not hosting and _join_time > 0.0 and _try_left <= 0.0 and not _linked():
+		_attempt()
+
+
+func _linked() -> bool:
+	return multiplayer.multiplayer_peer is WebSocketMultiplayerPeer and multiplayer.multiplayer_peer.get_connection_status() != MultiplayerPeer.CONNECTION_DISCONNECTED
+
+
+func _reason() -> String:
+	if not _address.begins_with("wss://"):
+		return "Bu adreste oda yok. Aynı Wi-Fi'da mısınız, oda sahibinin oyunu açık mı?"
+	match _why:
+		"ad":
+			return "Böyle bir oda bulunamadı. Kod yanlış yazılmış ya da eskimiş: oda sahibi “Kodu kopyala”ya basıp yeniden göndersin, sen yapıştır. (Kod her oda kuruşta değişir.)"
+		"kapali":
+			return "Bu kodun odası kapalı. Oda sahibi odayı yeniden kursun, yeni kodu göndersin."
+		"engel":
+			return "Odaya giden bağlantı kesiliyor. İnternetin ya da virüs programın engelliyor olabilir: telefonunun internetini paylaşıp dene."
+	return "Odaya ulaşılamadı. Oda sahibi yeni kod göndersin, bir daha dene."
 
 
 func leave() -> void:
 	if _pid > 0:
 		OS.kill(_pid)
 	_pid = -1
+	_http2 = false
+	_join_time = 0.0
+	if _relay != null:
+		_relay.queue_free()
+		_relay = null
 	if active and multiplayer.multiplayer_peer != null:
 		multiplayer.multiplayer_peer.close()
 	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
@@ -637,8 +775,12 @@ func _process(delta: float) -> void:
 	if not hosting and _join_time > 0.0:
 		_join_time -= delta
 		if _join_time <= 0.0:
-			_drop("Odaya ulaşılamadı. Kodu ve oda sahibinin oyununun açık olduğunu kontrol et.")
+			_drop(_reason())
 			return
+		if _try_left > 0.0:
+			_try_left -= delta
+			if _try_left <= 0.0:
+				_missed()
 	var day = main.day
 	if day == null:
 		if main.home != null:

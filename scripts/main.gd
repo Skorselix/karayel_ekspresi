@@ -44,6 +44,7 @@ func _ready() -> void:
 	net.changed.connect(func(): if screens.kind == "room": show_room())
 	net.joined.connect(func(): guest_wait("Odaya girildi, sefer yükleniyor..."))
 	net.lost.connect(_on_lost)
+	net.trying.connect(guest_wait)
 	_load_graphics()
 	get_window().size_changed.connect(_apply_graphics)
 	show_title()
@@ -136,6 +137,9 @@ func show_menu() -> void:
 	if playing and (not net.active or net.hosting):
 		screens.buttons(box, [["Zorluk: %s (%%%d dolu)" % [State.LEVELS[state.level][0], roundi(state.fill() * 100.0)], func(): cycle_level(); show_menu()]])
 		UI.text(box, "Yeni zorluk sıradaki duraktan başlar.", 15, Color(0.75, 0.73, 0.66), 540, HORIZONTAL_ALIGNMENT_CENTER)
+	if net.hosting and net.code != "":      # sefer başladıktan sonra gelene de verilebilsin
+		screens.buttons(box, [["Oda kodunu kopyala", func(): DisplayServer.clipboard_set(net.code); show_menu()]])
+		UI.text(box, net.code, 16, Color(0.6, 1.0, 0.65), 540, HORIZONTAL_ALIGNMENT_CENTER)
 	if playing:
 		screens.buttons(box, [["Odadan ayrıl" if net.active and not net.hosting else ("Odayı kapat, ana ekran" if net.active else "Ana ekrana dön"), show_title]])
 		UI.text(box, "Oyun her günün başında kaydedilir. Çıkarsan bu gün baştan başlar." if not net.active or net.hosting else "Oyun durmaz, tren yoluna devam eder.",
@@ -168,6 +172,7 @@ func cycle_graphics() -> void:
 	_slow = 0
 	_apply_graphics()
 	var cfg := ConfigFile.new()
+	cfg.load(SETTINGS)
 	cfg.set_value("grafik", "seviye", graphics)
 	cfg.save(SETTINGS)
 
@@ -266,6 +271,9 @@ func _saved(key: String) -> String:
 	return cfg.get_value("oda", key, "") if cfg.load(SETTINGS) == OK else ""
 
 
+var _last_code := ""              # tutmayan kod kutuda kalsın, düzeltilebilsin
+
+
 func _remember(key: String, value: String) -> void:
 	var cfg := ConfigFile.new()
 	cfg.load(SETTINGS)
@@ -287,7 +295,7 @@ func show_friends(note: String = "") -> void:
 	var who := _field(box, _saved("ad"), "Trende görünecek ad")
 	who.max_length = 14
 	UI.label(box, "Oda kodu (yalnız katılacaksan)", 15, Color(0.8, 0.78, 0.7))
-	var where := _field(box, "", "örnek: mavi-tren-gece-yolu")
+	var where := _field(box, _last_code, "örnek: mavi-tren-gece-yolu")
 	screens.buttons(box, [["Odayı ben kuruyorum", func(): host_room(who.text)], ["Odaya katıl", func(): join_room(where.text, who.text)],
 			["Geri", show_title]])
 
@@ -311,14 +319,17 @@ func show_room() -> void:
 	match net.tunnel_state:
 		"bekliyor":
 			UI.label(box, "Oda kodu alınıyor...", 22, pale, HORIZONTAL_ALIGNMENT_CENTER)
+		"baglaniyor":
+			UI.label(box, "Oda internete açılıyor, birazdan kodun çıkacak...", 22, pale, HORIZONTAL_ALIGNMENT_CENTER)
 		"hazir":
 			UI.label(box, "ODA KODU (arkadaşlarına gönder)", 16, pale, HORIZONTAL_ALIGNMENT_CENTER)
 			UI.text(box, net.code, 28, Color(0.6, 1.0, 0.65), 660, HORIZONTAL_ALIGNMENT_CENTER)
+			UI.label(box, "Elle yazdırma: kopyala, gönder, o yapıştırsın. Kod her oda kuruşta değişir.", 15, Color(0.75, 0.73, 0.66), HORIZONTAL_ALIGNMENT_CENTER)
 		"yok":
 			UI.text(box, "İnternetten oynamak için bilgisayarında ücretsiz \"cloudflared\" programı olmalı. Yalnız odayı kuranda gerekir.\n\nKurulumu README dosyasında \"Arkadaşlarla oynamak\" başlığında, tek satır komut. İnen cloudflared dosyası İndirilenler klasöründe kalsın.\n\nKurduktan sonra geri dönüp odayı yeniden kur.",
 					18, Color(1.0, 0.75, 0.5), 660)
 		"hata":
-			UI.text(box, "Oda kodu alınamadı. İnternetini kontrol et, geri dönüp yeniden dene.", 18, Color(1.0, 0.6, 0.45), 660, HORIZONTAL_ALIGNMENT_CENTER)
+			UI.text(box, "Oda internete açılamadı. Güvenlik duvarı ya da virüs programı cloudflared'i engelliyor olabilir. Geri dönüp yeniden dene, olmazsa telefonunun internetini paylaş.", 18, Color(1.0, 0.6, 0.45), 660, HORIZONTAL_ALIGNMENT_CENTER)
 	var here := Net.local_address()
 	if here != "":
 		UI.label(box, "Aynı Wi-Fi'daki arkadaşın kod yerine şunu da yazabilir:  %s" % here, 15, Color(0.75, 0.73, 0.66), HORIZONTAL_ALIGNMENT_CENTER)
@@ -340,6 +351,7 @@ func show_room() -> void:
 
 func join_room(where: String, nick: String) -> void:
 	_remember("ad", nick)
+	_last_code = where.strip_edges()
 	var error: String = net.join(where, nick)
 	if error != "":
 		show_friends(error)

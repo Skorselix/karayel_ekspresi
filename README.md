@@ -57,7 +57,9 @@ Hesap, kart, modem ayarı gerekmez.
 Bilmen gerekenler:
 
 - Oyun oda sahibinin bilgisayarında döner. O kapatırsa oda kapanır. Kod her seferinde değişir.
-- Kod yeni çıktıysa ilk denemede "ulaşılamadı" diyebilir; 10–20 saniye sonra yeniden dene.
+- Kodu elle yazmayın: **Kodu kopyala** → gönder → yapıştır. Kod her oda kuruşta değişir, eskisi çalışmaz.
+- Oyun odaya girmeyi 45 saniye boyunca kendisi yeniden dener; olmazsa sebebini yazar.
+- "Bağlantı kesiliyor" derse o bilgisayarın interneti ya da virüs programı engelliyordur: telefonun internetini paylaşıp deneyin.
 - Aynı Wi-Fi'daysanız kod yerine oda ekranındaki adresi (192.168...) yazabilirsiniz.
 - Arkadaşlarla oynarken gazete, rapor gibi sayfalar oyunu durdurmaz.
 - Canı biten ölmez, **baygın** yatar. Bir arkadaşı ilk yardım yapana kadar kalkamaz: **2–4** ile çantayı
