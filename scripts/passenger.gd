@@ -88,7 +88,9 @@ var _net_heading := 0.0
 var _net_lift := 1.2          # raylı konumda zemin yüksekliği
 var _net_moving := false
 var _net_fall := 0.0
-var _want: Label3D
+var _want: Label3D            # istediği şey
+var _clock: Label3D           # altındaki kalan süre
+var _want_time := 0.0
 var _hold_node: Node3D
 var _statues := {}            # kıpırdamadan duran gövde: tek parça çizilir (hız için) "otur" / "ayakta" -> mesh
 var _frozen := ""
@@ -538,7 +540,8 @@ func net_state(parent: String) -> Array:
 		load_kind = "komur" if _load.position.y > 0.5 else "koli"
 	return [parent, position.snappedf(0.01), rotation.snappedf(0.01), rail_train != null, rail_pos.snappedf(0.01), snappedf(_heading, 0.01),
 			bits, _sit_goal, snappedf(_fall, 0.05), _fall_dir, _marker.text if _marker != null else "",
-			_marker.modulate if _marker != null else Color.WHITE, status, order.get("item", ""), load_kind, shots, snappedf(rail_y, 0.02)]
+			_marker.modulate if _marker != null else Color.WHITE, status, order.get("item", ""), load_kind, shots, snappedf(rail_y, 0.02),
+			-1.0 if order.get("dark", false) else snappedf(order.get("time", 0.0), 5.0)]
 
 
 func net_apply(s: Array, train) -> void:
@@ -578,7 +581,7 @@ func net_apply(s: Array, train) -> void:
 	_fall_dir = s[9]
 	set_marker(s[10], s[11])
 	status = s[12]
-	_show_want(s[13])
+	_net_want(s[13], s[17])
 	if s[14] != ("" if not carrying else ("komur" if _load.position.y > 0.5 else "koli")):
 		carry(s[14])
 	if fresh:
@@ -592,16 +595,44 @@ func net_apply(s: Array, train) -> void:
 		shots = s[15]
 
 
-func _show_want(item: String) -> void:
-	if item == order.get("item", ""):
-		return
-	order = {} if item == "" else {"item": item}
+## Başının üstünde istediği şey ve altında küçükçe kalan süre. "" siler.
+func show_want(item: String, seconds: float = 0.0) -> void:
 	if _want != null:
 		_want.queue_free()
 		_want = null
+		_clock = null
+	if item == "":
+		return
+	_want = U.label(head, Goods.ITEMS[item]["name"], Vector3(0, 0.46 + crown, 0), 0.0034, Vector3.ZERO, Color(1.0, 0.86, 0.2))
+	_want.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	_want.visibility_range_end = 13.0
+	_clock = U.label(head, "", Vector3(0, 0.36 + crown, 0), 0.0019)
+	_clock.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	_clock.visibility_range_end = 9.0
+	_clock.reparent(_want)
+	show_time(seconds)
+
+
+## Kalan süre. Eksi: karanlıkta bekliyor.
+func show_time(seconds: float) -> void:
+	_want_time = seconds
+	if _clock == null:
+		return
+	var t := ceili(seconds)
+	var text := "%d:%02d" % [t / 60, t % 60] if seconds >= 0.0 else "ışık yok, yiyemiyor"
+	if _clock.text != text:
+		_clock.text = text
+		_clock.modulate = Color(1.0, 0.45, 0.35) if seconds < 30.0 else Color(0.95, 0.95, 0.9)
+
+
+func _net_want(item: String, seconds: float) -> void:
+	if item != order.get("item", ""):
+		order = {} if item == "" else {"item": item}
+		show_want(item, seconds)
+	elif item != "" and (absf(seconds - _want_time) > 3.0 or seconds < 0.0):
+		show_time(seconds)
 	if item != "":
-		_want = U.label(head, "%s istiyorum!" % Goods.ITEMS[item]["name"], Vector3(0, 0.4, 0), 0.0024, Vector3.ZERO, Color(1.0, 0.86, 0.2))
-		_want.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		order["dark"] = seconds < 0.0
 
 
 ## Arkadaşın karakteri: trende (x, s) konumunda durur. what: elindeki.
@@ -676,6 +707,8 @@ func _process(delta: float) -> void:
 		_muzzle.visible = _muzzle_time > 0.0
 	_update_duck(delta)
 	if puppet:
+		if _clock != null and _want_time > 0.0:      # arada süreyi kendi sayar
+			show_time(maxf(_want_time - delta, 0.0))
 		_follow(delta)
 		return
 	if _fall > 0.0:

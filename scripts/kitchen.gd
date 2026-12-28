@@ -147,7 +147,10 @@ func use(slot: Dictionary, player) -> void:
 		_use_board(slot, player)
 		return
 	if slot.has("spit") and slot["state"] == "ready":
-		_cut_doner(slot, player)
+		if player.tray.has("ekmek"):
+			player.start_fix("pisir|%d|kes" % slots.find(slot))
+		else:
+			message.emit("Döner hazır! Tepsine ekmek al (depoda, sol rafta), sonra kes.", 3.5)
 		return
 	slot = _free_twin(slot, player.tray)
 	match slot["state"]:
@@ -165,13 +168,10 @@ func use(slot: Dictionary, player) -> void:
 				else:
 					message.emit("%s için %s getir." % [slot["name"], " ya da ".join(names)], 4.0)
 				return
-			player.tray.erase(Goods.raw(id))
-			player._refresh_tray()
-			slot["item"] = id
-			slot["state"] = "cooking"
-			slot["t"] = Goods.ITEMS[id]["cook"]
-			slot["side"] = 1
-			show_slot(slot)
+			if id == "tost" and not train.powered("personel"):
+				message.emit("Tost makinesine elektrik gelmiyor: PERSONEL sigortasını aç.", 4.0)
+				return
+			player.start_fix("pisir|%d|%s" % [slots.find(slot), id])
 		"cooking":
 			message.emit("Daha olmadı, %d sn var." % ceili(slot["t"]), 2.0)
 		"turn":
@@ -192,10 +192,41 @@ func use(slot: Dictionary, player) -> void:
 			_clear(slot)
 
 
+## Hazırlık oyunu bitti: malzeme tepsiden gider, yemek pişmeye başlar.
+func put_in(index: int, id: String, player) -> void:
+	if index < 0 or index >= slots.size() or fire > 0.0:
+		return
+	var slot: Dictionary = slots[index]
+	if id == "hamburger":
+		if player.tray.has("ekmek") and player.tray.has("kofte"):
+			player.tray.erase("ekmek")
+			player.tray.erase("kofte")
+			player.tray.append("hamburger")
+			player._refresh_tray()
+			player.message.emit("Hamburger tepside.")
+		return
+	if id == "kes":
+		_cut_doner(slot, player)
+		return
+	if not Goods.ITEMS.has(id) or not id in slot["accepts"] or not player.tray.has(Goods.raw(id)):
+		return
+	if slot["state"] != "empty" or slot["broken"]:      # bu arada arkadaşı kapmış olabilir
+		slot = _free_twin(slot, player.tray)
+		if slot["state"] != "empty" or slot["broken"]:
+			player.message.emit("%s dolmuş, biraz bekle." % slot["name"])
+			return
+	player.tray.erase(Goods.raw(id))
+	player._refresh_tray()
+	slot["item"] = id
+	slot["state"] = "cooking"
+	slot["t"] = Goods.ITEMS[id]["cook"]
+	slot["side"] = 1
+	show_slot(slot)
+
+
 ## Dönen şişten ekmek arası döner keser.
 func _cut_doner(slot: Dictionary, player) -> void:
-	if not player.tray.has("ekmek"):
-		message.emit("Döner hazır! Tepsine ekmek al (depoda, sol rafta), sonra kes.", 3.5)
+	if not player.tray.has("ekmek") or slot["state"] != "ready" or slot["item"] != "doner":
 		return
 	player.tray.erase("ekmek")
 	player.tray.append("doner")
@@ -208,30 +239,14 @@ func _cut_doner(slot: Dictionary, player) -> void:
 		show_slot(slot)
 
 
-## Hazırlık tahtası: önce ekmek, arasına pişmiş köfte.
+## Hazırlık tahtası: ekmek ve pişmiş köfte tepsideyse hamburger dizilir.
 func _use_board(slot: Dictionary, player) -> void:
-	match slot["state"]:
-		"empty":
-			if not player.tray.has("ekmek"):
-				message.emit("Önce ekmeği koy: depoda, sol rafta.", 3.0)
-				return
-			player.tray.erase("ekmek")
-			slot["state"] = "bun"
-			slot["item"] = "hamburger"
-		"bun":
-			if not player.tray.has("kofte"):
-				message.emit("Arasına pişmiş köfte lazım: buzdolabından al, ızgarada iki yüzünü pişir.", 4.0)
-				return
-			player.tray.erase("kofte")
-			slot["state"] = "ready"
-		"ready":
-			if player.tray.size() >= player.TRAY_SIZE:
-				message.emit("Tepsi dolu. Teslim et ya da Q ile bırak.", 3.0)
-				return
-			player.tray.append("hamburger")
-			_clear(slot)
-	player._refresh_tray()
-	show_slot(slot)
+	if not player.tray.has("ekmek"):
+		message.emit("Hamburger için ekmek (depoda, sol rafta) ve pişmiş köfte lazım.", 4.0)
+	elif not player.tray.has("kofte"):
+		message.emit("Arasına pişmiş köfte lazım: buzdolabından al, ızgarada iki yüzünü pişir.", 4.0)
+	else:
+		player.start_fix("pisir|%d|hamburger" % slots.find(slot))
 
 
 func prompt(slot: Dictionary, tray: Array) -> String:
@@ -240,12 +255,9 @@ func prompt(slot: Dictionary, tray: Array) -> String:
 	if slot["broken"]:
 		return "BOZUK: %s\n[E] Tamir et%s" % [slot["name"], "" if day.who().pocket["parca"] > 0 else " (yedek parça yok, uzun sürer)"]
 	if slot.has("board"):
-		match slot["state"]:
-			"empty":
-				return "[E] Hamburger ekmeğini koy" if tray.has("ekmek") else "Hazırlık tahtası (hamburger: ekmek + pişmiş köfte)"
-			"bun":
-				return "[E] Köfteyi arasına koy" if tray.has("kofte") else "Ekmek hazır, pişmiş köfte bekliyor"
-		return "[E] Hamburgeri al"
+		if tray.has("ekmek") and tray.has("kofte"):
+			return "[E] Hamburger hazırla"
+		return "Hazırlık tahtası   hamburger: " + ("ekmek tamam, pişmiş köfte getir" if tray.has("ekmek") else ("köfte tamam, ekmek getir" if tray.has("kofte") else "ekmek + pişmiş köfte"))
 	if slot.has("spit") and slot["state"] == "ready":
 		return ("[E] Ekmek arası döner kes" if tray.has("ekmek") else "Döner hazır: ekmek getir, kes") + "   (%d porsiyon)" % slot["left"]
 	slot = _free_twin(slot, tray)
@@ -371,7 +383,7 @@ func _shape(slot: Dictionary) -> String:
 	if slot["state"] == "empty" or slot["item"] == "":
 		return ""
 	if slot.has("board"):
-		return "ekmek_acik" if slot["state"] == "bun" else "hamburger"
+		return ""
 	if slot.has("spit"):
 		return "doner_%d" % clampi(slot["left"], 1, 4) if slot["state"] in ["ready", "burning"] else "doner_ham"
 	if Goods.ITEMS[slot["item"]].has("flip"):
@@ -409,8 +421,6 @@ func show_slot(slot: Dictionary) -> void:
 			label.modulate = Color.WHITE
 			smoke.color = Color(0.9, 0.9, 0.92, 0.3)
 			smoke.emitting = slot["t"] < Goods.ITEMS[slot["item"]]["cook"] * 0.5
-		"bun":
-			label.text = ""
 		"turn":
 			label.text = "ÇEVİR!  %d" % ceili(slot["t"])
 			label.modulate = Color(1.0, 0.75, 0.2)

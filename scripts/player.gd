@@ -8,7 +8,7 @@ const Goods = preload("res://scripts/goods.gd")
 const Sfx = preload("res://scripts/sfx.gd")
 const Pad = preload("res://scripts/pad.gd")
 
-const TRAY_SIZE := 3
+const TRAY_SIZE := 4
 const AMMO := 6             # bir şarjördeki mermi
 const START_CLIPS := 1       # güne kaç yedek şarjörle başlanır
 const RELOAD_TIME := 1.45     # şarjör sesinin uzunluğu
@@ -1127,7 +1127,7 @@ func _use_tray(index: int) -> void:
 		train.set_tray(index, "")
 		return
 	var person = train.seats[index]["person"]
-	if person == null or person.order.is_empty():
+	if person == null or person.order.is_empty() or person.order.get("dark", false):
 		return
 	if tray.has(person.order["item"]):
 		_deliver(person)
@@ -1139,6 +1139,11 @@ func _deliver(person) -> void:
 	var id: String = person.order["item"]
 	tray.erase(id)
 	_refresh_tray()
+	if not orders.lit(person):      # karanlıkta yiyemez: ışık gelince yer, o zaman öder
+		orders.leave_dark(person.order)
+		_say(person, "Karanlıkta göremiyorum ki!")
+		message.emit("Vagonda elektrik yok. %s önünde duruyor; ışık gelince yiyip ödeyecek." % Goods.ITEMS[id]["name"])
+		return
 	var pay: Array = orders.deliver(person.order)
 	day.pay_cash(-pay[0], Goods.ITEMS[id]["name"] + " satışı")
 	_say(person, "Teşekkür ederim!")
@@ -1150,10 +1155,12 @@ func _refresh_tray() -> void:
 		child.queue_free()
 	if tray.is_empty():
 		return
-	U.box(_tray_node, Vector3(0.36, 0.012, 0.19), Vector3.ZERO, U.mat(Color(0.75, 0.76, 0.8), 0.3, 0.8))
+	U.box(_tray_node, Vector3(0.4, 0.012, 0.22), Vector3.ZERO, U.mat(Color(0.75, 0.76, 0.8), 0.3, 0.8))
+	for z: float in [-0.11, 0.11]:
+		U.box(_tray_node, Vector3(0.4, 0.02, 0.008), Vector3(0, 0.008, z), U.mat(Color(0.86, 0.66, 0.26), 0.35, 0.8))
 	for i in tray.size():
-		var item := Goods.make(_tray_node, tray[i], Vector3(-0.115 + i * 0.115, 0.007, 0))
-		item.scale = Vector3.ONE * 0.6
+		var item := Goods.make(_tray_node, tray[i], Vector3(-0.145 + i * 0.097, 0.007, 0.03 if i % 2 else -0.03))
+		item.scale = Vector3.ONE * 0.54
 
 
 func tray_text() -> String:
@@ -1210,7 +1217,7 @@ func _use_passenger(person) -> void:
 		return
 	if not armed and person.order.get("item", "") == "yatak" and day.beds.give(person, self):
 		return
-	if not armed and not person.order.is_empty() and tray.has(person.order["item"]):      # evrakına bakılmamış da olsa, yere yatmış da olsa
+	if not armed and not person.order.is_empty() and not person.order.get("dark", false) and tray.has(person.order["item"]):      # evrakına bakılmamış da olsa, yere yatmış da olsa
 		_deliver(person)
 		return
 	if person.duck_goal and not armed:
@@ -1777,6 +1784,8 @@ func _tray_prompt(index: int) -> String:
 	var person = train.seats[index]["person"]
 	if person == null or person.order.is_empty():
 		return ""
+	if person.order.get("dark", false):
+		return "Karanlıkta yiyemiyor: vagonun elektriğini aç"
 	var id: String = person.order["item"]
 	return "[E] Tepsiye %s koy" % Goods.ITEMS[id]["low"] if tray.has(id) else "%s bekliyor" % Goods.ITEMS[id]["name"]
 
@@ -1807,6 +1816,8 @@ func _passenger_prompt(person) -> String:
 	var tale: String = day.stories.person_prompt(person, self)
 	if tale != "":
 		return tale
+	if person.order.get("dark", false):
+		return "[E] Evraka bak\nKaranlıkta yiyemiyor: vagonun elektriğini aç"
 	if person.order.get("item", "") == "yatak":
 		return "[E] Yatak ver   (+%d kr)" % Goods.price("yatak", true) if day.beds._free() >= 0 else "[E] Evraka bak\nYatak istiyor: temiz yatak yok, çarşafları yıka"
 	if not person.order.is_empty():

@@ -1,5 +1,6 @@
 extends CanvasLayer
-## Cer Atölyesi kataloğu: yükseltmeler ve yeni vagonlar. Satın almayı oda sahibi yapar.
+## Cer Atölyesi kataloğu. Ana sayfada bölümler (lokomotif, vagon, mutfak, mobilya) ve vagon düzeni durur;
+## bölüme girince yükseltmeler başlıklarına göre ayrılır. Satın almayı oda sahibi yapar.
 
 const UI = preload("res://scripts/ui.gd")
 const Upgrades = preload("res://scripts/upgrades.gd")
@@ -20,7 +21,8 @@ var _state: Label             # trenin ağırlık ve elektrik hesabı
 var _shown := ""
 var _switch: Button
 var _hint: Label
-var page := ""                # "duzen": vagon düzeni sayfası
+var page := ""                # "": ana sayfa, "duzen": vagon düzeni, yoksa bölümün resminin adı
+var _title: Label
 var plan: Array = []          # düzen sayfasındaki sıra
 var _apply: Button
 var _mouse_before := Input.MOUSE_MODE_VISIBLE
@@ -50,13 +52,13 @@ func open() -> void:
 	var sheet := UI.panel(center, UI.DARK, BRASS, 10)
 	var box := UI.vbox(sheet, 4)
 	var top := UI.hbox(box, 10)
+	_switch = UI.button(top, "◀  Geri", func(): show_page(""), Color(0.16, 0.3, 0.42))
+	_switch.custom_minimum_size = Vector2(150, 34)
+	_title = UI.label(top, "", 24, Color(0.95, 0.82, 0.5), HORIZONTAL_ALIGNMENT_CENTER)
+	_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var gap := Control.new()
-	gap.custom_minimum_size = Vector2(190, 0)
+	gap.custom_minimum_size = Vector2(150, 0)
 	top.add_child(gap)
-	UI.label(top, "HAYDARPAŞA CER ATÖLYESİ", 22, Color(0.95, 0.82, 0.5), HORIZONTAL_ALIGNMENT_CENTER).size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_switch = UI.button(top, "", turn_page, Color(0.16, 0.3, 0.42))
-	_switch.custom_minimum_size = Vector2(190, 26)
-	_switch.add_theme_font_size_override("font_size", 16)
 	_money = UI.label(box, "", 18, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
 	_state = UI.label(box, "", 17, Color(0.75, 0.9, 1.0), HORIZONTAL_ALIGNMENT_CENTER)
 	_cards = UI.hbox(box, 10)
@@ -74,12 +76,23 @@ func close() -> void:
 	closed.emit()
 
 
-## Katalog ile vagon düzeni arasında geçer.
-func turn_page() -> void:
-	page = "duzen" if page == "" else ""
+func show_page(what: String) -> void:
+	page = what
 	plan = day.train.order()
 	_shown = ""
 	_fill()
+
+
+## Renkli küçük resim (resimler/emoji).
+static func picture(parent: Node, id: String, size: float) -> TextureRect:
+	var t := TextureRect.new()
+	t.texture = load("res://resimler/emoji/%s.png" % id)
+	t.custom_minimum_size = Vector2(size, size)
+	t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	t.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	t.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(t)
+	return t
 
 
 ## Düzen sayfasında bir vagonu öne (-1) ya da arkaya (1) alır.
@@ -116,7 +129,6 @@ func _order_page() -> void:
 		child.queue_free()
 	var box := UI.vbox(_cards, 14)
 	box.custom_minimum_size = Vector2(1130, 0)
-	UI.label(box, "VAGON DÜZENİ", 20, BRASS, HORIZONTAL_ALIGNMENT_CENTER)
 	UI.text(box, "Oklarla vagonları öne ya da arkaya al, sonra Uygula. Vinç yeri değişenleri kaldırıp koyar; yeni bağlanan her kavramanın 4 cıvatasını sen sıkarsın.", 16, PALE, 1100)
 	var row := UI.hbox(box, 6)
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -157,12 +169,22 @@ func _order_page() -> void:
 	_apply.disabled = plan == now or why != ""
 
 
+func _part() -> Array:
+	for part: Array in Upgrades.CATALOGUE:
+		if part[0] == page:
+			return part
+	return []
+
+
 func _fill() -> void:
-	_switch.text = "Kataloğa dön" if page != "" else "Vagon düzeni"
-	_hint.text = "Sıra kaydedilir, yarın da böyle başlarsın.     E: kapat" if page != "" else "Para trenin kasasından çıkar.     E: kapat"
-	_state.visible = page == ""
-	_money.visible = page == ""
-	if page != "":
+	var part := _part()
+	_switch.modulate.a = 0.0 if page == "" else 1.0
+	_switch.disabled = page == ""
+	_title.text = "HAYDARPAŞA CER ATÖLYESİ" if page == "" else ("VAGON DÜZENİ" if page == "duzen" else UI.upper(part[1]))
+	_hint.text = "Sıra kaydedilir, yarın da böyle başlarsın.     E: kapat" if page == "duzen" else "Para trenin kasasından çıkar.     E: kapat"
+	_state.visible = page != "duzen"
+	_money.visible = page != "duzen"
+	if page == "duzen":
 		_order_page()
 		return
 	var owned: Array = day.state.owned
@@ -177,19 +199,62 @@ func _fill() -> void:
 	var need: int = Loads.KW.keys().reduce(func(sum, f): return sum + (Loads.kw(f, owned) if not f in ["v3", "v4"] or owned.has("vip" if f == "v3" else "bar") else 0), 0)
 	_state.text = "Tren %d ton, lokomotif %d ton çeker     Elektrik ihtiyacı %d kW, dinamo %d kW üretir" % [heavy, Loads.pull(owned), need, Loads.power(owned)]
 	_state.add_theme_color_override("font_color", Color(0.65, 0.95, 0.7) if heavy <= Loads.pull(owned) and need <= Loads.power(owned) else Color(1.0, 0.65, 0.45))
-	var state := "%s|%s|%s" % [day.cash, owned, shut]
+	var state := "%s|%s|%s|%s" % [page, day.cash, owned, shut]
 	if state == _shown:
 		return
 	_shown = state
 	for child in _cards.get_children():
 		child.queue_free()
-	var column: VBoxContainer = null
-	for group: Array in Upgrades.GROUPS:
-		if group[0] != "ELEKTRİK":      # vagonların altına sığar
-			column = UI.vbox(_cards, 4)
-		UI.label(column, group[0], 18, BRASS, HORIZONTAL_ALIGNMENT_CENTER)
-		for item: Array in group[1]:
+	if page == "":
+		_home_page(owned)
+		return
+	for group: Array in part[4]:
+		var column := UI.vbox(_cards, 8)
+		var head := UI.panel(column, part[3], Color.TRANSPARENT, 8)
+		head.custom_minimum_size = Vector2(268, 0)
+		var row := UI.hbox(head, 10)
+		picture(row, group[0], 40)
+		var names := UI.vbox(row, 0)
+		UI.label(names, group[1], 20, Color(1.0, 0.93, 0.75))
+		UI.label(names, group[2], 14, Color(1, 1, 1, 0.65))
+		for item: Array in Upgrades.sorted(group):
 			_card(column, item, owned, shut)
+
+
+## Ana sayfa: dört bölüm ve altta vagon düzeni.
+func _home_page(owned: Array) -> void:
+	var box := UI.vbox(_cards, 16)
+	var row := UI.hbox(box, 16)
+	for part: Array in Upgrades.CATALOGUE:
+		var items: Array = []
+		for group: Array in part[4]:
+			items.append_array(group[3])
+		var have: int = items.filter(func(item): return owned.has(item[0])).size()
+		var tile := UI.button(row, "", show_page.bind(part[0]), part[3])
+		tile.name = "Bolum_" + part[0]
+		tile.custom_minimum_size = Vector2(262, 260)
+		var inside := VBoxContainer.new()
+		inside.set_anchors_preset(Control.PRESET_FULL_RECT)
+		inside.alignment = BoxContainer.ALIGNMENT_CENTER
+		inside.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		inside.add_theme_constant_override("separation", 6)
+		tile.add_child(inside)
+		picture(inside, part[0], 104)
+		UI.label(inside, part[1], 28, Color(1.0, 0.93, 0.75), HORIZONTAL_ALIGNMENT_CENTER)
+		UI.label(inside, part[2], 15, Color(1, 1, 1, 0.75), HORIZONTAL_ALIGNMENT_CENTER)
+		UI.label(inside, "%d / %d trende" % [have, items.size()], 15, Color(0.6, 1.0, 0.65) if have == items.size() else Color(1, 1, 1, 0.55), HORIZONTAL_ALIGNMENT_CENTER)
+	var order := UI.button(box, "", show_page.bind("duzen"), Color(0.16, 0.3, 0.42))
+	order.name = "Duzen"
+	order.custom_minimum_size = Vector2(0, 62)
+	var line := HBoxContainer.new()
+	line.set_anchors_preset(Control.PRESET_FULL_RECT)
+	line.alignment = BoxContainer.ALIGNMENT_CENTER
+	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	line.add_theme_constant_override("separation", 14)
+	order.add_child(line)
+	picture(line, "sira", 34)
+	var word := UI.label(line, "Vagon düzeni: vagonların sırasını değiştir", 21, Color(1.0, 0.93, 0.75))
+	word.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 
 
 func _card(column: Control, item: Array, owned: Array, shut: String) -> void:
@@ -200,21 +265,21 @@ func _card(column: Control, item: Array, owned: Array, shut: String) -> void:
 	card.custom_minimum_size = Vector2(268, 0)
 	var box := UI.vbox(card, 2)
 	var top := UI.hbox(box, 6)
-	var name := UI.label(top, item[1], 16 if str(item[1]).length() < 20 else 14, Color(1.0, 0.93, 0.75))
+	var name := UI.label(top, item[1], 18 if str(item[1]).length() < 18 else 14, Color(1.0, 0.93, 0.75))
 	name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	if have:
 		UI.label(top, "TRENDE", 15, Color(0.5, 1.0, 0.55))
 	else:
 		var b := UI.button(top, "%d kr" % item[3], func(): picked.emit(id), Color(0.5, 0.32, 0.08))
-		b.custom_minimum_size = Vector2(76, 24)
-		b.add_theme_font_size_override("font_size", 16)
+		b.custom_minimum_size = Vector2(84, 30)
+		b.add_theme_font_size_override("font_size", 17)
 		b.disabled = why != "" or shut != ""
-	UI.text(box, item[2], 13, PALE, 250)
+	UI.text(box, item[2], 15, PALE, 250)
 	var what := Loads.effect(id)
 	if what != "":
-		UI.text(box, what, 13, Color(0.6, 0.85, 1.0), 250)
+		UI.text(box, what, 14, Color(0.6, 0.85, 1.0), 250)
 	if why != "" and not have and not why.begins_with("Kasada"):      # parası yetmeyenin düğmesi zaten sönük
-		UI.text(box, why, 13, Color(1.0, 0.68, 0.45), 250)
+		UI.text(box, why, 14, Color(1.0, 0.68, 0.45), 250)
 
 
 func _process(_delta: float) -> void:

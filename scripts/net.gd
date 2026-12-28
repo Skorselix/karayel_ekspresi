@@ -5,7 +5,7 @@ extends Node
 ## İnternetten bağlantı Cloudflare "Quick Tunnel" ile kurulur: hesap ve ücret gerekmez.
 ## Oda sahibinin bilgisayarında "cloudflared" programı bulunmalıdır.
 
-const VERSION := 18               # herkes aynı sürümü kullanmalı
+const VERSION := 19               # herkes aynı sürümü kullanmalı
 const PORT := 7777
 const MAX_PLAYERS := 6
 const TICK := 0.05                # konumlar saniyede 20 kez

@@ -21,6 +21,7 @@ signal expired(item: String)
 
 var train
 var beds                       # beds.gd: yataklı kat
+var day
 var list: Array = []           # {person, item, time, label}
 var meals: Array = []          # tepsisinden yiyenler [yolcu, koltuk sırası, kalan sn]
 var money := 0                 # bahşişler: makinistin kendi kazancı
@@ -44,7 +45,12 @@ func update(delta: float, driving: bool = true, moving: bool = true) -> void:
 	if not driving:
 		return
 	for order: Dictionary in list.duplicate():
+		if order.get("dark", false):      # önünde duruyor, ışık bekliyor: süre işlemez
+			if lit(order["person"]):
+				_light_came(order)
+			continue
 		order["time"] -= delta
+		order["person"].show_time(order["time"])
 		order["age"] += delta
 		if order["time"] <= 0.0:
 			_remove(order)
@@ -86,10 +92,8 @@ func create_order(item: String = "") -> Dictionary:
 		return {}      # önündeki çöp toplanmadan yemek istemez
 	if not messy and item != "yatak":      # sipariş veren önündeki tepsiyi açar
 		train.set_tray(place, "open")
-	var text := "%s istiyorum!" % Goods.ITEMS[item]["name"]
-	var label := U.label(chosen.head, text, Vector3(0, 0.4 + chosen.crown, 0), 0.0024, Vector3.ZERO, Color(1.0, 0.86, 0.2))
-	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	var order := {"person": chosen, "item": item, "time": patience * (1.3 if train.has("koltuk") else 1.0), "label": label, "age": 0.0}
+	var order := {"person": chosen, "item": item, "time": patience * (1.3 if train.has("koltuk") else 1.0), "age": 0.0}
+	chosen.show_want(item, order["time"])
 	chosen.order = order
 	list.append(order)
 	_ding.play()
@@ -110,6 +114,28 @@ static func tip_for(order: Dictionary) -> int:
 			if float(order["age"]) <= float(step[0]):
 				return step[1]
 	return 0
+
+
+## Yolcunun vagonunda ışık var mı? Karanlıkta yemez, para vermez.
+func lit(person) -> bool:
+	return train.powered("v%d" % person.seat["car_no"])
+
+
+## Karanlık vagonda verilen sipariş tepside bekler.
+func leave_dark(order: Dictionary) -> void:
+	order["dark"] = true
+	var place: int = train.seats.find(order["person"].seat)
+	if place >= 0 and train.trays.get(place, ["", ""])[0] != "trash":
+		train.set_tray(place, "food", order["item"])
+	order["person"].show_time(-1.0)
+
+
+## Işık geldi: yer ve öder.
+func _light_came(order: Dictionary) -> void:
+	var item: String = order["item"]
+	var pay: Array = deliver(order)
+	day.pay_cash(-pay[0], Goods.ITEMS[item]["name"] + " satışı")
+	message.emit("Işık geldi: %s parası kasada, +%d kr%s" % [Goods.ITEMS[item]["low"], pay[0], "   bahşiş +%d kr" % pay[1] if pay[1] > 0 else ""])
 
 
 ## Siparişi teslim eder: [kasaya giren, bahşiş].
@@ -147,12 +173,10 @@ func _update_meals(delta: float) -> void:
 
 func _remove(order: Dictionary) -> void:
 	list.erase(order)
-	var label: Label3D = order["label"]
-	if is_instance_valid(label):
-		label.queue_free()
 	order["person"].order = {}
+	order["person"].show_want("")
 	var place: int = train.seats.find(order["person"].seat)
-	if place >= 0 and train.trays.get(place, ["", ""])[0] == "open":
+	if place >= 0 and (train.trays.get(place, ["", ""])[0] == "open" or order.get("dark", false)):
 		train.set_tray(place, "")
 
 
@@ -166,6 +190,9 @@ func summary() -> String:
 		return ""
 	var text := "SİPARİŞLER"
 	for order in list:
+		if order.get("dark", false):
+			text += "\n%s  ışık bekliyor" % describe(order)
+			continue
 		var t := int(order["time"])
 		text += "\n%s  %d:%02d" % [describe(order), t / 60, t % 60]
 		if tip_for(order) > 0:

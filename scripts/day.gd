@@ -200,6 +200,7 @@ func _ready() -> void:
 	orders = Orders.new()
 	add_child(orders)
 	orders.setup(train)
+	orders.day = self
 	boarding = Boarding.new()
 	add_child(boarding)
 	boarding.setup(track, train, day_data, not guest)
@@ -595,6 +596,9 @@ func finish_fix(p, job: String) -> void:
 			kitchen.fix_slot(int(part[1]), p)
 		"ray":
 			roads.rails_fixed()
+		"pisir":
+			if part.size() > 2:
+				kitchen.put_in(int(part[1]), part[2], p)
 		"camasir":
 			beds.washed(p)
 		"yatak":

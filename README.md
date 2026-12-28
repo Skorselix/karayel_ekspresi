@@ -349,7 +349,7 @@ sen gidip kavramanın **dört cıvatasını** sıkınca trene eklenir.
 
 ### Vagon düzeni
 
-Ustabaşının kataloğunda sağ üstteki **Vagon düzeni** düğmesi vagonların sırasını açar. Oklarla öne ya da arkaya al, **Uygula**'ya bas.
+Ustabaşının kataloğunda alttaki **Vagon düzeni** düğmesi vagonların sırasını açar. Oklarla öne ya da arkaya al, **Uygula**'ya bas.
 Vinç yeri değişen vagonları kaldırıp yeni yerine koyar, ötekiler araya kayar. Bu sırada vagonlarda kimse olmamalı, perondan izle.
 Sonra yeni bağlanan her kavramanın dört cıvatasını sık; hepsi sıkılmadan tren kalkmaz. Sıra kaydedilir, ertesi gün de öyle başlarsın.
 
@@ -512,13 +512,14 @@ Valiz vagonuyla depo arasındadır. İlk gün ocak, fırın, tost makinesi ve ka
 ötekiler Cer Atölyesi'nden alınır.
 
 1. Malzemeyi al: çay, kahve, simit hamuru, ekmek, baklava tepsisi depoda; kaşar, et, süt dolapta.
-2. Yerine koy: çay ve kahve **ocağa**, tost **tost makinesine**, simit ve baklava tepsisi **fırına** (aynı anda 3 tane).
+2. Yerine götür, **E**: her yemeğin kendi küçük oyunu açılır (demliği doldur, tostu bastır, fırını dereceye getir, şişi diz, döneri kes...).
+   Bitince yemek pişmeye başlar. Vazgeçersen malzeme tepside kalır. Çay ve kahve **ocağa**, tost **tost makinesine**, simit ve baklava tepsisi **fırına** (aynı anda 3 tane).
 3. Pişince 24 saniye içinde al, yolcuya götür. Durumu aletin üstünde yazar.
 
 | Yemek | Nasıl | Kuruş |
 |---|---|---|
 | Izgara köfte | Izgarada bir yüzü pişince **E** ile çevir | 9 |
-| Hamburger | Hazırlık tahtasına önce ekmek, sonra pişmiş köfte | 15 |
+| Hamburger | Ekmek ve pişmiş köfte tepsideyken hazırlık tahtasında diz | 15 |
 | Döner | Eti şişe tak; pişince tepside ekmek varken **E** ile kes (bir etten 4 porsiyon) | 13 |
 | Şiş kebap | Mangalda, köfte gibi çevrilir | 17 |
 | Baklava | Tepsiyi fırında pişir, tatlı tezgâhında şerbetini çeksin | 14 |
@@ -585,6 +586,8 @@ gidişatını oradan öğrenirsin.
 - **Tepsi:** bir şey isteyen yolcu, öndeki koltuğun sırtındaki tepsiyi açar. Tepsiye (ya da yolcuya) bakıp **E**
   ile koy; yolcu yere yatmışken de olur. Gazete, battaniye, yastık ve puro da tepsiye konur; yolcu birazdan alır, çöp bırakmaz.
   Yalnız yatak yolcunun kendisine verilir.
+- **Süre:** yolcunun başının üstünde istediği şey, altında küçükçe kalan süre yazar. Tepsin 4 eşya alır.
+- **Karanlık vagon:** elektriği olmayan vagonda yolcu siparişini yiyemez, parasını da vermez. Tepside bekler; ışık gelince yer ve öder.
 - **Çöp:** yemeğini bitiren çöpünü tepside bırakır. **E** ile topla (en çok 8), depo vagonunun arkasındaki **büyük çöp
   kutusuna** at. Dörtten fazla çöp kalırsa temizlik puanı düşer; kutunun üstünde ve durak raporunda yazar.
 
@@ -652,6 +655,7 @@ Oyun her günün **başında** kendiliğinden kaydedilir. Gün ortasında ya da 
 | Ses dosyaları | `sesler` klasörü (`lokomotif.ogg` değişirse `sounds.gd` içindeki `CHUFFS` anları da değişmeli) |
 | Gazete fotoğrafları | `resimler/gun1.png` … `gun10.png` (yerine kendi resmini koyabilirsin) |
 | Pişme süreleri, fiyatlar | `scripts/goods.gd` |
+| Yemek hazırlama oyunları | `scripts/cook_games.gd` |
 | Günler, manşetler, emirler, isimler | `scripts/data.gd` |
 | Maaş, pahalılık, aile istekleri, masraflar | `scripts/state.gd` |
 | Hırsız süresi, silaha tepki süresi | `scripts/events.gd` en üstteki sabitler |
@@ -661,5 +665,7 @@ Oyun her günün **başında** kendiliğinden kaydedilir. Gün ortasında ya da 
 | Hikâye ve rüşvet metinleri, paraları | `scripts/tales.gd` (sıklığı `scripts/stories.gd`, askerler `scripts/outpost.gd`) |
 | Yatak: isteme ihtimali, uyku süresi | `scripts/beds.gd` en üstteki sabitler (ücreti `goods.gd`'de) |
 | Hattın uzunluğu, durak adları | `scripts/track.gd` en üstteki sabitler |
+
+Katalogdaki renkli simgeler Google Noto Emoji'dir (Apache 2.0).
 
 Tarih, haberler ve evraklar oyun için sadeleştirilmiş ve kurgulanmıştır.

@@ -2,37 +2,64 @@ extends RefCounted
 ## Haydarpaşa Cer Atölyesi'nde satılan yükseltmeler. Parası trenin kasasından çıkar.
 ## Fiyatları buradan değiştirebilirsin (kuruş).
 
-## [kimlik, ad, açıklama, fiyat, önce gerekenler]
-const GROUPS := [
-	["MUTFAK", [
-		["buzdolabi", "Buzdolabı", "Et ve sütlü mallar. Elektriksiz kalırsa içi bozulur.", 25, []],
-		["izgara", "Izgara", "Izgara köfte ve hamburger satılır.", 30, ["buzdolabi"]],
-		["doner", "Döner tezgâhı", "Bir şiş et dört döner eder.", 45, ["buzdolabi"]],
-		["kebap", "Kebap mangalı", "İki şişlik özel ocak. Pahalıya satılır.", 40, ["buzdolabi"]],
-		["tatli", "Tatlı tezgâhı", "Baklava; buzdolabı da varsa sütlaç.", 35, []],
+## Katalogdaki bölümler: [resim, ad, açıklama, renk, başlıklar]. Başlık: [resim, ad, ne işe yarar, mallar].
+## Mal: [kimlik, ad, açıklama, fiyat, önce gerekenler]. Her başlığın altı ucuzdan pahalıya sıralanır.
+const CATALOGUE := [
+	["tren", "Lokomotif", "Çekiş, fren, kömür, elektrik", Color(0.42, 0.13, 0.09), [
+		["ates", "Ocak ve Kazan", "Yakıt", [
+			["tender", "Yüksek tender", "200 yerine 300 kg kömür.", 25, []],
+			["kazan", "Kızdırıcılı kazan", "Kömür %20 az gider.", 40, []],
+		]],
+		["disli", "Buhar Makinesi", "Motor", [
+			["ikiz", "İkiz silindir", "İkinci silindir çifti.", 45, ["kazan"]],
+			["dingil", "Ağır çeker dingil", "Büyük tekerler, uzun kollar.", 60, ["ikiz"]],
+		]],
+		["dur", "Fren Tertibatı", "Fren", [
+			["fren", "Westinghouse havalı fren", "%40 kısa yolda durur.", 30, []],
+		]],
+		["simsek", "Dinamo", "Jeneratör", [
+			["dinamo", "Buharlı dinamo", "Kendi türbini olan ikinci jeneratör.", 30, []],
+			["dinamo2", "Siemens dinamo", "Almanya'dan gelen büyük jeneratör.", 50, ["dinamo"]],
+		]],
 	]],
-	["LOKOMOTİF", [
-		["kazan", "Kızdırıcılı kazan", "Kömür %20 az gider.", 40, []],
-		["ikiz", "İkiz silindir", "İkinci silindir çifti.", 45, ["kazan"]],
-		["dingil", "Ağır çeker dingil", "Büyük tekerler, uzun kollar.", 60, ["ikiz"]],
-		["fren", "Westinghouse havalı fren", "%40 kısa yolda durur.", 30, []],
-		["tender", "Yüksek tender", "200 yerine 300 kg kömür.", 25, []],
+	["vagon", "Vagonlar", "Yeni vagonlar ve zırh", Color(0.1, 0.25, 0.4), [
+		["sapka", "Zenginler", "VIP ve yatak", [
+			["yatak", "Yataklı kat", "Salonun üstüne altı paralı yatak.", 80, ["vip", "camasir"]],
+			["vip", "VIP salonu", "Zenginler biner, pahalı ister, bahşiş verir.", 90, []],
+		]],
+		["kokteyl", "Eğlence", "Bar", [
+			["bar", "Bar vagonu", "Zenginlere içki ve kokteyl.", 75, ["vip"]],
+		]],
+		["koli", "Hamule", "Yük", [
+			["yuk", "Yük vagonu", "Duraklarda paralı teslimat alırsın.", 35, []],
+		]],
+		["kalkan", "Zırh", "Koruma", [
+			["zirh", "Çelik levhalar", "Pusuda camlar ve yolcular yarı yarıya az vurulur.", 35, []],
+		]],
 	]],
-	["VAGONLAR", [
-		["koltuk", "Kadife koltuklar", "Rahat yolcu siparişini %30 daha uzun bekler.", 30, []],
-		["zirh", "Çelik levhalar", "Pusuda camlar ve yolcular yarı yarıya az vurulur.", 35, []],
-		["raf", "Geniş raflar", "Depoda, dolapta ve barda her maldan yarısı kadar daha fazla durur.", 25, []],
+	["mutfak", "Mutfak", "Yeni yemekler", Color(0.45, 0.28, 0.08), [
+		["kar", "Soğuk Hava Dolabı", "Soğutma", [
+			["buzdolabi", "Buzdolabı", "Et ve sütlü mallar. Elektriksiz kalırsa içi bozulur.", 25, []],
+		]],
+		["et", "Izgara ve Mangal", "Etler", [
+			["izgara", "Izgara", "Izgara köfte ve hamburger satılır.", 30, ["buzdolabi"]],
+			["kebap", "Kebap mangalı", "İki şişlik özel ocak. Pahalıya satılır.", 40, ["buzdolabi"]],
+			["doner", "Döner tezgâhı", "Bir şiş et dört döner eder.", 45, ["buzdolabi"]],
+		]],
+		["tatli", "Tatlıcı", "Tatlılar", [
+			["tatli", "Tatlı tezgâhı", "Baklava; buzdolabı da varsa sütlaç.", 35, []],
+		]],
 	]],
-	["ELEKTRİK", [
-		["dinamo", "Buharlı dinamo", "Kendi türbini olan ikinci jeneratör.", 30, []],
-		["dinamo2", "Siemens dinamo", "Almanya'dan gelen büyük jeneratör.", 50, ["dinamo"]],
-	]],
-	["YENİ VAGON VE YATAK", [
-		["vip", "VIP salonu", "Zenginler biner, pahalı ister, bahşiş verir.", 90, []],
-		["bar", "Bar vagonu", "Zenginlere içki ve kokteyl.", 75, ["vip"]],
-		["yuk", "Yük vagonu", "Duraklarda paralı teslimat alırsın.", 35, []],
-		["camasir", "Çamaşır makinesi", "Kirli çarşafları depoda yıkarsın.", 25, []],
-		["yatak", "Yataklı kat", "Salonun üstüne altı paralı yatak.", 80, ["vip", "camasir"]],
+	["koltuk", "Mobilya", "Rahatlık, raf, temizlik", Color(0.36, 0.14, 0.3), [
+		["oturak", "Koltuklar", "Rahatlık", [
+			["koltuk", "Kadife koltuklar", "Rahat yolcu siparişini %30 daha uzun bekler.", 30, []],
+		]],
+		["dolap", "Raf ve Dolap", "Depo", [
+			["raf", "Geniş raflar", "Depoda, dolapta ve barda her maldan yarısı kadar daha fazla durur.", 25, []],
+		]],
+		["sepet", "Çamaşırhane", "Temizlik", [
+			["camasir", "Çamaşır makinesi", "Kirli çarşafları depoda yıkarsın.", 25, []],
+		]],
 	]],
 ]
 const WAGONS := ["vip", "bar", "yuk"]      # trene takılış sırası
@@ -41,11 +68,25 @@ const WAGON_NAME := {"vip": "VIP salonu", "bar": "bar vagonu", "yuk": "yük vago
 
 
 static func info(id: String) -> Array:
-	for group: Array in GROUPS:
-		for item: Array in group[1]:
-			if item[0] == id:
-				return item
+	for item: Array in all():
+		if item[0] == id:
+			return item
 	return []
+
+
+static func all() -> Array:
+	var list: Array = []
+	for part: Array in CATALOGUE:
+		for group: Array in part[4]:
+			list.append_array(group[3])
+	return list
+
+
+## Bir başlığın malları, ucuzdan pahalıya.
+static func sorted(group: Array) -> Array:
+	var list: Array = group[3].duplicate()
+	list.sort_custom(func(a, b): return a[3] < b[3])
+	return list
 
 
 ## Alınabilir mi? "" (evet) ya da sebebi.
