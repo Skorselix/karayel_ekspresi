@@ -377,6 +377,11 @@ func stop() -> void:
 	_done = Callable()
 
 
+## Vagonun ikinci katında mı?
+func high() -> bool:
+	return rail_y > 2.0 if rail_train != null else position.y > 2.6
+
+
 func is_seated() -> bool:
 	return _path.is_empty() and rail_train == null and _sit > 0.99 and _fall <= 0.0
 
@@ -686,6 +691,9 @@ func net_mate(train, at: Vector2, yaw: float, lift: float, moving: bool, seated:
 		_hold_node = U.node(body, Vector3(0, 0.1, -0.36))
 		Goods.make(_hold_node, "ilkyardim", Vector3.ZERO)
 		carrying = true
+	elif what == "valiz":
+		_hold_node = U.node(body, Vector3(0.3, -0.1, -0.05))
+		suitcase(_hold_node, 0)
 	elif what == "paspas":
 		_hold_node = U.node(body, Vector3(0.2, -0.75, -0.3))
 		load("res://scripts/train_builder.gd").mop_model(_hold_node)
@@ -770,7 +778,7 @@ func _process(delta: float) -> void:
 		moving = true
 		_stride += delta * (4.0 + gallop)
 	if rail_train != null:
-		var xf: Transform3D = rail_train.walker_transform(rail_pos.x, rail_pos.y, rail_y)
+		var xf: Transform3D = rail_train.walker_transform(rail_pos.x + rail_train.dodge(rail_pos), rail_pos.y, rail_y)
 		var lean := _tilt()
 		global_transform = xf * Transform3D(Basis(Vector3.UP, _heading), Vector3(0, 0.13 * lean, 0)) \
 				* Transform3D(Basis(Vector3.RIGHT, _fall_dir * PI / 2.0 * lean).scaled(Vector3.ONE * tall), Vector3.ZERO)

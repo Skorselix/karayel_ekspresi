@@ -41,7 +41,8 @@ const StoryUi = preload("res://scripts/story_ui.gd")
 const Outpost = preload("res://scripts/outpost.gd")
 const Water = preload("res://scripts/water.gd")
 const Wc = preload("res://scripts/wc.gd")
-const Beds = preload("res://scripts/beds.gd")
+const Hotel = preload("res://scripts/hotel.gd")
+const CheckUi = preload("res://scripts/check_ui.gd")
 const Runaway = preload("res://scripts/runaway.gd")
 const Riders = preload("res://scripts/riders.gd")
 const Freight = preload("res://scripts/freight.gd")
@@ -127,7 +128,8 @@ var case_ui
 var hygiene := 100.0         # vagonların temizlik puanı
 var riders
 var runaway                      # imdat frenini çekip kaçan savaş kaçağı
-var beds
+var hotel                        # otel vagonu: valizler, dolaplar, odalar, telefon
+var check_ui                     # emanet kontrolü
 var water                        # temiz su ve atık depoları, hortumlar
 var wc                           # tuvaletler, yerlerin kiri
 var stories                  # rüşvet teklifleri ve küçük hikâyeler
@@ -281,10 +283,10 @@ func _ready() -> void:
 	wc = Wc.new()
 	add_child(wc)
 	wc.setup(self)
-	beds = Beds.new()
-	add_child(beds)
-	beds.setup(self)
-	orders.beds = beds
+	hotel = Hotel.new()
+	add_child(hotel)
+	hotel.setup(self)
+	boarding.hotel = hotel
 	freight = Freight.new()
 	add_child(freight)
 	freight.setup(self)
@@ -296,7 +298,8 @@ func _ready() -> void:
 	bag_ui = BagUi.new()
 	shop_ui = ShopUi.new()
 	bar_ui = BarUi.new()
-	for ui in [repair_ui, mic_ui, bag_ui, shop_ui, bar_ui, clue_ui, case_ui, freight_ui, log_ui, story_ui]:
+	check_ui = CheckUi.new()
+	for ui in [repair_ui, mic_ui, bag_ui, shop_ui, bar_ui, clue_ui, case_ui, freight_ui, log_ui, story_ui, check_ui]:
 		add_child(ui)
 		ui.setup(self)
 	repair_ui.closed.connect(player.release_click)
@@ -308,6 +311,8 @@ func _ready() -> void:
 	freight_ui.closed.connect(player.release_click)
 	log_ui.closed.connect(player.release_click)
 	story_ui.closed.connect(player.release_click)
+	check_ui.closed.connect(player.release_click)
+	check_ui.decided.connect(func(id: int, index: int): _do_or_send("emanet", [id, index]))
 	story_ui.picked.connect(func(index: int): _do_or_send("story", index))
 	stories.setup()
 	freight_ui.picked.connect(func(index: int): _do_or_send("freight", index))
@@ -400,7 +405,7 @@ func _fill_next() -> void:
 
 ## Vinçle gelen vagon bağlandı: zenginler gelmeye başlar.
 func wagon_joined(id: String) -> void:
-	if guest or id == "yuk" or phase in ["done", "over"]:
+	if guest or id in ["yuk", "otel"] or phase in ["done", "over"]:
 		return
 	if phase == "ready" and not _started:      # Haydarpaşa'dakiler hemen biner
 		boarding.spawn_waiting(0, boarding.crowd_for(0, true), {}, wanted, true)
@@ -410,7 +415,7 @@ func wagon_joined(id: String) -> void:
 
 ## Evrak, harita ya da ampul ekranı açık mı?
 func ui_open() -> bool:
-	return inspect.is_open or map_ui.is_open or bulb_ui.is_open or repair_ui.is_open or mic_ui.is_open or bag_ui.is_open or shop_ui.is_open or bar_ui.is_open or clue_ui.is_open or case_ui.is_open or freight_ui.is_open or log_ui.is_open or story_ui.is_open or (net_on() and screens.is_open)
+	return inspect.is_open or map_ui.is_open or bulb_ui.is_open or repair_ui.is_open or mic_ui.is_open or bag_ui.is_open or shop_ui.is_open or bar_ui.is_open or clue_ui.is_open or case_ui.is_open or freight_ui.is_open or log_ui.is_open or story_ui.is_open or check_ui.is_open or (net_on() and screens.is_open)
 
 
 ## Perondan yeterince uzaklaşıldı mı? (belalar yolda başlar)
@@ -484,6 +489,8 @@ func show_fx(what: String) -> void:
 			story_ui.open(JSON.parse_string(what.substr(6)))
 		"freight":
 			freight_ui.open()
+		"kontrol":
+			check_ui.open(JSON.parse_string(what.substr(8)))
 		"ceset":
 			clue_ui.open(int(part[1]), Array(part[2].split(",")))
 		"anons":
@@ -516,6 +523,7 @@ func show_fx(what: String) -> void:
 			freight_ui.close()
 			log_ui.close()
 			story_ui.close()
+			check_ui.close()
 
 
 ## Sayfa açar. all: herkeste; düğmenin işini yalnız oda sahibininki yapar.
@@ -573,6 +581,8 @@ func act(p, what: String, data: Variant) -> void:
 			stories.choose(int(data), p)
 		"suspect":
 			murder.mark(int(data))
+		"emanet":
+			hotel.checked(int(data[0]), int(data[1]), p)
 	actor = before
 
 
@@ -614,9 +624,11 @@ func finish_fix(p, job: String) -> void:
 		"sil":
 			wc.wiped(int(part[1]), p)
 		"camasir":
-			beds.washed(p)
+			hotel.washed(p)
 		"yatak":
-			beds.made(int(part[1]), p)
+			hotel.made(int(part[1]), p)
+		"radyo", "musluk":
+			hotel.fixed(int(part[1]), part[0], p)
 		"cam":
 			var i := int(part[1])
 			if i >= 0 and i < train.panes.size() and train.panes[i]["state"] == 1 and p.pocket["tahta"] > 0:
@@ -683,7 +695,7 @@ func remove_friend(id: int) -> void:
 			if not p.haul.is_empty():
 				p.held = ""
 				p.drop_item()
-			beds.drop_all(p)
+			hotel.drop_all(p)
 			water.drop_by(p)
 			p.put_mop()
 			for item: String in p.pocket:      # cebindekiler depoya döner
@@ -975,7 +987,7 @@ func _process(delta: float) -> void:
 	riders.update(delta)
 	outpost.update(delta)
 	stories.update(delta)
-	beds.update(delta)
+	hotel.update(delta)
 	water.update(delta)
 	wc.update(delta)
 	freight.update(delta)
@@ -1029,6 +1041,7 @@ func _guest_process(delta: float) -> void:
 	stories.net_update(delta)
 	water.show_all()
 	wc.show_all()
+	hotel.show_all(delta)
 	freight.net_update(delta)
 	freight_ui.update()
 	log_ui.update()
@@ -1144,7 +1157,6 @@ func _arrive() -> void:
 	_evaluate()
 	stories.on_station()
 	riders.clear()
-	beds.all_back()
 	wc.all_back()
 	delivered.clear()
 	freight.arrive(ROUTE[leg], time_left < 0.0)

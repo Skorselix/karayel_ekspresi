@@ -19,10 +19,10 @@ uniform float travel = 0.0;
 uniform float speed = 0.0;
 uniform float player_s = 0.0;
 uniform float train_length = 60.0;
-uniform float gaps[8];          // vagon aralarının başladığı yer: orada çatı yok
+uniform float gaps[10];         // vagon aralarının başladığı yer: orada çatı yok
 uniform float gap_size = 2.4;
 uniform vec2 open_car = vec2(-1000.0);   // üstü açık yük vagonu
-uniform vec2 tall_car = vec2(-1000.0);   // iki katlı vagon
+uniform vec2 tall_cars[3];   // iki katlı vagonlar
 uniform float glow = 0.12;
 uniform bool in_train = true;
 uniform vec4 roofs[3];         // istasyondaki çatılar: x0, x1, s0, s1
@@ -35,9 +35,10 @@ void vertex() {
 	if (in_train) {
 		float s = player_s + p.z;
 		float half_width = s < 6.2 ? 1.08 : 1.62;
-		float roof = s < 6.2 ? 3.4 : (s > tall_car.x && s < tall_car.y ? 6.3 : 3.95);
+		bool tall = (s > tall_cars[0].x && s < tall_cars[0].y) || (s > tall_cars[1].x && s < tall_cars[1].y) || (s > tall_cars[2].x && s < tall_cars[2].y);
+		float roof = s < 6.2 ? 3.4 : (tall ? 6.3 : 3.95);
 		hide = s > -0.1 && s < train_length && abs(p.x) < half_width && p.y < roof;
-		for (int i = 0; i < 8; i++) {
+		for (int i = 0; i < 10; i++) {
 			if (s > gaps[i] && s < gaps[i] + gap_size) hide = false;
 		}
 		if (s > open_car.x && s < open_car.y) hide = false;
@@ -187,14 +188,18 @@ func update(delta: float, train, player) -> void:
 	_mat.set_shader_parameter("player_s", player.pos.y)
 	_mat.set_shader_parameter("train_length", train.total_length)
 	var gaps := PackedFloat32Array(train.joints.map(func(j): return j["from"]))
-	while gaps.size() < 8:
+	while gaps.size() < 10:
 		gaps.append(-1000.0)
 	_mat.set_shader_parameter("gaps", gaps)
+	var tall := PackedVector2Array()      # ikinci katı olan vagonlar
 	for c: Dictionary in train.cars:
 		if c.get("id", "") == "yuk":
 			_mat.set_shader_parameter("open_car", Vector2(c["start"], float(c["start"]) + float(c["length"])))
-		elif c.get("id", "") == "vip" and train.has("yatak"):
-			_mat.set_shader_parameter("tall_car", Vector2(c["start"], float(c["start"]) + float(c["length"])))
+		elif train.tall(c.get("tag", "")):
+			tall.append(Vector2(c["start"], float(c["start"]) + float(c["length"])))
+	while tall.size() < 3:
+		tall.append(Vector2(-1000.0, -1000.0))
+	_mat.set_shader_parameter("tall_cars", tall)
 	_mat.set_shader_parameter("roofs", train.roofs)
 	_mat.set_shader_parameter("gap_size", train.GAP)
 	_mat.set_shader_parameter("in_train", not player.outside)

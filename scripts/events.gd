@@ -283,7 +283,7 @@ func _sees_player(shooter) -> Variant:
 	var s: float = train.s_of(at)
 	var best = null
 	for p in day.players:
-		if p.down or absf(s - p.pos.y) > 12.0 or p.on_platform() or p.blocked_by_door(at):
+		if p.down or p.up != shooter.high() or absf(s - p.pos.y) > 12.0 or p.on_platform() or p.blocked_by_door(at):
 			continue
 		if best == null or absf(s - p.pos.y) < absf(s - best.pos.y):
 			best = p
@@ -312,7 +312,7 @@ func _update_rampage(delta: float) -> void:
 		var victim = null
 		for seat in train.seats:
 			var p = seat["person"]
-			if seat["car"] == car and p != null and p != rampage and p.is_seated() and not p.duck_goal and p.status not in ["down", "wounded"]:
+			if seat["car"] == car and p != null and p != rampage and not p.high() and p.is_seated() and not p.duck_goal and p.status not in ["down", "wounded"]:
 				if victim == null or p.position.distance_to(rampage.position) < victim.position.distance_to(rampage.position):
 					victim = p
 		if victim != null:

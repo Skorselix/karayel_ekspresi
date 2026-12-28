@@ -5,7 +5,7 @@ extends Node
 ## İnternetten bağlantı Cloudflare "Quick Tunnel" ile kurulur: hesap ve ücret gerekmez.
 ## Oda sahibinin bilgisayarında "cloudflared" programı bulunmalıdır.
 
-const VERSION := 20               # herkes aynı sürümü kullanmalı
+const VERSION := 21               # herkes aynı sürümü kullanmalı
 const PORT := 7777
 const MAX_PLAYERS := 6
 const TICK := 0.05                # konumlar saniyede 20 kez
@@ -297,7 +297,7 @@ func _from_friend(peer: int, what: String, data: Variant) -> void:
 	var player = _player(peer)
 	if player == null:
 		return
-	if what == "me" and data is Array and data.size() == 9:
+	if what == "me" and data is Array and data.size() == 12:
 		player.take_packet(data)
 	elif what == "act" and data is Array and data.size() == 2:
 		_do(player, data[0], data[1])
@@ -329,6 +329,9 @@ func _do(player, what: String, data: Variant) -> void:
 				day.act(player, what, data)
 		"say", "bag_found", "bag_closed", "suspect", "freight", "story":
 			if data is int:
+				day.act(player, what, data)
+		"emanet":
+			if data is Array and data.size() == 2 and data[0] is int and data[1] is int:
 				day.act(player, what, data)
 		"radio":
 			day.roads.answer()
@@ -414,7 +417,7 @@ func _host_tick(slow: bool) -> void:
 	var parts := {}
 	if slow:
 		parts = {"train": day.train.net_state(), "day": day.net_state(), "roads": day.roads.net_state(), "kitchen": day.kitchen.net_state(),
-				"war": day.war.net_state(), "shop": day.workshop.net_state(), "bags": day.luggage.net_state(), "case": day.murder.net_state(), "horses": day.riders.net_state(), "beds": day.beds.net_state(), "wc": day.wc.net_state(), "tale": day.stories.net_state()}
+				"war": day.war.net_state(), "shop": day.workshop.net_state(), "bags": day.luggage.net_state(), "case": day.murder.net_state(), "horses": day.riders.net_state(), "hotel": day.hotel.net_state(), "wc": day.wc.net_state(), "tale": day.stories.net_state()}
 		var alive := PackedInt32Array()
 		for person in get_tree().get_nodes_in_group("kisi"):
 			if not is_instance_valid(person) or person.is_queued_for_deletion() or not day.is_ancestor_of(person):
@@ -568,8 +571,8 @@ func _take_state(day, data: Array) -> void:
 		day.stories.net_apply(parts["tale"])
 	if parts.has("wc"):
 		day.wc.net_apply(parts["wc"])
-	if parts.has("beds"):
-		day.beds.net_apply(parts["beds"])
+	if parts.has("hotel"):
+		day.hotel.net_apply(parts["hotel"])
 	if parts.has("horses"):
 		day.riders.net_apply(parts["horses"])
 	if parts.has("case"):

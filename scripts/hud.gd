@@ -22,7 +22,8 @@ SÜVARİ: atlılara ve depoya girene ateş et, yeterince vurursan kaçarlar. Son
 SİPARİŞ: başının üstünde ne istediği ve kalan süre yazar, istediğini tepsisine koy. Vagon karanlıksa yiyemez, ödemez. Yiyince çöpü kalır: topla, depodaki kutuya at. Pislik ceza getirir. Yalnız VIP bahşiş verir: ne kadar çabuk, o kadar çok.
 TEMİZLİK: vagonun sonunda solda hizmet dolabı, sağda tuvalet. Paspası al, kire bak, E. ATIK ya da SU lambası yanarsa durakta soldan in, hortumu lokomotifin altındaki kapağa tak.
 HİKÂYE: üstünde sarı ! olanla konuş (E). İyiliğin ilerde sana döner. RÜŞVET alırsan adam yakalanınca cezası sana da kesilir.
-YATAKLI KAT: VIP yatak isteyince ona E bas. Kalkınca çarşafı çıkar, depodaki teknede yıka, geri ser.
+OTEL: masanın önündeki valizi aç, kayıtsız eski eser varsa sahibine sor. Temizse biletiyle aynı numaralı dolaba kilitle; inerken söylediği dolabı aç, valizini ver.
+ODA SERVİSİ: resepsiyondaki telefon çalınca aç. Yemeği tepsiyle yük asansörüne koy, merdivenden çıkıp odaya ver. Giden misafirin çarşafını yıka, yatağı yap.
 MAKAS: haritada sapmayı işaretle, makas kolunun yanında dur, in, E basılı tutup kolu çevir.
 ARIZA: kabindeki kırmızı lamba yerini söyler, parçanın üstünde ! belirir. CAMLAR kırılırsa tahta çak.
 KASA: depo vagonunda. Şirket her gün 20 kr ekler. Kota iki kez kaçarsa maaşından kesilir, üçüncüde işten atılırsın.
@@ -218,7 +219,31 @@ func _ready() -> void:
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(center)
 	_help = _panel(center)
-	_label(_help, 18).text = HELP
+	(_help.get_theme_stylebox("panel") as StyleBoxFlat).bg_color.a = 0.93
+	var page := VBoxContainer.new()
+	page.add_theme_constant_override("separation", 10)
+	page.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_help.add_child(page)
+	var parts := HELP.split("\n\n")
+	var keys := _label(page, 15)
+	keys.text = parts[0]
+	keys.add_theme_color_override("font_color", Color(1.0, 0.86, 0.45))
+	var columns := HBoxContainer.new()
+	columns.add_theme_constant_override("separation", 26)
+	columns.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	page.add_child(columns)
+	var lines := parts[1].split("\n")
+	var half := 0
+	var long := 0
+	while long < parts[1].length() / 2:      # iki sütun eşit dolsun
+		long += lines[half].length()
+		half += 1
+	for column: PackedStringArray in [lines.slice(0, half), lines.slice(half)]:
+		var words := _label(columns, 14)
+		words.custom_minimum_size = Vector2(595, 0)
+		words.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		words.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		words.text = "\n".join(column)
 	_help.visible = false
 
 
@@ -349,7 +374,7 @@ func refresh(delta: float, day) -> void:
 ## Bir oyuncunun ekranında yazacak her şey. Arkadaşlarınkini de oda sahibi hazırlar.
 static func state_for(day, player) -> Dictionary:
 	var train = day.train
-	var out := {"radio": day.roads.calling and train.powered("kabin"), "hp": player.hp, "prompt": player.prompt, "orders": day.orders.summary(),
+	var out := {"radio": day.roads.calling and train.powered("kabin"), "hp": player.hp, "prompt": player.prompt, "orders": day.orders.summary() + day.hotel.summary(),
 			"tray": player.tray_text(), "slots": player.slots_state()}
 	var clock := ""
 	if day.phase == "driving":

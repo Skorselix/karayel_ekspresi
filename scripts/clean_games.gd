@@ -1,5 +1,5 @@
 extends RefCounted
-## Temizlik ve oda tamiri oyunları: tuvalet, paspas.
+## Temizlik ve oda tamiri oyunları: tuvalet, paspas, radyo, musluk.
 
 const Base = preload("res://scripts/repair_ui.gd")
 const Cook = preload("res://scripts/cook_games.gd")
@@ -13,8 +13,8 @@ const WHITE := Color(0.95, 0.96, 0.95)
 
 
 static func make(what: String):
-	var g = {"wc": Toilet, "sil": Mop}[what].new()
-	g.title = {"wc": "TUVALETİ TEMİZLE", "sil": "YERİ PASPASLA"}[what]
+	var g = {"wc": Toilet, "sil": Mop, "radyo": Radio, "musluk": Tap}[what].new()
+	g.title = {"wc": "TUVALETİ TEMİZLE", "sil": "YERİ PASPASLA", "radyo": "RADYOYU TAMİR ET", "musluk": "MUSLUĞU TAMİR ET"}[what]
 	return g
 
 
@@ -179,3 +179,233 @@ class Mop extends Cook.Cook:
 		c.draw_rect(Rect2(620, 60, 100, 16), Color(0, 0, 0, 0.5))
 		c.draw_rect(Rect2(620, 60, 100 * wet, 16), Color(0.4, 0.75, 1.0))
 		c.write("PASPAS", Vector2(670, 50), 15)
+
+
+# ---------------------------------------------------------------- radyo: yanık lambayı değiştir, istasyonu bul
+
+class Radio extends Cook.Cook:
+	const TUBES := [Vector2(180, 190), Vector2(300, 190), Vector2(420, 190)]
+	const SPARE := Vector2(675, 330)
+	const TRASH := Vector2(675, 150)
+	const KNOB := Vector2(300, 385)
+	var bad := 0
+	var turn := 0.0              # düğmenin açısı
+	var tune := 0.0              # ibrenin yeri 0..1
+	var station := 0.6
+	var lock := 0.0              # istasyonda ne kadar durdu
+	var _angle := 0.0
+
+	func start() -> void:
+		bad = rng.randi() % 3
+		station = rng.randf_range(0.35, 0.85)
+		at = TUBES[bad]
+		hint = "Kararmış lambayı sök, kenara koy"
+
+	func press(p: Vector2) -> void:
+		if stage in [0, 1]:
+			held = p.distance_to(at) < 60.0
+		elif stage == 2:
+			held = p.distance_to(KNOB) < 95.0
+			_angle = (p - KNOB).angle()
+
+	func move(p: Vector2) -> void:
+		if not held:
+			return
+		if stage < 2:
+			at = p
+		else:
+			var a := (p - KNOB).angle()
+			var d := wrapf(a - _angle, -PI, PI)
+			_angle = a
+			turn += d
+			tune = clampf(tune + d / (TAU * 1.6), 0.0, 1.0)
+
+	func release(p: Vector2) -> void:
+		if stage == 0 and held:
+			if p.distance_to(TUBES[bad]) > 110.0:
+				stage = 1
+				at = SPARE
+				hint = "Yeni lambayı boş yuvaya tak"
+			else:
+				at = TUBES[bad]
+		elif stage == 1 and held:
+			if p.distance_to(TUBES[bad]) < 65.0:
+				stage = 2
+				at = TUBES[bad]
+				hint = "Düğmeyi çevir, ibreyi istasyonda tut"
+			else:
+				at = SPARE
+		held = false
+
+	func tick(delta: float) -> void:
+		time += delta
+		if stage == 2:
+			lock = clampf(lock + (delta if absf(tune - station) < 0.035 else -delta * 1.5), 0.0, 1.0)
+			if lock >= 1.0:
+				done = true
+
+	func bulb(c, p: Vector2, dead: bool, lit: bool) -> void:
+		c.draw_rect(Rect2(p + Vector2(-20, 34), Vector2(40, 26)), Color(0.15, 0.12, 0.1))
+		if lit:
+			c.draw_circle(p, 46, Color(1.0, 0.65, 0.2, 0.22))
+		c.draw_circle(p + Vector2(0, -20), 26, Color(0.2, 0.17, 0.15) if dead else Color(0.75, 0.8, 0.85, 0.85))
+		c.draw_rect(Rect2(p + Vector2(-26, -20), Vector2(52, 56)), Color(0.2, 0.17, 0.15) if dead else Color(0.75, 0.8, 0.85, 0.85))
+		c.draw_rect(Rect2(p + Vector2(-10, -18), Vector2(20, 46)), Color(0.08, 0.07, 0.07) if dead else (Color(1.0, 0.55, 0.15) if lit else Color(0.4, 0.4, 0.42)))
+		c.draw_line(p + Vector2(-18, -28), p + Vector2(-18, 20), Color(1, 1, 1, 0.45), 3.0)
+
+	func draw(c) -> void:
+		c.draw_rect(Rect2(Vector2.ZERO, SIZE), Color(0.3, 0.2, 0.13))
+		c.draw_rect(Rect2(40, 40, 520, 410), Color(0.42, 0.23, 0.11))
+		c.draw_rect(Rect2(40, 40, 520, 410), Color(0.22, 0.11, 0.05), false, 8.0)
+		c.draw_rect(Rect2(80, 90, 440, 165), Color(0.12, 0.09, 0.07))
+		c.draw_rect(Rect2(590, 60, 170, 180), Color(0.24, 0.15, 0.09))
+		c.draw_rect(Rect2(590, 250, 170, 180), Color(0.24, 0.15, 0.09))
+		word(c, Vector2(675, 86), "ESKİ", 15)
+		word(c, Vector2(675, 276), "YENİ", 15)
+		for i in 3:
+			c.draw_rect(Rect2(TUBES[i] + Vector2(-30, 52), Vector2(60, 14)), BRASS.darkened(0.3))
+			if i != bad:
+				bulb(c, TUBES[i], false, stage == 2)
+		c.draw_rect(Rect2(90, 275, 420, 40), Color(0.95, 0.88, 0.65))      # skala
+		for i in 21:
+			c.draw_line(Vector2(100 + i * 20, 275), Vector2(100 + i * 20, 290 if i % 5 else 300), Color(0.3, 0.2, 0.1), 2.0)
+		if stage == 2:
+			var x := 100 + 400 * station
+			c.draw_rect(Rect2(x - 14, 300, 28, 12), Color(0.3, 0.75, 0.35))
+			for i in 24:      # ses dalgası: istasyona yaklaştıkça düzelir
+				var clean := 1.0 - minf(absf(tune - station) * 6.0, 1.0)
+				var y := lerpf(rng.randf_range(-22, 22), sin(time * 9.0 + i * 0.6) * 18.0, clean)
+				c.draw_line(Vector2(100 + i * 17, 440), Vector2(100 + i * 17, 440 - absf(y)), Color(1.0, 0.75, 0.3, 0.8), 5.0)
+		c.draw_line(Vector2(100 + 400 * tune, 272), Vector2(100 + 400 * tune, 318), Color(0.8, 0.08, 0.05), 4.0)
+		c.draw_circle(KNOB, 48, BRASS.darkened(0.25))
+		c.draw_circle(KNOB, 40, Color(0.12, 0.08, 0.06))
+		for i in 12:
+			c.draw_line(KNOB + Vector2.from_angle(turn + i * TAU / 12.0) * 33, KNOB + Vector2.from_angle(turn + i * TAU / 12.0) * 40, BRASS, 3.0)
+		c.draw_line(KNOB, KNOB + Vector2.from_angle(turn - PI / 2.0) * 34, Color(1, 0.95, 0.8), 5.0, true)
+		if stage == 2:
+			c.draw_arc(KNOB, 60, -PI / 2.0, -PI / 2.0 + TAU * lock, 40, GOOD, 7.0, true)
+			if not held:
+				c.draw_arc(KNOB, 72 + 4.0 * sin(time * 5.0), 0, TAU, 40, Color(1.0, 0.85, 0.4, 0.8), 4.0, true)
+		if stage == 1 and not held:
+			c.draw_arc(TUBES[bad], 52 + 4.0 * sin(time * 5.0), 0, TAU, 34, Color(1.0, 0.85, 0.4, 0.85), 4.0, true)
+		if stage >= 1:
+			bulb(c, TRASH + Vector2(0, 5), true, false)
+		bulb(c, at, stage == 0, stage == 2)
+		if stage == 0:
+			for i in 3:
+				c.draw_circle(at + Vector2(sin(time * 2.0 + i) * 9, -60 - fmod(time * 30.0 + i * 22.0, 66.0)), 9, Color(0.7, 0.7, 0.7, 0.3))
+
+	func word(c, p: Vector2, text: String, size: int) -> void:
+		c.draw_string(ThemeDB.fallback_font, p - Vector2(80, 0), text, HORIZONTAL_ALIGNMENT_CENTER, 160, size, Color(0.95, 0.88, 0.7))
+
+
+# ---------------------------------------------------------------- musluk: vanayı kapat, contayı değiştir, sık
+
+class Tap extends Cook.Cook:
+	const VALVE := Vector2(130, 350)
+	const NUT := Vector2(400, 170)
+	const SPARE := Vector2(675, 340)
+	var shut := 0.0              # vana 0..1
+	var loose := 0.0             # somun 0 sıkı .. 1 çıktı
+	var _angle := 0.0
+
+	func start() -> void:
+		at = SPARE
+		hint = "Önce vanayı saat yönünde çevir, suyu kapat"
+
+	func press(p: Vector2) -> void:
+		if stage == 0:
+			held = p.distance_to(VALVE) < 100.0
+			_angle = (p - VALVE).angle()
+		elif stage in [1, 3]:
+			held = p.distance_to(NUT) < 260.0
+			_angle = (p - NUT).angle()
+		elif stage == 2:
+			held = p.distance_to(at) < 60.0
+
+	func move(p: Vector2) -> void:
+		if not held:
+			return
+		if stage == 2:
+			at = p
+			return
+		var from := VALVE if stage == 0 else NUT
+		var a := (p - from).angle()
+		var d := wrapf(a - _angle, -PI, PI)
+		_angle = a
+		if stage == 0:
+			shut = clampf(shut + d / (TAU * 1.5), 0.0, 1.0)
+			if shut >= 1.0:
+				stage = 1
+				held = false
+				hint = "Anahtarı ters yöne çevir, somunu sök"
+		elif stage == 1:
+			loose = clampf(loose - d / (TAU * 1.5), 0.0, 1.0)
+			if loose >= 1.0:
+				stage = 2
+				held = false
+				hint = "Yeni contayı yerine koy"
+		else:
+			loose = clampf(loose - d / (TAU * 1.5), 0.0, 1.0)
+			if loose <= 0.0:
+				done = true
+
+	func release(p: Vector2) -> void:
+		if stage == 2 and held:
+			if p.distance_to(NUT) < 75.0:
+				stage = 3
+				at = NUT
+				hint = "Anahtarı saat yönünde çevir, sık"
+			else:
+				at = SPARE
+		held = false
+
+	func draw(c) -> void:
+		c.draw_rect(Rect2(Vector2.ZERO, SIZE), Color(0.72, 0.8, 0.8))
+		for x in 14:
+			c.draw_line(Vector2(x * 60, 0), Vector2(x * 60, SIZE.y), Color(0.62, 0.7, 0.7), 2.0)
+		for y in 8:
+			c.draw_line(Vector2(0, y * 60), Vector2(SIZE.x, y * 60), Color(0.62, 0.7, 0.7), 2.0)
+		c.draw_line(Vector2(130, 470), Vector2(130, 170), BRASS.darkened(0.15), 30.0)
+		c.draw_line(Vector2(130, 170), Vector2(400, 170), BRASS.darkened(0.15), 30.0)
+		c.draw_circle(Vector2(130, 170), 21, BRASS)
+		c.draw_line(Vector2(400, 170), Vector2(400, 250), BRASS, 34.0)
+		c.draw_line(Vector2(400, 90), Vector2(400, 170), BRASS, 24.0)
+		c.draw_rect(Rect2(345, 66, 110, 22), BRASS.lightened(0.1))
+		c.draw_set_transform(Vector2(400, 420), 0.0, Vector2(1.0, 0.32))      # lavabo
+		c.draw_circle(Vector2.ZERO, 180, WHITE)
+		c.draw_circle(Vector2(0, -12), 150, Color(0.8, 0.86, 0.88))
+		c.draw_set_transform(Vector2.ZERO)
+		if stage == 0:
+			for i in 9:      # sızan su
+				var t := fmod(time * 1.6 + i * 0.13, 1.0)
+				c.draw_circle(NUT + Vector2(cos(i * 2.2) * 70.0 * t, -10 + 190.0 * t * t), 7.0 * (1.0 - shut * 0.8), Color(0.35, 0.65, 0.95, 0.8))
+		var spin := (1.0 - loose) * TAU * 1.5
+		var lift := 60.0 if stage == 2 else 0.0
+		if stage >= 2:
+			c.draw_circle(NUT, 26, Color(0.1, 0.1, 0.1))
+		if stage == 2:
+			c.draw_arc(NUT, 46 + 4.0 * sin(time * 5.0), 0, TAU, 34, Color(1.0, 0.85, 0.4, 0.9), 4.0, true)
+		if stage != 2:
+			var pts := PackedVector2Array()
+			for i in 6:
+				pts.append(NUT - Vector2(0, lift) + Vector2.from_angle(spin + i * TAU / 6.0) * 40)
+			c.draw_colored_polygon(pts, STEEL)
+			c.draw_circle(NUT - Vector2(0, lift), 20, STEEL.darkened(0.35))
+		c.draw_rect(Rect2(590, 250, 170, 180), Color(0.4, 0.27, 0.16))
+		c.draw_string(ThemeDB.fallback_font, Vector2(595, 280), "CONTA", HORIZONTAL_ALIGNMENT_CENTER, 160, 16, Color(0.95, 0.88, 0.7))
+		if stage <= 2:
+			c.draw_arc(at, 22, 0, TAU, 30, Color(0.65, 0.12, 0.08), 13.0, true)
+		if stage in [1, 3]:      # anahtar
+			var dir := Vector2.from_angle(_angle if held else -0.5)
+			c.draw_line(NUT + dir * 46, NUT + dir * 230, IRON, 24.0, true)
+			c.draw_arc(NUT, 48, dir.angle() - 1.1, dir.angle() + 1.1, 20, IRON, 18.0, true)
+			if not held:
+				c.draw_arc(NUT + dir * 210, 34 + 4.0 * sin(time * 5.0), 0, TAU, 30, Color(1.0, 0.85, 0.4, 0.9), 4.0, true)
+		for i in 5:      # vana
+			var a := shut * TAU * 1.5 + i * TAU / 5.0
+			c.draw_line(VALVE, VALVE + Vector2.from_angle(a) * 62, Color(0.65, 0.1, 0.07), 10.0, true)
+		c.draw_arc(VALVE, 64, 0, TAU, 44, Color(0.75, 0.13, 0.09), 14.0, true)
+		c.draw_circle(VALVE, 16, BRASS)
+		if stage == 0 and not held:
+			c.draw_arc(VALVE, 86 + 4.0 * sin(time * 5.0), 0, TAU, 44, Color(1.0, 0.85, 0.4, 0.85), 4.0, true)

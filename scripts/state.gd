@@ -116,6 +116,10 @@ func load_game() -> bool:
 		for id: String in gift:
 			if not owned.has(id):
 				owned.append(id)
+	if owned.has("yatak") and not owned.has("otel"):      # yataklı katı önceden alana otel vagonu, belgesi ve çekecek makine hediye
+		for id: String in ["belge", "otel", "kazan", "ikiz", "dingil", "kompund", "dinamo", "dinamo2"]:
+			if not owned.has(id):
+				owned.append(id)
 	return true
 
 

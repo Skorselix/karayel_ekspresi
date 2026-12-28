@@ -6,6 +6,7 @@ const Sfx = preload("res://scripts/sfx.gd")
 const Builder = preload("res://scripts/train_builder.gd")
 const Goods = preload("res://scripts/goods.gd")
 const Passenger = preload("res://scripts/passenger.gd")
+const Floors = preload("res://scripts/floors.gd")
 const Upgrades = preload("res://scripts/upgrades.gd")
 const Loads = preload("res://scripts/loads.gd")
 
@@ -13,7 +14,7 @@ const Loads = preload("res://scripts/loads.gd")
 const WAGON_COUNT := 2            # yolcu vagonu sayısı
 ## Vagonların kimliği, baştaki sırayla. Sonradan alınanlar (vip, bar, yuk) arkaya eklenir; sıra Cer Atölyesi'nde değişir.
 const TAGS := ["v1", "v2", "valiz", "personel", "depo"]
-const TAG_NAME := {"tender": "kömür vagonu", "v1": "1. vagon", "v2": "2. vagon", "valiz": "valiz", "personel": "personel", "depo": "depo", "vip": "VIP", "bar": "bar", "yuk": "yük"}
+const TAG_NAME := {"tender": "kömür vagonu", "v1": "1. vagon", "v2": "2. vagon", "valiz": "valiz", "personel": "personel", "depo": "depo", "vip": "VIP", "bar": "bar", "yuk": "yük", "otel": "otel"}
 const MAX_PRESSURE := 14.0        # bar
 const FIREBOX_CAPACITY := 90.0    # ocağa sığan kömür (kg)
 const TENDER_CAPACITY := 200.0    # kömür vagonunun kapasitesi (kg)
@@ -97,6 +98,7 @@ const FUSES := [
 	["depo", "DEPO", "depo vagonunun ışıkları"],
 	["v3", "VIP", "VIP salonunun ışıkları"],
 	["v4", "BAR", "bar vagonunun ışıkları"],
+	["v5", "OTEL", "otelin ışıkları ve yük asansörü"],
 ]
 const RED_LINE := 12.0            # bar: bunun üstü tehlikeli
 const SMOOTH := 8.0               # bar: bunun altında çekiş düşer
@@ -135,10 +137,16 @@ var closets: Array = []          # hizmet dolapları {mop, taken}
 var radiators: Array = []        # petekler (kalorifer gelince ısınacak)
 var tank_caps := {}              # atık ve su depolarının kapakları
 var tank_labels := {}
-var deck: Node3D                 # VIP salonunun üstündeki yataklı kat
-var deck_hang = null             # vinçteyken kayması
+var decks := {}                  # ikinci katlar: "yatak" (otel), "ust1", "ust2" -> {car, node, hang}
 var deck_walk: Array[Rect2] = []
-var bed_nodes: Array = []        # {durum: düğüm}
+var stairs: Array = []           # döner merdivenler (floors.gd)
+var lockers: Array = []          # otelin emanet dolapları {door, label, at, open}
+var lifts: Array = []            # yük asansörünün alt ve üst kapağı
+var rooms: Array = []            # otel odaları {door, radio, z}
+var bath_drops: Node3D           # ortak banyonun akıtan lavabosu
+var phone: Node3D
+var phone_label: Label3D
+var bed_nodes: Array = []        # odaların yatakları {durum: düğüm}
 var cargo_node: Node3D
 var cargo_blocks: Array[Rect2] = []
 var shovels := SHOVELS            # kabinde asılı duranlar
@@ -217,7 +225,7 @@ var _snd_crash: AudioStreamPlayer
 func setup(the_track) -> void:
 	track = the_track
 	for info: Array in FUSES:
-		if not info[0] in ["v3", "v4"]:      # onlar vagon alınınca gelir
+		if not info[0] in ["v3", "v4", "v5"]:      # onlar vagon alınınca gelir
 			fuses[info[0]] = true
 	_rng.randomize()
 	_add_car(0.0, Builder.LOCO_LENGTH)
@@ -242,6 +250,7 @@ func setup(the_track) -> void:
 	for i in WAGON_COUNT:
 		# Her kapı ayrı açılır: vagondan çıkıp açık geçitten ötekine girilir
 		Builder.build_wagon(self, cars[2 + i]["node"], colors[i % colors.size()], i + 1, "v%d_on" % (i + 1), "v%d_arka" % (i + 1))
+		Floors.build_upper(self, cars[2 + i]["node"], "ust%d" % (i + 1), i + 1, colors[i % colors.size()])
 	Builder.build_luggage(self, cars[4]["node"], "valiz_on", "valiz_arka")
 	Builder.build_kitchen(self, cars[KITCHEN]["node"], "personel_on", "personel_arka")
 	Builder.build_storage(self, cars[STORAGE]["node"], "depo_on", "balkon")
@@ -329,11 +338,12 @@ func refresh_kit() -> void:
 	kit = kit.filter(func(k): return is_instance_valid(k[0]))
 	for entry: Array in kit:
 		entry[0].visible = _shown(entry[1])
-	if deck != null:
-		if has("yatak"):
-			deck_hang = null
-			deck.position = Vector3.ZERO
-		deck.visible = has("yatak") or deck_hang != null
+	for id: String in decks:
+		var d: Dictionary = decks[id]
+		if has(id):
+			d["hang"] = null
+			d["node"].position = Vector3.ZERO
+		d["node"].visible = has(id) or d["hang"] != null
 	shelf["ham_tost"] = fridge_place if has("buzdolabi") else cupboard_place
 	for id: String in count:
 		if shelf.has(id):
@@ -351,16 +361,54 @@ func car_of(id: String) -> Dictionary:
 	return {}
 
 
-## Yataklı katın ortasının trenin burnuna uzaklığı.
-func deck_s() -> float:
-	return _car_center(deck.get_parent()) if deck != null else 0.0
+## Vinçteki ikinci kat.
+func hang_deck(id: String, at: Vector3) -> void:
+	if decks.has(id):
+		decks[id]["hang"] = at
+		decks[id]["node"].position = at
+		decks[id]["node"].visible = true
 
 
-func hang_deck(at: Vector3) -> void:
-	if deck != null:
-		deck_hang = at
-		deck.position = at
-		deck.visible = true
+## Vagonun üstünde ikinci kat var mı?
+func tall(tag: String) -> bool:
+	return Floors.DECK_ON.keys().any(func(id): return Floors.DECK_ON[id] == tag and has(id))
+
+
+## Bu koltuk (oda) şu an kullanılabilir mi?
+func seat_open(seat: Dictionary) -> bool:
+	return not seat.has("needs") or has(seat["needs"])
+
+
+## Vagonun koridorunda z0'dan z1'e yürünen yol. Otelde resepsiyonun önünden dolaşır.
+func lane(car: Node3D, z0: float, z1: float, y: float = Builder.FLOOR) -> Array:
+	var hotel: bool = cars.any(func(c): return c["node"] == car and c.get("tag", "") == "otel")
+	var x := func(z: float) -> float: return Floors.LANE if hotel and z > Floors.LANE_FROM and z < Floors.LANE_TO else 0.0
+	var list: Array = [Vector3(x.call(z0), y, z0)]
+	if hotel:
+		var turns: Array = [Floors.LANE_FROM - 0.1, Floors.LANE_FROM + 0.1, Floors.LANE_TO - 0.1, Floors.LANE_TO + 0.35]
+		if z1 < z0:
+			turns.reverse()
+		for z: float in turns:
+			if (z - z0) * (z1 - z) > 0.0:
+				list.append(Vector3(x.call(z), y, z))
+	list.append(Vector3(x.call(z1), y, z1))
+	return list
+
+
+## Resepsiyondan geçen yürüyüşçü masaya çarpmasın: x kayması.
+func dodge(at: Vector2) -> float:
+	if absf(at.x) > 0.5:
+		return 0.0
+	var c := car_tagged("otel")
+	if c.is_empty():
+		return 0.0
+	var z := at.y - float(c["start"]) - float(c["length"]) / 2.0
+	return Floors.LANE * smoothstep(Floors.LANE_FROM - 0.3, Floors.LANE_FROM + 0.3, z) * (1.0 - smoothstep(Floors.LANE_TO - 0.1, Floors.LANE_TO + 0.5, z))
+
+
+## Dolabın kapağı (açılıp kapanması _animate içinde).
+func open_locker(i: int, open: bool) -> void:
+	lockers[i]["open"] = open
 
 
 ## Yatağın görünüşü: hazir (ayrildi), dolu, kirli, bos
@@ -368,6 +416,13 @@ func show_bed(i: int, state: String) -> void:
 	if i < bed_nodes.size():
 		for id: String in bed_nodes[i]:
 			bed_nodes[i][id].visible = id == ("hazir" if state == "ayrildi" else state)
+
+
+## Sonradan alınan vagonlar, takılış sırasıyla (koltuk ve tuvalet numaraları herkeste aynı olsun).
+func _by_age() -> Array:
+	var list: Array = cars.filter(func(c): return c.has("id"))
+	list.sort_custom(func(a, b): return a["born"] < b["born"])
+	return list
 
 
 func has_wagon(id: String) -> bool:
@@ -391,9 +446,10 @@ func attach_wagon(id: String) -> int:
 			return cars.find(c)
 	var before: Dictionary = cars[-1]
 	var index := cars.size()
-	var length: float = {"vip": Builder.WAGON_LENGTH, "bar": Builder.BAR_LENGTH, "yuk": Builder.FLAT_LENGTH}[id]
+	var length: float = {"vip": Builder.WAGON_LENGTH, "otel": Floors.HOTEL, "bar": Builder.BAR_LENGTH, "yuk": Builder.FLAT_LENGTH}[id]
 	_add_car(float(before["start"]) + float(before["length"]) + GAP, length)
 	cars[index]["id"] = id
+	cars[index]["born"] = index
 	cars[index]["tag"] = id
 	if Loads.FUSE_OF.has(id):
 		fuses[Loads.FUSE_OF[id]] = true
@@ -401,6 +457,9 @@ func attach_wagon(id: String) -> int:
 		Builder.build_flat(self, cars[index]["node"])
 	elif id == "vip":
 		Builder.build_wagon(self, cars[index]["node"], Color(0.3, 0.05, 0.1), 3, "vip_on", "vip_arka", true)
+	elif id == "otel":
+		Floors.build_hotel(self, cars[index]["node"], "otel_on", "otel_arka")
+		Floors.build_rooms(self, cars[index]["node"])
 	else:
 		Builder.build_bar(self, cars[index]["node"], "bar_on", "bar_arka")
 	U.bake(cars[index]["node"])
@@ -468,6 +527,8 @@ func arrange(tags: Array) -> void:
 		cargo_blocks[i] = move.call(cargo_blocks[i])
 	for i in deck_walk.size():
 		deck_walk[i] = move.call(deck_walk[i])
+	for st: Dictionary in stairs:
+		st["s"] = float(st["s"]) + float(shift.call(float(st["s"])))
 	for door: Dictionary in doors:
 		door["rect"] = move.call(door["rect"])
 		door["s"] = float(door["s"]) + float(shift.call(float(door["s"])))
@@ -533,7 +594,7 @@ func passenger_cars() -> Array:
 
 
 func car_title(no: int) -> String:
-	return "%d. vagon" % no if no <= WAGON_COUNT else ("VIP" if no == 3 else "Bar")
+	return "%d. vagon" % no if no <= WAGON_COUNT else ({3: "VIP", 4: "Bar"}.get(no, "Otel"))
 
 
 # ---------------------------------------------------------------- elektrik
@@ -752,7 +813,13 @@ func show_horns(text: String) -> void:
 ## Koltuktan koridora inen yol (vagonun kendi eksenlerinde).
 func path_down(seat: Dictionary) -> Array:
 	var pos: Vector3 = seat["pos"]
-	return [Vector3(pos.x, pos.y, pos.z - 0.52), Vector3(0, pos.y, pos.z - 0.52)]
+	var list: Array = seat["way"].duplicate() if seat.has("way") else [Vector3(pos.x, pos.y, pos.z - 0.52), Vector3(0, pos.y, pos.z - 0.52)]
+	if seat.has("stair"):      # üst kattan merdivenle iner
+		var steps: Array = Floors.stair_path(stairs[seat["stair"]])
+		steps.reverse()
+		list.append(Vector3((list[-1] as Vector3).x, pos.y, (steps[0] as Vector3).z))
+		list.append_array(steps)
+	return list
 
 
 ## Koridordan koltuğa.
@@ -780,7 +847,7 @@ func remove_talk(person) -> void:
 
 
 func free_seats(car: Node3D) -> Array:
-	return seats.filter(func(seat): return seat["car"] == car and seat["person"] == null)
+	return seats.filter(func(seat): return seat["car"] == car and seat["person"] == null and seat_open(seat) and not seat.get("shut", false))
 
 
 func passenger_count() -> int:
@@ -859,7 +926,10 @@ func set_tray(index: int, state: String, item: String = "") -> void:
 	U.bake(node, [], false)
 	_tray_nodes[index] = node
 	if state != "food":
-		interactables.append({"node": U.node(node, Vector3(0, 0.05, 0)), "radius": 0.2, "kind": "tray", "tray": index})
+		var touch := {"node": U.node(node, Vector3(0, 0.05, 0)), "radius": 0.2, "kind": "tray", "tray": index}
+		if seat.has("needs"):
+			touch["deck"] = true
+		interactables.append(touch)
 
 
 func trash_count() -> int:
@@ -978,6 +1048,12 @@ func _update_doors(delta: float) -> void:
 		door["amount"] = move_toward(door["amount"], 1.0 if door["open"] else 0.0, delta / DOOR_TIME)
 		var node: Node3D = door["node"]
 		node.position = door["closed"] + door["slide"] * float(door["amount"])
+	for gate: Dictionary in lockers:
+		var hinge: Node3D = gate["door"]
+		hinge.rotation.y = move_toward(hinge.rotation.y, 1.7 if gate["open"] else 0.0, delta * 6.0)
+	for gate: Dictionary in lifts:
+		var flap: Node3D = gate["door"]
+		flap.position.y = move_toward(flap.position.y, gate["shut"].y + (0.62 if gate.get("open", false) else 0.0), delta * 1.6)
 	for door in side_doors:
 		if door["open"] != door["was"]:
 			door["was"] = door["open"]
@@ -1319,7 +1395,7 @@ func _update_parts(delta: float) -> void:
 ## Basınç saatinin üstündeki lambalar: [ad, yazı]. Arıza olunca o lamba kırmızı yanar.
 const FAULTS := [["fener", "FENER"], ["makine", "MAKİNE"], ["silindir", "SİLİNDİR"], ["tampon", "TAMPON"], ["fren", "FREN"],
 		["jenerator", "JENERATÖR"], ["kazan", "KAZAN"], ["boru1", "BORU 1"], ["boru2", "BORU 2"], ["k0", "KAVR. 1"],
-		["k1", "KAVR. 2"], ["k2", "KAVR. 3"], ["k3", "KAVR. 4"], ["k4", "KAVR. 5"], ["mutfak", "MUTFAK"], ["cam", "CAMLAR"], ["k5", "KAVR. 6"], ["k6", "KAVR. 7"], ["k7", "KAVR. 8"], ["atik", "ATIK"], ["su", "SU"]]
+		["k1", "KAVR. 2"], ["k2", "KAVR. 3"], ["k3", "KAVR. 4"], ["k4", "KAVR. 5"], ["mutfak", "MUTFAK"], ["cam", "CAMLAR"], ["k5", "KAVR. 6"], ["k6", "KAVR. 7"], ["k7", "KAVR. 8"], ["k8", "KAVR. 9"], ["atik", "ATIK"], ["su", "SU"]]
 
 
 func has_fault(id: String) -> bool:
@@ -1334,7 +1410,7 @@ func has_fault(id: String) -> bool:
 			return water_low
 		"cam":
 			return panes.any(func(p): return p["state"] == 1)
-		"k0", "k1", "k2", "k3", "k4", "k5", "k6", "k7":
+		"k0", "k1", "k2", "k3", "k4", "k5", "k6", "k7", "k8":
 			var index := int(id.substr(1))
 			return index < joints.size() and (split == index or joints[index]["bolts"].any(func(b): return b["state"] > 0))
 	return broken[id]
@@ -1511,7 +1587,7 @@ func net_fast_apply(s: Array) -> void:
 
 ## Yalnız değişince giden durum.
 func net_state() -> Dictionary:
-	return {"owned": owned.duplicate(), "wagons": cars.filter(func(c): return c.has("id")).map(func(c): return [c["id"], c.has("hang")]), "order": order(), "yard": yard, "fuses": fuses.duplicate(), "broken": broken.duplicate(), "count": count.duplicate(),
+	return {"owned": owned.duplicate(), "wagons": _by_age().map(func(c): return [c["id"], c.has("hang")]), "order": order(), "yard": yard, "fuses": fuses.duplicate(), "broken": broken.duplicate(), "count": count.duplicate(),
 			"bolts": bolts.map(func(b): return b["out"]), "doors": doors.map(func(d): return d["open"]), "sides": side_doors.map(func(d): return d["open"]), "trays": trays.duplicate(), "shovels": shovels,
 			"joints": joints.map(func(j): return j["bolts"].map(func(b): return b["state"])),
 			"platform": platform_doors_open, "dock": docked, "split": split, "touching": touching, "door": door_open, "vent": venting,

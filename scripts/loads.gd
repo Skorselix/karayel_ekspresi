@@ -3,22 +3,22 @@ extends RefCounted
 ## Başlangıçtaki tren ikisinde de tam sınırdadır. Sayıları buradan değiştirebilirsin.
 
 const PULL := 76                 # lokomotifin ağırlaşmadan çektiği yük (ton)
-const PULL_MORE := {"kazan": 18, "ikiz": 22, "dingil": 26}      # yükseltmelerin kattığı çekiş
+const PULL_MORE := {"kazan": 18, "ikiz": 22, "dingil": 26, "kompund": 28}      # yükseltmelerin kattığı çekiş
 const POWER := 18                # dinamonun ürettiği (kW), ocak %50'nin üstündeyken
 const POWER_MORE := {"dinamo": 8, "dinamo2": 12}
 
 ## Vagonların boş ağırlığı ve sigortası.
 const TENDER := 12
-const WEIGHT := {"v1": 14, "v2": 14, "valiz": 10, "personel": 14, "depo": 12, "vip": 18, "bar": 16, "yuk": 8}
-const FUSE_OF := {"vip": "v3", "bar": "v4"}
+const WEIGHT := {"v1": 14, "v2": 14, "valiz": 10, "personel": 14, "depo": 12, "vip": 18, "bar": 16, "yuk": 8, "otel": 14}
+const FUSE_OF := {"vip": "v3", "bar": "v4", "otel": "v5"}
 const NAME := {"v1": "1. yolcu vagonu", "v2": "2. yolcu vagonu", "valiz": "Valiz vagonu", "personel": "Mutfak vagonu", "depo": "Depo vagonu",
-		"vip": "VIP salonu", "bar": "Bar vagonu", "yuk": "Yük vagonu"}
-const WEIGHT_MORE := {"tender": 4, "zirh": 6, "yatak": 8}      # trene ağırlık ekleyen yükseltmeler
+		"vip": "VIP salonu", "bar": "Bar vagonu", "yuk": "Yük vagonu", "otel": "Otel vagonu"}
+const WEIGHT_MORE := {"tender": 4, "zirh": 6, "yatak": 7, "ust1": 6, "ust2": 6}      # trene ağırlık ekleyen yükseltmeler
 ## Sigortaların çektiği elektrik.
-const KW := {"fener": 3, "silecek": 1, "kabin": 2, "v1": 3, "v2": 3, "valiz": 1, "personel": 4, "depo": 1, "v3": 5, "v4": 5}
-const KW_MORE := {"buzdolabi": 2, "doner": 1, "yatak": 2}      # sonradan takılanlar
-const KW_AT := {"buzdolabi": "personel", "doner": "personel", "yatak": "v3"}      # hangi sigortaya bağlılar
-const WAGON_FUSES := ["v1", "v2", "valiz", "personel", "depo", "v3", "v4"]
+const KW := {"fener": 3, "silecek": 1, "kabin": 2, "v1": 3, "v2": 3, "valiz": 1, "personel": 4, "depo": 1, "v3": 5, "v4": 5, "v5": 2}
+const KW_MORE := {"buzdolabi": 2, "doner": 1, "yatak": 2, "ust1": 1, "ust2": 1}      # sonradan takılanlar
+const KW_AT := {"buzdolabi": "personel", "doner": "personel", "yatak": "v5", "ust1": "v1", "ust2": "v2"}      # hangi sigortaya bağlılar
+const WAGON_FUSES := ["v1", "v2", "valiz", "personel", "depo", "v3", "v4", "v5"]
 
 
 static func _more(owned: Array, table: Dictionary) -> int:
@@ -53,8 +53,9 @@ static func weights(owned: Array, wagons: Array, cargo: int) -> Array:
 		list.append([NAME[id], WEIGHT[id]])
 	if owned.has("zirh"):
 		list.append(["Çelik levhalar", WEIGHT_MORE["zirh"]])
-	if owned.has("yatak"):
-		list.append(["Yataklı kat", WEIGHT_MORE["yatak"]])
+	for id: String in ["ust1", "ust2", "yatak"]:
+		if owned.has(id):
+			list.append([{"ust1": "1. vagonun üst katı", "ust2": "2. vagonun üst katı", "yatak": "Otelin ikinci katı"}[id], WEIGHT_MORE[id]])
 	if cargo > 0:
 		list.append(["Yük", cargo])
 	return list

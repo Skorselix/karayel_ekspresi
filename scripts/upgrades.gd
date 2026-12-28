@@ -13,6 +13,7 @@ const CATALOGUE := [
 		["disli", "Buhar Makinesi", "Motor", [
 			["ikiz", "İkiz silindir", "İkinci silindir çifti.", 45, ["kazan"]],
 			["dingil", "Ağır çeker dingil", "Büyük tekerler, uzun kollar.", 60, ["ikiz"]],
+			["kompund", "Kompund makine", "Buharı iki kez kullanan dev silindirler.", 75, ["dingil"]],
 		]],
 		["dur", "Fren Tertibatı", "Fren", [
 			["fren", "Westinghouse havalı fren", "%40 kısa yolda durur.", 30, []],
@@ -23,17 +24,21 @@ const CATALOGUE := [
 		]],
 	]],
 	["vagon", "Vagonlar", "Yeni vagonlar ve zırh", Color(0.1, 0.25, 0.4), [
-		["sapka", "Zenginler", "VIP ve yatak", [
-			["yatak", "Yataklı kat", "Salonun üstüne altı paralı yatak.", 80, ["vip", "camasir"]],
+		["sapka", "Zenginler", "VIP ve bar", [
 			["vip", "VIP salonu", "Zenginler biner, pahalı ister, bahşiş verir.", 90, []],
-		]],
-		["kokteyl", "Eğlence", "Bar", [
 			["bar", "Bar vagonu", "Zenginlere içki ve kokteyl.", 75, ["vip"]],
 		]],
-		["koli", "Hamule", "Yük", [
-			["yuk", "Yük vagonu", "Duraklarda paralı teslimat alırsın.", 35, []],
+		["otel", "Karayel Otel", "Emanet ve odalar", [
+			["otel", "Otel vagonu", "Resepsiyon ve kilitli dolaplar: zenginlerin valizleri.", 55, ["vip"]],
+			["yatak", "Otel vagonu ikinci kat", "Üç oda, ortak banyo, oda servisi, yük asansörü.", 80, ["otel", "camasir", "belge"]],
 		]],
-		["kalkan", "Zırh", "Koruma", [
+		["belge", "İki Kat Ruhsatı", "Üst kat izni ve üst katlar", [
+			["belge", "İki katlı tren işletme belgesi", "Devlet Demiryolları onaylı. Bu olmadan üst kat takılmaz.", 50, []],
+			["ust1", "1. vagona ikinci kat", "Yolcu vagonunun üstüne 16 koltuk.", 60, ["belge"]],
+			["ust2", "2. vagona ikinci kat", "Yolcu vagonunun üstüne 16 koltuk.", 65, ["belge"]],
+		]],
+		["koli", "Hamule ve Zırh", "Yük, koruma", [
+			["yuk", "Yük vagonu", "Duraklarda paralı teslimat alırsın.", 35, []],
 			["zirh", "Çelik levhalar", "Pusuda camlar ve yolcular yarı yarıya az vurulur.", 35, []],
 		]],
 	]],
@@ -58,13 +63,13 @@ const CATALOGUE := [
 			["raf", "Geniş raflar", "Depoda, dolapta ve barda her maldan yarısı kadar daha fazla durur.", 25, []],
 		]],
 		["sepet", "Çamaşırhane", "Temizlik", [
-			["camasir", "Çamaşır makinesi", "Kirli çarşafları depoda yıkarsın.", 25, []],
+			["camasir", "Çamaşır makinesi", "Otelin kirli çarşafları depoda yıkanır.", 25, []],
 		]],
 	]],
 ]
-const WAGONS := ["vip", "bar", "yuk"]      # trene takılış sırası
-const CRANED := ["vip", "bar", "yuk", "yatak"]      # vinçle gelenler
-const WAGON_NAME := {"vip": "VIP salonu", "bar": "bar vagonu", "yuk": "yük vagonu"}
+const WAGONS := ["vip", "bar", "yuk", "otel"]      # trene takılış sırası
+const CRANED := ["vip", "bar", "yuk", "otel", "yatak", "ust1", "ust2"]      # vinçle gelenler
+const WAGON_NAME := {"vip": "VIP salonu", "bar": "bar vagonu", "yuk": "yük vagonu", "otel": "otel vagonu"}
 
 
 static func info(id: String) -> Array:

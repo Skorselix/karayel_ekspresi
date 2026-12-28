@@ -10,7 +10,6 @@ const ITEMS := {
 	"simit": {"name": "Simit", "low": "simit", "price": 6, "cook": 12.0, "doing": "simit pişiyor", "pot": "simit"},
 	"tost": {"name": "Tost", "low": "tost", "price": 10, "cook": 6.0, "doing": "tost kızarıyor", "pot": "tost"},
 	"su": {"name": "Su", "low": "su", "price": 1},
-	"yatak": {"name": "Yatak", "low": "yatak", "price": 8},      # VIP: üst kattaki yataklar (beds.gd)
 	"gazete": {"name": "Gazete", "low": "gazete", "price": 2},
 	"battaniye": {"name": "Battaniye", "low": "battaniye", "price": 5},
 	"yastik": {"name": "Yastık", "low": "yastık", "price": 4},
@@ -46,6 +45,9 @@ const ITEMS := {
 	"s_vermut": {"name": "Vermut şişesi", "low": "vermut"},
 	"s_sampanya": {"name": "Şampanya şişesi", "low": "şampanya"},
 	"s_limon": {"name": "Limon", "low": "limon"},
+	"ordek": {"name": "Fırında ördek", "low": "fırında ördek", "price": 18, "cook": 14.0, "doing": "ördek kızarıyor", "pot": "ordek_ham"},
+	"ham_ordek": {"name": "Çiğ ördek", "low": "çiğ ördek"},
+	"k_sarap": {"name": "Kırmızı şarap", "low": "kırmızı şarap", "price": 9},
 	"ham_kofte": {"name": "Köfte", "low": "köfte"},
 	"ekmek": {"name": "Hamburger ekmeği", "low": "hamburger ekmeği"},
 	"tahta": {"name": "Tahta", "low": "tahta"},
@@ -66,19 +68,21 @@ const SHELVES := [
 	["ham_tost", 6, 5],      # buzdolabı alınana kadar tel dolapta (en çok TOST_SMALL)
 	# Bundan sonrası Cer Atölyesi'nden alınan şeylerle açılır (NEEDS)
 	["ham_kofte", 6, 4], ["ham_doner", 3, 2], ["ham_kebap", 6, 4], ["ham_sutlac", 5, 3], ["havyar", 4, 2],      # buzdolabında
+	["ham_ordek", 4, 3], ["k_sarap", 6, 4],      # otelin odaları için: depodaki kiler
 	["ham_kuru", 5, 3], ["cikolata", 5, 3], ["puro", 5, 3],
 	["s_raki", 6, 4], ["s_konyak", 6, 4], ["s_viski", 6, 4], ["s_cin", 6, 4], ["s_vermut", 6, 4], ["s_sampanya", 6, 3], ["s_limon", 6, 4],      # bar vagonunda
 ]
 const TOST_SMALL := 3
 ## Elektrik kesilince bozulanlar: personel vagonundaki dolapta durur.
 const COLD := ["ham_tost", "ham_kofte", "ham_doner", "ham_kebap", "ham_sutlac", "havyar"]
-const DEPOT_MORE := ["ham_kuru", "cikolata", "puro"]      # depo vagonundaki ek kasalar
+const DEPOT_MORE := ["ham_kuru", "cikolata", "puro", "ham_ordek", "k_sarap"]      # depo vagonundaki ek kasalar
 ## Bir malın satılması için gereken yükseltmeler: her satırdan biri bulunmalı (upgrades.gd).
 const NEEDS := {
 	"ham_kofte": [["izgara"]], "kofte": [["izgara"]], "hamburger": [["izgara"]], "ekmek": [["izgara", "doner"]],
 	"ham_doner": [["doner"]], "doner": [["doner"]], "ham_kebap": [["kebap"]], "kebap": [["kebap"]],
 	"ham_kuru": [["tatli"]], "kuru": [["tatli"]], "baklava": [["tatli"]],
 	"ham_sutlac": [["tatli"], ["buzdolabi"]], "sutlac": [["tatli"], ["buzdolabi"]],
+	"ham_ordek": [["yatak"]], "ordek": [["yatak"]], "k_sarap": [["yatak"]],
 	"havyar": [["vip"], ["buzdolabi"]], "cikolata": [["vip"]], "puro": [["vip"]],
 	"s_raki": [["bar"]], "s_konyak": [["bar"]], "s_viski": [["bar"]], "s_cin": [["bar"]], "s_vermut": [["bar"]], "s_sampanya": [["bar"]], "s_limon": [["bar"]],
 	"k_raki": [["bar"]], "k_konyak": [["bar"]], "k_sampanya": [["bar"]], "k_martini": [["bar"]], "k_manhattan": [["bar"]], "k_cinfiz": [["bar"]], "k_kokteyl": [["bar"]],
@@ -98,7 +102,7 @@ const LIQUID := {"s_raki": Color(0.9, 0.93, 0.95), "su": Color(0.6, 0.8, 0.95), 
 ## Peron deposundaki alış fiyatı (kuruş, tanesi). Trenin kasasından ödenir.
 const COST := {"ham_cay": 1, "ham_kahve": 1, "ham_simit": 1, "ham_tost": 2, "ham_kofte": 2, "ekmek": 1, "su": 1, "gazete": 1,
 		"battaniye": 2, "yastik": 2, "civata": 1, "ampul": 2, "parca": 2, "ilkyardim": 2, "sarjor": 2, "tahta": 1,
-		"ham_doner": 4, "ham_kebap": 3, "ham_kuru": 2, "ham_sutlac": 1, "havyar": 6, "cikolata": 3, "puro": 3,
+		"ham_doner": 4, "ham_kebap": 3, "ham_kuru": 2, "ham_sutlac": 1, "havyar": 6, "ham_ordek": 5, "k_sarap": 3, "cikolata": 3, "puro": 3,
 		"s_raki": 2, "s_konyak": 3, "s_viski": 3, "s_cin": 2, "s_vermut": 2, "s_sampanya": 5, "s_limon": 1}
 ## Alet cebine girenler: bir alışta kaç tane alınır, cepte en çok kaç durur.
 const POCKET := {"civata": 4, "ampul": 1, "parca": 2, "ilkyardim": 2, "sarjor": 3, "tahta": 3}
@@ -116,11 +120,11 @@ static func cap(id: String) -> int:
 const SOLD := ["cay", "cay", "kahve", "kahve", "simit", "simit", "tost", "tost", "su", "gazete", "battaniye", "yastik",
 		"hamburger", "hamburger", "kofte", "doner", "doner", "kebap", "kebap", "baklava", "sutlac"]
 ## Zenginlerin (VIP ve bar) istedikleri. Yemeğe RICH_PRICE kat öderler.
-const SOLD_RICH := ["havyar", "havyar", "cikolata", "puro", "kahve", "kebap", "baklava", "doner", "hamburger", "sutlac",
+const SOLD_RICH := ["havyar", "havyar", "ordek", "k_sarap", "cikolata", "puro", "kahve", "kebap", "baklava", "doner", "hamburger", "sutlac",
 		"k_raki", "k_konyak", "k_sampanya", "k_martini", "k_manhattan", "k_cinfiz", "k_kokteyl"]
 const RICH_PRICE := 1.5
 ## Tepsiye konmaz, eline verilir (gerisini tepsisinden yer, sonra çöpü kalır).
-const BY_HAND := ["gazete", "battaniye", "yastik", "puro", "yatak"]
+const BY_HAND := ["gazete", "battaniye", "yastik", "puro"]
 
 
 ## Mal nerede durur: "dolap" (buzdolabı), "bar", "depo".
@@ -143,7 +147,7 @@ static func raw(id: String) -> String:
 
 static func price(id: String, rich: bool) -> int:
 	var base: int = ITEMS[id]["price"]
-	return base if not rich or ITEMS[id].has("drink") or id in ["havyar", "cikolata", "puro"] else roundi(base * RICH_PRICE)
+	return base if not rich or ITEMS[id].has("drink") or id in ["havyar", "cikolata", "puro", "k_sarap"] else roundi(base * RICH_PRICE)
 
 
 static func _bun_top(n: Node3D, y: float, off: Vector3 = Vector3.ZERO) -> void:
@@ -370,6 +374,26 @@ static func make(parent: Node, id: String, pos: Vector3) -> Node3D:
 			for i in 14:
 				var a := i * 2.4
 				U.sphere(n, 0.014, Vector3(cos(a) * 0.012 * sqrt(i), 0.05, sin(a) * 0.012 * sqrt(i)), U.mat(Color(0.03, 0.035, 0.05), 0.15, 0.3))
+		"ham_ordek", "ordek_ham", "ordek":
+			var skin := U.mat(Color(0.93, 0.8, 0.68) if id != "ordek" else Color(0.55, 0.26, 0.08), 0.5 if id != "ordek" else 0.25)
+			U.cyl(n, 0.115, 0.012, Vector3(0, 0.006, 0), white if id == "ordek" else U.mat(Color(0.35, 0.35, 0.38), 0.4, 0.7), Vector3.ZERO, -1.0, 18)
+			U.sphere(n, 0.062, Vector3(0, 0.058, 0), skin).scale = Vector3(1.35, 0.85, 1.0)
+			for z: float in [-0.05, 0.05]:
+				U.sphere(n, 0.028, Vector3(0.05, 0.05, z), skin).scale = Vector3(1.5, 0.9, 0.9)
+				U.cyl(n, 0.008, 0.05, Vector3(0.105, 0.06, z * 0.8), U.mat(Color(0.93, 0.88, 0.75), 0.7), Vector3(0, 0, PI / 2 - 0.3), -1.0, 6)
+				U.sphere(n, 0.03, Vector3(-0.01, 0.065, z * 1.15), skin).scale = Vector3(1.3, 0.5, 0.5)
+			if id == "ordek":
+				for i in 5:
+					U.sphere(n, 0.013, Vector3(0.085 * cos(i * 1.25 + 0.6), 0.02, 0.085 * sin(i * 1.25 + 0.6)), U.mat([Color(0.9, 0.5, 0.1), Color(0.25, 0.5, 0.15)][i % 2], 0.6))
+		"k_sarap":
+			var red := U.mat(Color(0.25, 0.02, 0.05), 0.1, 0.2)
+			U.cyl(n, 0.036, 0.13, Vector3(-0.045, 0.065, 0), U.mat(Color(0.06, 0.12, 0.07), 0.12, 0.2), Vector3.ZERO, -1.0, 14)
+			U.cyl(n, 0.036, 0.04, Vector3(-0.045, 0.15, 0), U.mat(Color(0.06, 0.12, 0.07), 0.12, 0.2), Vector3.ZERO, 0.013, 14)
+			U.cyl(n, 0.013, 0.07, Vector3(-0.045, 0.2, 0), U.mat(Color(0.4, 0.05, 0.08), 0.4), Vector3.ZERO, -1.0, 8)
+			U.cyl(n, 0.038, 0.05, Vector3(-0.045, 0.07, 0), U.mat(Color(0.93, 0.88, 0.72), 0.8), Vector3.ZERO, -1.0, 14)
+			U.cyl(n, 0.026, 0.005, Vector3(0.05, 0.003, 0), white, Vector3.ZERO, -1.0, 12)
+			U.cyl(n, 0.004, 0.06, Vector3(0.05, 0.035, 0), white, Vector3.ZERO, -1.0, 6)
+			U.cyl(n, 0.014, 0.05, Vector3(0.05, 0.09, 0), red, Vector3.ZERO, 0.03, 14)
 		"cikolata":
 			U.box(n, Vector3(0.2, 0.035, 0.15), Vector3(0, 0.018, 0), U.mat(Color(0.5, 0.06, 0.1), 0.4))
 			U.box(n, Vector3(0.205, 0.037, 0.018), Vector3(0, 0.019, 0), U.mat(Color(0.88, 0.68, 0.25), 0.3, 0.8))

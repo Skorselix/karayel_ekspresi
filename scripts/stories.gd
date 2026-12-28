@@ -373,7 +373,7 @@ func _free_person(kind: String, alone: bool = false):
 	var fit: Array = []
 	for seat: Dictionary in train.seats:
 		var p = seat["person"]
-		if p == null or not p.is_seated() or not p.status in ["new", "ok"] or p.rich or not p.order.is_empty() or p.eating or p.armed_now or p == day.murder.killer:
+		if p == null or not p.is_seated() or p.high() or not p.status in ["new", "ok"] or p.rich or not p.order.is_empty() or p.eating or p.armed_now or p == day.murder.killer:
 			continue
 		if p.papers["problem"] != "" or p.papers["inside"] != "" or p.papers.has("wanted") or p.papers.has("bribe") or p.papers.has("story"):
 			continue

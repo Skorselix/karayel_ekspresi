@@ -44,11 +44,26 @@ func sync_rooms() -> void:
 		show_room(i)
 
 
-func room_of(car: Node3D) -> int:
+## Yolcunun gideceği tuvalet: kendi vagonundaki; otelde kalan üst kattaki ortak banyoya gider.
+func room_of(seat: Dictionary) -> int:
 	for i in train.wcs.size():
-		if train.wcs[i]["car"] == car:
+		if train.wcs[i]["car"] == seat["car"] and train.wcs[i].has("up") == seat.has("room"):
 			return i
 	return -1
+
+
+## Koltuktan tuvaletin içine yol.
+func _route(seat: Dictionary, i: int) -> Array:
+	var spot: Vector3 = train.wcs[i]["inside"]
+	var path: Array
+	if seat.has("room"):
+		path = seat["way"].duplicate()
+		path.append(Vector3((path[-1] as Vector3).x, spot.y, float(train.wcs[i]["door"]["closed"].z)))
+	else:
+		path = train.path_down(seat)
+		path.append(Vector3(0, spot.y, spot.z))
+	path.append(spot)
+	return path
 
 
 ## Bu tuvalet neden çalışmıyor? "" ise çalışıyor.
@@ -69,7 +84,7 @@ func why_shut(i: int) -> String:
 
 func _can_go(p) -> bool:
 	return p != null and p.is_seated() and p.status in ["new", "ok"] and p.order.is_empty() and not p.eating and not p.duck_goal and not p.facing_player \
-			and not p.armed_now and not p.hands_up and not p.papers.has("story") and p.bunk < 0 and p.get_meta("wc", -1) != day.leg and p != day.murder.killer and room_of(p.seat["car"]) >= 0
+			and not p.armed_now and not p.hands_up and not p.papers.has("story") and p.bunk < 0 and p.get_meta("wc", -1) != day.leg and p != day.murder.killer and room_of(p.seat) >= 0
 
 
 func _pick() -> void:
@@ -81,7 +96,7 @@ func _pick() -> void:
 		return
 	var p = list.pick_random()
 	p.set_meta("wc", day.leg)
-	var i := room_of(p.seat["car"])
+	var i := room_of(p.seat)
 	if why_shut(i) == "" and rooms[i]["person"] == null:
 		_send(p, i)
 	elif pressed.size() < PRESSED_MOST:
@@ -92,17 +107,14 @@ func _pick() -> void:
 ## Koltuktan tuvalete: vagonun kendi eksenleriyle.
 func _send(p, i: int) -> void:
 	var room: Dictionary = rooms[i]
-	var spot: Vector3 = train.wcs[i]["inside"]
 	room["person"] = p
 	room["state"] = "gidiyor"
 	room["left"] = 40.0
 	p.urge = false
 	p.bunk = 100 + i
 	var from: Vector3 = p.seat["pos"]
-	var path: Array = train.path_down(p.seat)
-	path.append_array([Vector3(0, Builder.FLOOR, spot.z), Vector3(spot.x, Builder.FLOOR, spot.z)])
 	p.position = from
-	p.walk(path, 1.9, _inside.bind(i, p))
+	p.walk(_route(p.seat, i), 1.9, _inside.bind(i, p))
 
 
 func _inside(i: int, p) -> void:
@@ -123,9 +135,11 @@ func _leave(i: int) -> void:
 	if room["uses"] >= room["limit"]:
 		room["dirty"] = true
 		show_room(i)
-	var spot: Vector3 = train.wcs[i]["inside"]
-	var path: Array = [Vector3(spot.x, Builder.FLOOR, spot.z), Vector3(0, Builder.FLOOR, spot.z)]
-	path.append_array(train.path_up(p.seat))
+	if train.wcs[i].has("up") and _rng.randf() < 0.5 and day.water.why_dry("dus") == "":      # duş da aldı
+		day.water.use("dus")
+	var path: Array = _route(p.seat, i)
+	path.reverse()
+	path.append(p.seat["pos"])
 	p.walk(path, 1.8, _seated.bind(i, p))
 
 
@@ -164,7 +178,7 @@ func _update_pressed(delta: float) -> void:
 				p.urge = false
 			pressed.erase(entry)
 			continue
-		var i := room_of(p.seat["car"])
+		var i := room_of(p.seat)
 		if rooms[i]["person"] == null and why_shut(i) == "":
 			pressed.erase(entry)
 			_send(p, i)
@@ -180,7 +194,7 @@ func _update_pressed(delta: float) -> void:
 			p.urge = false
 			if _rng.randf() < 0.6:
 				day.fine(FINE_BURST, "Bir yolcu altına kaçırdı (%s). Paspasla sil." % train.car_title(p.seat["car_no"]))
-				add_spot(train.cars[_car_index(p.seat["car"])]["tag"], Vector2(0.1 * signf(p.seat["pos"].x), p.seat["pos"].z - 0.35), "cis", p.seat["pos"].y > 2.0)
+				add_spot(train.cars[_car_index(p.seat["car"])]["tag"], Vector2(0.1 * signf(p.seat["pos"].x), p.seat["pos"].z - 0.35), "cis", p.high())
 
 
 func _car_index(node: Node3D) -> int:
@@ -347,7 +361,7 @@ func update(delta: float) -> void:
 				_seated(i, p)
 				p.stop()
 				p.position = p.seat["pos"]
-		var near: bool = absf(p.position.z - train.wcs[i]["inside"].z) < 0.9 and absf(p.position.y - Builder.FLOOR) < 0.5
+		var near: bool = absf(p.position.z - train.wcs[i]["inside"].z) < 0.9 and absf(p.position.y - train.wcs[i]["inside"].y) < 0.5
 		if near and room["state"] != "icerde":
 			train.wcs[i]["door"]["pass"] = true
 		elif room["state"] == "icerde":

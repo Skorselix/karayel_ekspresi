@@ -1134,7 +1134,7 @@ static func make(what: String) -> Game:
 			g.hard = part[2] == "1"
 		"pisir":      # yemek hazırlığı
 			g = load("res://scripts/cook_games.gd").make(part[2])
-		"wc", "sil":
+		"wc", "sil", "radyo", "musluk":
 			g = load("res://scripts/clean_games.gd").make(part[0])
 		"camasir":
 			g = Wash.new()

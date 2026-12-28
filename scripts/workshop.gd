@@ -5,6 +5,7 @@ extends Node3D
 const U = preload("res://scripts/util.gd")
 const Passenger = preload("res://scripts/passenger.gd")
 const Builder = preload("res://scripts/train_builder.gd")
+const Floors = preload("res://scripts/floors.gd")
 const Upgrades = preload("res://scripts/upgrades.gd")
 const Sfx = preload("res://scripts/sfx.gd")
 const Crane = preload("res://scripts/crane.gd")
@@ -339,7 +340,7 @@ func _build_shop() -> void:
 	U.label(_root, "YÜKSELTME VE YENİ VAGON", DESK + Vector3(0, 0.6, 0.42), 0.0042, Vector3.ZERO, Color(1.0, 0.86, 0.45))
 	U.box(_root, Vector3(3.2, 1.5, 0.06), Vector3(13.4, Y + 2.2, -5.18), wood)
 	U.box(_root, Vector3(3.0, 1.3, 0.08), Vector3(13.4, Y + 2.2, -5.19), U.mat(Color(0.05, 0.1, 0.08), 0.95))
-	U.label(_root, "HAYDARPAŞA CER ATÖLYESİ\nMutfak  •  Lokomotif  •  Vagon\nVIP salonu ve bar vagonu", Vector3(13.4, Y + 2.2, -5.25), 0.0055, Vector3(0, PI, 0), Color(0.9, 0.93, 0.88))
+	U.label(_root, "HAYDARPAŞA CER ATÖLYESİ\nMutfak  •  Lokomotif  •  Vagon\nVIP, bar, otel ve üst katlar", Vector3(13.4, Y + 2.2, -5.25), 0.0055, Vector3(0, PI, 0), Color(0.9, 0.93, 0.88))
 	# Tamirdeki kazan
 	var boiler := Vector3(16.4, Y, -13.2)
 	U.cyl(_root, 0.95, 4.2, boiler + Vector3(0, 1.5, 0), U.mat(Color(0.32, 0.15, 0.1), 0.7, 0.4), Vector3(PI / 2, 0, 0), -1.0, 26)
@@ -415,8 +416,13 @@ func buy(id: String, player) -> void:
 	var item := Upgrades.info(id)
 	day.pay_cash(int(item[3]), str(item[1]))
 	day.state.owned.append(id)
-	queue.append(id)
 	train._snd_clack.play()
+	if id == "belge":      # kâğıt iş: hemen geçerli
+		train.add_upgrade(id)
+		day.orders._ding.play()
+		day.announce("%s alındı: kasadan %d kr. Artık vagonların üstüne ikinci kat koyabilirsin." % [item[1], item[3]], 6.0)
+		return
+	queue.append(id)
 	day.announce("%s alındı: kasadan %d kr. %s" % [item[1], item[3], "Vinç getiriyor!" if id in Upgrades.CRANED else "Ustalar yola çıktı."], 5.0)
 
 
@@ -561,12 +567,12 @@ func update(delta: float) -> void:
 						train.yard = false
 						day.kitchen.move_fire()
 						day.announce("Vagonlar yerinde! Şimdi değişen %d kavramanın cıvatalarını sık." % new_links(job["from"], job["order"]).size(), 8.0)
-				elif job["t"] >= T_END and job["id"] == "yatak":
+				elif job["t"] >= T_END and Floors.DECK_ON.has(job["id"]):
+					var id: String = job["id"]
 					job = {}
-					train.deck_hang = null
-					train.add_upgrade("yatak")
+					train.add_upgrade(id)
 					day._bell.play()
-					day.announce("Yataklı kat VIP salonunun üstüne oturdu! Salonun arkasındaki merdivenden çık.", 7.0)
+					day.announce("%s yerine oturdu! Döner merdivenden çık." % Upgrades.info(id)[1], 7.0)
 				elif job["t"] >= T_END:
 					job["state"] = "bolts"
 					day.announce("Vagon indi! Kavramasını sıkıştır: trenin en arkasında 4 cıvata.", 8.0)
@@ -590,7 +596,7 @@ func loose() -> Array:
 func _joined(id: String) -> void:
 	job = {}
 	train.add_upgrade(id)
-	train.give_starters([] if id == "yuk" else ["havyar", "cikolata", "puro"] if id == "vip" else ["s_raki", "s_konyak", "s_viski", "s_cin", "s_vermut", "s_sampanya", "s_limon"])
+	train.give_starters([] if id in ["yuk", "otel"] else ["havyar", "cikolata", "puro"] if id == "vip" else ["s_raki", "s_konyak", "s_viski", "s_cin", "s_vermut", "s_sampanya", "s_limon"])
 	train.refresh_kit()
 	train.jolt(0.2)
 	day._bell.play()
@@ -620,7 +626,7 @@ func show_all(delta: float) -> void:
 	if state == "crane":
 		_resting = false
 		crane.work(true)
-		if job["id"] == "yatak":
+		if Floors.DECK_ON.has(job["id"]):
 			_run_deck(job["t"])
 		elif job["id"] == "duzen":
 			_run_order(job["t"])
@@ -636,9 +642,9 @@ func show_all(delta: float) -> void:
 		crane.work(false, state == "bolts")
 
 
-## Yataklı kat yan hattan kaldırılır, VIP salonunun üstüne iner.
+## İkinci kat yan hattan kaldırılır, vagonun üstüne iner.
 func _run_deck(t: float) -> void:
-	var index: int = train.cars.find(train.car_of("vip"))
+	var index: int = train.index_of(Floors.DECK_ON[job["id"]])
 	if index < 0:
 		return
 	var down := -Builder.DECK + 0.1      # yan hattaki arabanın üstünde
@@ -664,7 +670,7 @@ func _run_deck(t: float) -> void:
 		_landed = true
 		train._snd_clack.play()
 		train.jolt(0.3)
-	train.hang_deck(Vector3(x, y, z))
+	train.hang_deck(job["id"], Vector3(x, y, z))
 
 
 func _run_crane(t: float) -> void:
@@ -727,7 +733,7 @@ func order_why() -> String:
 	if day.depot.busy or not day.freight.lift.is_empty():
 		return "Yükleme bitsin, sonra."
 	for p in day.players:
-		if p.on_ground or p.up or (not p.on_platform() and p.pos.y > 7.9):
+		if p.on_ground or p.up or not p.stair.is_empty() or (not p.on_platform() and p.pos.y > 7.9):
 			return "Vagonlarda ya da ray kenarında kimse kalmasın."
 	return ""
 
@@ -807,7 +813,7 @@ func _run_order(t: float) -> void:
 	for k in list.size():
 		var car: Dictionary = train.car_tagged(list[k])
 		var back := float(old[list[k]]) - float(new[list[k]])
-		var tall: bool = list[k] == "vip" and day.state.owned.has("yatak")
+		var tall: bool = train.tall(list[k])
 		var lift := 3.6 if tall else 4.3
 		var out := clampf(t / each - k, 0.0, 1.0)
 		var into := clampf((t - half - SLIDE_TIME) / each - k, 0.0, 1.0)

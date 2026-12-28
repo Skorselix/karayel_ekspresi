@@ -20,7 +20,6 @@ signal message(text: String)
 signal expired(item: String)
 
 var train
-var beds                       # beds.gd: yataklı kat
 var day
 var list: Array = []           # {person, item, time, label}
 var meals: Array = []          # tepsisinden yiyenler [yolcu, koltuk sırası, kalan sn]
@@ -68,7 +67,7 @@ func create_order(item: String = "") -> Dictionary:
 	var candidates: Array = []
 	for seat in train.seats:
 		var person = seat["person"]
-		if person != null and person.status in ["new", "ok"] and person.is_seated() and not person.papers.has("story") and person.order.is_empty() and not person.duck_goal and not person.eating and not person.armed_now and not person.urge:
+		if person != null and person.status in ["new", "ok"] and person.is_seated() and not person.papers.has("story") and person.order.is_empty() and not person.duck_goal and not person.eating and not person.armed_now and not person.urge and not seat.has("room"):
 			candidates.append(person)
 			if person.rich:      # zenginler daha sık ister
 				candidates.append(person)
@@ -81,16 +80,13 @@ func create_order(item: String = "") -> Dictionary:
 		return {}
 	var chosen = candidates.pick_random()
 	if item == "":
-		if beds != null and beds.wants(chosen):
-			item = "yatak"
-	if item == "":
 		var menu: Array = (Goods.SOLD_RICH if chosen.rich else Goods.SOLD).filter(func(id): return train.unlocked(id))
 		item = menu.pick_random()
 	var place: int = train.seats.find(chosen.seat)
 	var messy: bool = train.trays.get(place, ["", ""])[0] == "trash"
 	if messy and not item in Goods.BY_HAND:
 		return {}      # önündeki çöp toplanmadan yemek istemez
-	if not messy and item != "yatak":      # sipariş veren önündeki tepsiyi açar
+	if not messy:      # sipariş veren önündeki tepsiyi açar
 		train.set_tray(place, "open")
 	var order := {"person": chosen, "item": item, "time": patience * (1.3 if train.has("koltuk") else 1.0), "age": 0.0}
 	chosen.show_want(item, order["time"])
@@ -148,7 +144,7 @@ func deliver(order: Dictionary) -> Array:
 	var person = order["person"]
 	var place: int = train.seats.find(person.seat)
 	_remove(order)
-	if place >= 0 and order["item"] != "yatak" and train.trays.get(place, ["", ""])[0] != "trash":
+	if place >= 0 and train.trays.get(place, ["", ""])[0] != "trash":
 		train.set_tray(place, "food", order["item"])
 		if order["item"] in Goods.BY_HAND:      # gazeteyi, battaniyeyi birazdan alır
 			meals.append([person, place, TAKE_TIME])

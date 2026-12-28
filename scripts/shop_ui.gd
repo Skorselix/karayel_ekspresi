@@ -113,7 +113,7 @@ func apply() -> void:
 
 const LOOK := {"v1": [Color(0.5, 0.1, 0.1), "Yolcular"], "v2": [Color(0.1, 0.32, 0.24), "Yolcular"], "valiz": [Color(0.3, 0.34, 0.2), "Valizler"],
 		"personel": [Color(0.42, 0.3, 0.16), "Mutfak"], "depo": [Color(0.36, 0.22, 0.12), "Mal, kömür, çöp"], "vip": [Color(0.32, 0.07, 0.13), "Zenginler"],
-		"bar": [Color(0.12, 0.2, 0.34), "İçkiler"], "yuk": [Color(0.27, 0.29, 0.3), "Teslimatlar"]}
+		"bar": [Color(0.12, 0.2, 0.34), "İçkiler"], "yuk": [Color(0.27, 0.29, 0.3), "Teslimatlar"], "otel": [Color(0.32, 0.12, 0.16), "Odalar"]}
 
 
 func _order_page() -> void:
@@ -141,9 +141,9 @@ func _order_page() -> void:
 		var tag: String = plan[i]
 		var went: bool = now[i] != tag
 		var card := UI.vbox(UI.panel(row, LOOK[tag][0], Color(1.0, 0.85, 0.35) if went else Color(0, 0, 0, 0.4), 8), 4)
-		card.custom_minimum_size = Vector2(102, 150)
+		card.custom_minimum_size = Vector2(96, 150)
 		UI.label(card, str(i + 1), 22, Color(1.0, 0.85, 0.35) if went else Color(1, 1, 1, 0.6), HORIZONTAL_ALIGNMENT_CENTER)
-		UI.label(card, {"v1": "1. vagon", "v2": "2. vagon", "valiz": "Valiz", "personel": "Personel", "depo": "Depo", "vip": "VIP", "bar": "Bar", "yuk": "Yük"}[tag], 18, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
+		UI.label(card, {"v1": "1. vagon", "v2": "2. vagon", "valiz": "Valiz", "personel": "Personel", "depo": "Depo", "vip": "VIP", "bar": "Bar", "yuk": "Yük", "otel": "Otel"}[tag], 18, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
 		var note := UI.label(card, LOOK[tag][1], 13, PALE, HORIZONTAL_ALIGNMENT_CENTER)
 		note.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		var arrows := UI.hbox(card, 6)
@@ -196,7 +196,7 @@ func _fill() -> void:
 	# Yeni alınanlar takılınca nasıl olacak?
 	var wagons: Array = Upgrades.WAGONS.filter(func(id): return owned.has(id))
 	var heavy := Loads.total(Loads.weights(owned, wagons, day.train.cargo.get("weight", 0)))
-	var need: int = Loads.KW.keys().reduce(func(sum, f): return sum + (Loads.kw(f, owned) if not f in ["v3", "v4"] or owned.has("vip" if f == "v3" else "bar") else 0), 0)
+	var need: int = Loads.KW.keys().reduce(func(sum, f): return sum + (Loads.kw(f, owned) if not f in ["v3", "v4", "v5"] or owned.has({"v3": "vip", "v4": "bar", "v5": "otel"}[f]) else 0), 0)
 	_state.text = "Tren %d ton, lokomotif %d ton çeker     Elektrik ihtiyacı %d kW, dinamo %d kW üretir" % [heavy, Loads.pull(owned), need, Loads.power(owned)]
 	_state.add_theme_color_override("font_color", Color(0.65, 0.95, 0.7) if heavy <= Loads.pull(owned) and need <= Loads.power(owned) else Color(1.0, 0.65, 0.45))
 	var state := "%s|%s|%s|%s" % [page, day.cash, owned, shut]

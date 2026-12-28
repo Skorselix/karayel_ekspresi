@@ -348,11 +348,15 @@ başlamadan ve sefer bitince çalışır; para trenin kasasından çıkar.
 | Kadife koltuklar | 30 | Siparişler %30 daha uzun bekler |
 | Çelik levhalar | 35 | Pusuda camlar ve yolcular yarı yarıya az vurulur |
 | Geniş raflar | 25 | Her maldan yarısı kadar fazla durur |
+| Kompund makine | 75 | +28 ton çekiş (ağır çeker dingil ister) |
 | VIP salonu | 90 | Zengin yolcular |
+| Otel vagonu | 55 | Resepsiyon ve kilitli dolaplar (VIP salonu ister) |
 | Bar vagonu | 75 | İçki ve kokteyl (VIP salonu ister) |
 | Yük vagonu | 35 | Duraklarda paralı teslimat |
 | Çamaşır makinesi | 25 | Kirli çarşafları depoda yıkarsın |
-| Yataklı kat | 80 | VIP salonunun üstüne altı yatak (VIP salonu ve çamaşır makinesi ister) |
+| İki katlı tren işletme belgesi | 50 | Devlet Demiryolları onaylı; bütün ikinci katlar bunu ister |
+| Otel vagonu ikinci kat | 80 | Üç oda, ortak banyo, oda servisi, yük asansörü (otel vagonu, çamaşır makinesi, belge ister) |
+| 1. / 2. vagona ikinci kat | 60 / 65 | On altışar koltuk (belge ister) |
 
 Ustalar trene gelir, takar, gider. **Yeni vagonu** yan hattan buharlı vinç getirip trenin arkasına indirir;
 sen gidip kavramanın **dört cıvatasını** sıkınca trene eklenir.
@@ -365,20 +369,37 @@ Sonra yeni bağlanan her kavramanın dört cıvatasını sık; hepsi sıkılmada
 
 ## VIP ve bar
 
-Zenginler silindir şapkalıdır, yalnız VIP salonuna ve bara oturur. Havyar, çikolata, puro, içki ve pahalı
+Zenginler silindir şapkalıdır, yalnız VIP salonuna, bara ve otel odalarına oturur. Havyar, çikolata, puro, içki ve pahalı
 yemekler ister; yemeğe bir buçuk kat öderler. Evrakları herkesinki gibi kontrol edilir.
 
 **Bar:** tezgâha bakıp **E**, içkiyi seç (istenenler işaretlidir). Şişeye basılı tut, çizgiye gelince bırak;
 taşırırsan baştan. Bazısını çalkalamak, bazısını kaşıkla karıştırmak gerekir. Şişeler peron deposundan alınır.
 
-## Yataklı kat
+## Karayel Otel
 
-Vinç, VIP salonunun üstüne ikinci bir kat koyar. Salonun arkasındaki **merdivene** bakıp **E** ile çıkar, inersin.
+**Emanet (zemin kat)**
 
-1. Yolda VIP yolcu "Yatak istiyorum!" der. Ona bakıp **E**: 12 kr kasaya girer, kendisi çıkıp yatar. Çabuk verirsen bahşiş de var.
-2. Bir buçuk dakika kadar uyur, durağa gelmeden kalkıp koltuğuna döner. Yatağı kirli kalır.
-3. Kirli yatağa **E**: çarşafı çıkar (elde en çok 4). Depodaki **çamaşır teknesinde** kolu çevirip yıka, merdaneden geçirip sık.
-4. Çarşafsız yatağa **E**: köşeleri ger, yastığı koy, battaniyeyi çek. Yatak yeniden satılır.
+1. Otel vagonu varsa VIP yolcular ve oda tutanlar önce oraya uğrar, valizini **resepsiyon masasının önüne** bırakır. Üstünde adı ve **bilet numarası** yazar.
+2. Valize **E**: içindeki paralar, takılar, saatler, çekler görünür. Mermer baş, eski sikke ve yazmanın **kaydı** olmalı:
+   kâğıdı yoksa ya da numarası sağdaki defterde yoksa kaçaktır. Eşyaya tıkla, **2** ile işaretle.
+3. Kaçaksa sahibinin yanına git, sor. Kimi rüşvet teklif eder, kimi inkâr eder; trenden indirebilirsin.
+4. Temizse **1**: valiz eline geçer. Masanın arkasında **aynı bilet numarası yazan dolaba** koy, kilitle. İstersen başka dolaba da koyabilirsin
+   ama sahibi biletindeki dolabı söyler.
+5. İnerken misafir masaya gelir, dolap numarasını söyler. Dolabı aç, valizi ver. Çabuk verirsen bahşiş (2 kr);
+   80 saniye bekletirsen ya da valiz yerde kaldıysa ceza.
+
+**Odalar (ikinci kat)**
+
+- Dolapların yanındaki **döner merdivenden** yürüyerek çıkılır. A101, A102, A103: geniş yatak, dolap, çalışma masası, radyo. Koridorun sonunda ortak **banyo** (tuvalet ve duş), başında hizmet dolabı var. Oda ücreti 12 kr.
+- Resepsiyondaki **telefon** çalınca aç. Misafir yemek ister, radyosunun bozulduğunu ya da banyonun su akıttığını söyler.
+- Yemek: tepsiyi **yük asansörüne** koy (**E**), merdivenden çık, yukarıdan al, odaya ver. Otelin merdiveninde tepsi taşınmaz.
+- Giden misafirin yatağı kirlidir: çarşafı çıkar, depodaki **çamaşır teknesinde** yıka, yatağı yap. Yapılmayan oda satılmaz.
+- OTEL sigortası kapalıysa asansör çalışmaz, telefon çalmaz.
+
+## İkinci katlar
+
+Bütün ikinci katlar önce **İki katlı tren işletme belgesi** ister. Vinç katı vagonun üstüne koyar. Yolcu vagonlarında merdiven,
+arkadaki hizmet dolabının yanındadır. Üst katın yolcusu da sipariş verir, tuvalete aşağı iner; vagonun sigortası iki katı birden besler.
 
 ## Valizler
 
@@ -464,13 +485,15 @@ Başlangıçtaki tren ikisinde de tam sınırdadır: 76 ton, 18 kW.
 
 | Alınan | Kattığı | İstediği |
 |---|---|---|
-| Kızdırıcılı kazan / İkiz silindir / Ağır çeker dingil | +18 / +22 / +26 ton çekiş | |
+| Kızdırıcılı kazan / İkiz silindir / Ağır çeker dingil / Kompund makine | +18 / +22 / +26 / +28 ton çekiş | |
 | Buharlı dinamo / Siemens dinamo | +8 / +12 kW | |
 | VIP salonu | | 18 ton, 5 kW |
+| Otel vagonu | | 14 ton, 2 kW |
 | Bar vagonu | | 16 ton, 5 kW |
 | Yük vagonu | | 8 ton ve yükü |
 | Buzdolabı / Döner tezgâhı | | 2 / 1 kW |
-| Yataklı kat | | 8 ton, 2 kW |
+| Otelin ikinci katı | | 7 ton, 2 kW |
+| Yolcu vagonunun ikinci katı (her biri) | | 6 ton, 1 kW |
 
 Eski kayıtta VIP, çelik levha, buzdolabı gibi şeyler varsa gereken lokomotif yükseltmeleri bir kez bedava gelir.
 
@@ -595,7 +618,6 @@ gidişatını oradan öğrenirsin.
   yalnız trenin kasasına girer. **Bahşişi yalnız VIP yolcu verir:** 20 sn içinde 4 kr, 40 sn'de 3, 60 sn'de 2, 90 sn'de 1. Siparişi bekleyen yolcunun evrakına da bakabilirsin.
 - **Tepsi:** bir şey isteyen yolcu, öndeki koltuğun sırtındaki tepsiyi açar. Tepsiye (ya da yolcuya) bakıp **E**
   ile koy; yolcu yere yatmışken de olur. Gazete, battaniye, yastık ve puro da tepsiye konur; yolcu birazdan alır, çöp bırakmaz.
-  Yalnız yatak yolcunun kendisine verilir.
 - **Süre:** yolcunun başının üstünde istediği şey, altında küçükçe kalan süre yazar. Tepsin 4 eşya alır.
 - **Karanlık vagon:** elektriği olmayan vagonda yolcu siparişini yiyemez, parasını da vermez. Tepside bekler; ışık gelince yer ve öder.
 - **Çöp:** yemeğini bitiren çöpünü tepside bırakır. **E** ile topla (en çok 8), depo vagonunun arkasındaki **büyük çöp
@@ -673,7 +695,7 @@ Oyun her günün **başında** kendiliğinden kaydedilir. Gün ortasında ya da 
 | Kömür tüketimi, tren gücü | `scripts/train.gd` en üstteki sabitler |
 | Sipariş sıklığı, sabrı, VIP bahşişi | `scripts/orders.gd` en üstteki sabitler |
 | Hikâye ve rüşvet metinleri, paraları | `scripts/tales.gd` (sıklığı `scripts/stories.gd`, askerler `scripts/outpost.gd`) |
-| Yatak: isteme ihtimali, uyku süresi | `scripts/beds.gd` en üstteki sabitler (ücreti `goods.gd`'de) |
+| Otel: oda ücreti, telefon sıklığı, bahşişler, cezalar | `scripts/hotel.gd` en üstteki sabitler |
 | Hattın uzunluğu, durak adları | `scripts/track.gd` en üstteki sabitler |
 
 Katalogdaki renkli simgeler Google Noto Emoji'dir (Apache 2.0).
