@@ -359,7 +359,7 @@ başlamadan ve sefer bitince çalışır; para trenin kasasından çıkar.
 | Yük vagonu | 35 | Duraklarda paralı teslimat |
 | Çamaşır makinesi | 25 | Kirli çarşafları depoda yıkarsın |
 | İki katlı tren işletme belgesi | 50 | Devlet Demiryolları onaylı; bütün ikinci katlar bunu ister |
-| Otel vagonu ikinci kat | 80 | Üç oda, ortak banyo, oda servisi, yük asansörü (otel vagonu, çamaşır makinesi, belge ister) |
+| Otel vagonu ikinci kat | 80 | Üç oda, ortak banyo, oda servisi, asansör (otel vagonu, çamaşır makinesi, belge ister) |
 | 1. / 2. vagona ikinci kat | 60 / 65 | On altışar koltuk (belge ister) |
 
 Ustalar trene gelir, takar, gider. **Yeni vagonu** yan hattan buharlı vinç getirip trenin arkasına indirir;
@@ -396,9 +396,13 @@ taşırırsan baştan. Bazısını çalkalamak, bazısını kaşıkla karıştı
 
 - Dolapların yanındaki **döner merdivenden** yürüyerek çıkılır. A101, A102, A103: geniş yatak, dolap, çalışma masası, radyo. Koridorun sonunda ortak **banyo** (tuvalet ve duş), başında hizmet dolabı var. Oda ücreti 12 kr.
 - Resepsiyondaki **telefon** çalınca aç. Misafir yemek ister, radyosunun bozulduğunu ya da banyonun su akıttığını söyler.
-- Yemek: tepsiyi **yük asansörüne** koy (**E**), merdivenden çık, yukarıdan al, odaya ver. Otelin merdiveninde tepsi taşınmaz.
+- Yemek: tepsiyle **asansöre bin** (**E**), odaya ver. Otelin merdiveninde tepsi taşınmaz.
+- **Asansör tek kişiliktir.** Misafirler resepsiyon ziline bir kez basar, valizini bırakır, sırayla asansörle odasına çıkar.
+  Arada bir iki katın arasında kalır: içerideki yardım düğmesine basar, resepsiyondaki ve lokomotifteki **ASANSÖR** lambası yanıp söner.
+  Kapısına git, **E**: şalteri indir, çarkla kabini kat çizgisine getir, frene bas, şalteri kaldır. 45 saniyede kurtarırsan bahşiş var, 1 dakikayı geçerse ceza.
+  Sen içerideyken kalırsa önce yardım düğmesi, sonra arıza kapağı: içeriden de çalıştırabilirsin.
 - Giden misafirin yatağı kirlidir: çarşafı çıkar, depodaki **çamaşır teknesinde** yıka, yatağı yap. Yapılmayan oda satılmaz.
-- OTEL sigortası kapalıysa asansör çalışmaz, telefon çalmaz.
+- OTEL sigortası kapalıysa asansör çalışmaz (lambalar sürekli yanar), telefon çalmaz. Bekleyen misafir şikâyet edip (−2 kr) merdivenden çıkar.
 
 ## İkinci katlar
 
@@ -689,6 +693,7 @@ Oyun her günün **başında** kendiliğinden kaydedilir. Gün ortasında ya da 
 | Kapıların açılma süresi | `scripts/train.gd` → `DOOR_TIME`  |
 | Oda, bağlantı | `scripts/net.gd` |
 | Ses dosyaları | `sesler` klasörü (`lokomotif.ogg` değişirse `sounds.gd` içindeki `CHUFFS` anları da değişmeli) |
+| Asansör: hız, kalma ihtimali, cezalar | `scripts/elevator.gd` en üstteki sabitler |
 | Lokomotif modeli | `modeller/lokomotif.glb` ve yanındaki kaplamalar. Blender'da değiştirirsen nesne adlarını (`Govde`, `Teker`, `Biyel`…) koru; yerleştirme ve kolların hareketi `loko_model.gd` içinde |
 | Gazete fotoğrafları | `resimler/gun1.png` … `gun10.png` (yerine kendi resmini koyabilirsin) |
 | Pişme süreleri, fiyatlar | `scripts/goods.gd` |

@@ -101,7 +101,7 @@ const FUSES := [
 	["depo", "DEPO", "depo vagonunun ışıkları"],
 	["v3", "VIP", "VIP salonunun ışıkları"],
 	["v4", "BAR", "bar vagonunun ışıkları"],
-	["v5", "OTEL", "otelin ışıkları ve yük asansörü"],
+	["v5", "OTEL", "otelin ışıkları ve asansörü"],
 ]
 const RED_LINE := 12.0            # bar: bunun üstü tehlikeli
 const SMOOTH := 8.0               # bar: bunun altında çekiş düşer
@@ -144,7 +144,10 @@ var decks := {}                  # ikinci katlar: "yatak" (otel), "ust1", "ust2"
 var deck_walk: Array[Rect2] = []
 var stairs: Array = []           # döner merdivenler (floors.gd)
 var lockers: Array = []          # otelin emanet dolapları {door, label, at, open}
-var lifts: Array = []            # yük asansörünün alt ve üst kapağı
+var lifts: Array = []            # asansörün alt ve üst kapısı (elevator.gd)
+var lift_cab: Node3D = null      # asansörün kabini
+var lift_lamps: Array = []       # asansör uyarı lambaları: resepsiyon ve lokomotif
+var desk_bell: Node3D = null     # resepsiyon zilinin düğmesi
 var rooms: Array = []            # otel odaları {door, radio, z}
 var bath_drops: Node3D           # ortak banyonun akıtan lavabosu
 var phone: Node3D
@@ -1061,9 +1064,6 @@ func _update_doors(delta: float) -> void:
 	for gate: Dictionary in lockers:
 		var hinge: Node3D = gate["door"]
 		hinge.rotation.y = move_toward(hinge.rotation.y, 1.7 if gate["open"] else 0.0, delta * 6.0)
-	for gate: Dictionary in lifts:
-		var flap: Node3D = gate["door"]
-		flap.position.y = move_toward(flap.position.y, gate["shut"].y + (0.62 if gate.get("open", false) else 0.0), delta * 1.6)
 	for door in side_doors:
 		if door["open"] != door["was"]:
 			door["was"] = door["open"]

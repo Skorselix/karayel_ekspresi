@@ -737,6 +737,7 @@ static func _cab_details(train, car: Node3D) -> void:
 	_fire_gauge(train, car, FIRE_AT)
 	_log_book(train, car, Vector3(-1.27, FLOOR + 1.0, 2.45))
 	_fault_panel(train, car)
+	_lift_warning(train, car)
 	_microphone(train, car)
 	U.cyl(car, 0.022, 1.9, Vector3(0, FLOOR + 1.03, 1.78), copper, side)
 	U.cyl(car, 0.03, 0.42, Vector3(0.45, FLOOR + 1.4, 1.79), U.mat(Color(0.45, 0.72, 0.85), 0.1, 0.1))     # su seviyesi camı
@@ -915,6 +916,19 @@ static func _fault_panel(train, car: Node3D) -> void:
 		U.sphere(spot, 0.03, at + Vector3(0, 0, 0.004), lamp)
 		U.label(spot, info[1], at + Vector3(0, -0.062, 0.002), 0.0011 if info[1].length() > 7 else 0.0014, Vector3.ZERO, CREAM)
 		train.fault_lamps[info[0]] = lamp
+
+
+## Otel asansörü kalınca yanan lamba ve hoparlörü.
+static func _lift_warning(train, car: Node3D) -> void:
+	var n: Node3D = train.add_kit(U.node(car, Vector3(0.62, FLOOR + 2.035, 1.8)), "yatak")
+	U.box(n, Vector3(0.34, 0.12, 0.04), Vector3.ZERO, U.mat(BRASS, 0.35, 0.85))
+	U.box(n, Vector3(0.32, 0.1, 0.01), Vector3(0, 0, 0.018), U.mat(Color(0.07, 0.08, 0.08), 0.5, 0.3))
+	U.label(n, "OTEL\nASANSÖRÜ", Vector3(0.045, 0, 0.026), 0.0013, Vector3.ZERO, CREAM)
+	U.cyl(n, 0.034, 0.014, Vector3(-0.11, 0, 0.026), U.mat(STEEL, 0.4, 0.7), Vector3(PI / 2, 0, 0), -1.0, 18)
+	var lamp := U.glow(Color(0.25, 0.04, 0.03), 0.0)
+	lamp.emission = Color(1.0, 0.12, 0.05)
+	U.sphere(n, 0.029, Vector3(-0.11, 0, 0.032), lamp)
+	train.lift_lamps.append(lamp)
 
 
 ## Sigortaların altındaki jeneratör: ana makineye kayışla bağlı.

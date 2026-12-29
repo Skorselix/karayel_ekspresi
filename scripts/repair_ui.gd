@@ -1138,6 +1138,9 @@ static func make(what: String) -> Game:
 				g.many = clampi(int(part[3]), 1, 3)
 		"wc", "sil", "radyo", "musluk":
 			g = load("res://scripts/clean_games.gd").make(part[0])
+		"asansor":
+			g = load("res://scripts/lift_game.gd").Winch.new()
+			g.title = "ASANSÖRÜ ÇALIŞTIR"
 		"camasir":
 			g = Wash.new()
 			g.title = "ÇARŞAFLARI YIKA"

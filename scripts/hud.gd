@@ -23,7 +23,7 @@ SİPARİŞ: başının üstünde ne istediği ve kalan süre yazar, istediğini 
 TEMİZLİK: vagonun sonunda solda hizmet dolabı, sağda tuvalet. Paspası al, kire bak, E. ATIK ya da SU lambası yanarsa durakta soldan in, hortumu lokomotifin altındaki kapağa tak.
 HİKÂYE: üstünde sarı ! olanla konuş (E). İyiliğin ilerde sana döner. RÜŞVET alırsan adam yakalanınca cezası sana da kesilir.
 OTEL: odada kalanların valizini masanın önünde aç, kayıtsız eski eser varsa sahibine sor. Temizse biletiyle aynı numaralı dolaba kilitle; inerken söylediği dolabı aç, valizini ver.
-ODA SERVİSİ: resepsiyondaki telefon çalınca aç. Yemeği tepsiyle yük asansörüne koy, merdivenden çıkıp odaya ver. Giden misafirin çarşafını yıka, yatağı yap.
+ODA SERVİSİ: resepsiyondaki telefon çalınca aç. Tepsiyle asansöre bin (tek kişilik), odaya ver. Asansör kalırsa kapısından yeniden çalıştır. Giden misafirin çarşafını yıka, yatağı yap.
 MAKAS: haritada sapmayı işaretle, makas kolunun yanında dur, in, E basılı tutup kolu çevir.
 ARIZA: kabindeki kırmızı lamba yerini söyler, parçanın üstünde ! belirir. CAMLAR kırılırsa tahta çak.
 KASA: depo vagonunda. Şirket her gün 20 kr ekler. Kota iki kez kaçarsa maaşından kesilir, üçüncüde işten atılırsın.

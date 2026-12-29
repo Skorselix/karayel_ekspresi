@@ -766,6 +766,8 @@ static func ground_at(p: Vector2) -> float:
 
 ## Bastığı yerin ray üstüne göre yüksekliği.
 func floor_y() -> float:
+	if day != null and day.hotel != null and day.hotel.elevator.rides(self):
+		return day.hotel.elevator.height()
 	if not stair.is_empty():
 		return Floors.stair_at(stair, climbing).y
 	return GROUND if on_ground else (Builder.DECK if up else ground_at(pos))
@@ -791,6 +793,8 @@ func _walk(delta: float) -> void:
 			pos.y = float(joint["from"]) + 0.5 if pos.y < (float(joint["from"]) + float(joint["to"])) / 2.0 else float(joint["to"]) - 0.5
 			pos.x = clampf(pos.x, -0.3, 0.3)
 	_nag = maxf(_nag - delta, 0.0)
+	if day.hotel.elevator.carry(self, delta):      # asansörün içinde
+		return
 	var input := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
 	if not stair.is_empty():
 		_walk_stair(input, delta)
@@ -828,7 +832,7 @@ func _start_stair(dir: Vector2) -> bool:
 		if st["hotel"] and not tray.is_empty():
 			if _nag <= 0.0:
 				_nag = 3.0
-				message.emit("Otelin merdiveninde tepsi taşınmaz: yük asansörüne koy." if not up else "Tepsiyle inilmez: asansöre koy ya da bırak (Q).")
+				message.emit("Otelin merdiveninde tepsi taşınmaz: asansöre bin." if not up else "Tepsiyle inilmez: asansöre bin ya da bırak (Q).")
 			return false
 		if not haul.is_empty() or tube:
 			if _nag <= 0.0:
@@ -1050,6 +1054,9 @@ func _ignored(it: Dictionary) -> bool:
 
 func _find_target() -> void:
 	target = {}
+	if day.hotel.elevator.rides(self):      # yalnız kabindeki düğmeler
+		target = {"kind": "liftcab"}
+		return
 	if outside or busy() or down:
 		return
 	var origin := camera.global_position
@@ -1542,7 +1549,11 @@ func use_target() -> void:
 		"phone":
 			day.hotel.answer(self)
 		"lift":
-			day.hotel.use_lift(target["floor"], self)
+			day.hotel.elevator.use(target["floor"], self)
+		"liftcab":
+			day.hotel.elevator.use_inside(self)
+		"deskbell":
+			day.hotel.elevator.ring_desk()
 		"oda_radyo":
 			day.hotel.use_fix(target["index"], "radyo", self)
 		"oda_musluk":
@@ -1873,7 +1884,11 @@ func _update_prompt() -> void:
 		"phone":
 			prompt = day.hotel.prompt_phone()
 		"lift":
-			prompt = day.hotel.prompt_lift(target["floor"], self)
+			prompt = day.hotel.elevator.prompt(target["floor"], self)
+		"liftcab":
+			prompt = day.hotel.elevator.prompt_inside(self)
+		"deskbell":
+			prompt = "[E] Zile bas"
 		"oda_radyo":
 			prompt = day.hotel.prompt_fix(target["index"], "radyo")
 		"oda_musluk":

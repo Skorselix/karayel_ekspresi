@@ -30,7 +30,7 @@ const CATALOGUE := [
 		]],
 		["otel", "Karayel Otel", "Emanet ve odalar", [
 			["otel", "Otel vagonu", "Resepsiyon ve kilitli dolaplar. Misafir için ikinci katı da ister.", 55, ["vip"]],
-			["yatak", "Otel vagonu ikinci kat", "Üç oda, ortak banyo, oda servisi, yük asansörü.", 80, ["otel", "camasir", "belge"]],
+			["yatak", "Otel vagonu ikinci kat", "Üç oda, ortak banyo, oda servisi, asansör.", 80, ["otel", "camasir", "belge"]],
 		]],
 		["belge", "İki Kat Ruhsatı", "Üst kat izni ve üst katlar", [
 			["belge", "İki katlı tren işletme belgesi", "Devlet Demiryolları onaylı. Bu olmadan üst kat takılmaz.", 50, []],

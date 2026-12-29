@@ -627,6 +627,8 @@ func finish_fix(p, job: String) -> void:
 			hotel.washed(p)
 		"yatak":
 			hotel.made(int(part[1]), p)
+		"asansor":
+			hotel.elevator.fixed(p)
 		"radyo", "musluk":
 			hotel.fixed(int(part[1]), part[0], p)
 		"cam":
@@ -1041,7 +1043,7 @@ func _guest_process(delta: float) -> void:
 	stories.net_update(delta)
 	water.show_all()
 	wc.show_all()
-	hotel.show_all(delta)
+	hotel.show_all(delta, true)
 	freight.net_update(delta)
 	freight_ui.update()
 	log_ui.update()

@@ -158,7 +158,7 @@ static func bake(parent: Node, keep: Array = [], shadow: bool = true) -> void:
 		if child is MeshInstance3D and not keep.has(child) and child.get_child_count() == 0 \
 				and child.mesh is PrimitiveMesh and child.material_override != null:
 			var m := child.material_override as StandardMaterial3D
-			var plain: bool = m != null and not m.emission_enabled and m.transparency == BaseMaterial3D.TRANSPARENCY_DISABLED
+			var plain: bool = m != null and not m.emission_enabled and m.albedo_texture == null and m.transparency == BaseMaterial3D.TRANSPARENCY_DISABLED
 			var key: Variant = child.material_override
 			if plain:
 				key = "metal" if m.metallic > 0.3 else "mat"

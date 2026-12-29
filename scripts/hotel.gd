@@ -1,5 +1,5 @@
 extends Node
-## Otel vagonu: emanete bırakılan valizler, numaralı dolaplar, odalar, oda servisi, telefon, yük asansörü, çarşaflar.
+## Otel vagonu: emanete bırakılan valizler, numaralı dolaplar, odalar, oda servisi, telefon, çarşaflar. Asansör: elevator.gd.
 ## Valizin yeri: ["yer", n] masanın önünde, ["el", oyuncu], ["dolap", n].
 
 const U = preload("res://scripts/util.gd")
@@ -8,6 +8,7 @@ const Builder = preload("res://scripts/train_builder.gd")
 const Floors = preload("res://scripts/floors.gd")
 const Goods = preload("res://scripts/goods.gd")
 const Passenger = preload("res://scripts/passenger.gd")
+const Elevator = preload("res://scripts/elevator.gd")
 
 # --- Ayarlar ---
 const ROOM_PRICE := 12           # odanın ücreti (kasaya)
@@ -25,7 +26,6 @@ const FINE_JOB := 2
 const FIX_TIP := 3
 const TIPS := [[70.0, 4], [110.0, 3], [150.0, 2], [200.0, 1]]      # oda servisi bahşişi
 const LAST := 900.0              # durağa bu kadar kala arayan olmaz
-const LIFT_TIME := 3.5
 const CARRY := 4                 # elde en çok kaç kirli çarşaf
 const PLACES := 9                # masanın önünde yan yana duran valiz
 const PLAIN := ["kolye", "para", "saat", "cek", "yuzuk", "kurk", "kitap", "altin"]
@@ -43,13 +43,12 @@ var lockers: Array = []          # dolaplar: {ticket, bag}
 var beds: Array = []             # odaların yatakları: hazir, dolu, kirli, bos
 var jobs := {}                   # oda -> {kind: siparis/radyo/musluk, items, all, state: caliyor/is, left, age}
 var claims: Array = []           # masada valizini bekleyenler {person, bag, left, done}
-var lift := {"at": 0, "items": [], "left": 0.0}
+var elevator                     # elevator.gd
 var basket := 0                  # teknenin yanındaki sepette bekleyen kirli çarşaf
 var _next := 1
 var _call := 25.0
 var _nodes := {}                 # numara -> model
 var _shown_place := {}
-var _lift_shown: Array = [null, null]
 var _bell: AudioStreamPlayer
 var _rng := RandomNumberGenerator.new()
 
@@ -62,6 +61,9 @@ func setup(the_day) -> void:
 		lockers.append({"ticket": 0, "bag": 0})
 	for i in Floors.ROOMS:
 		beds.append("hazir")
+	elevator = Elevator.new()
+	add_child(elevator)
+	elevator.setup(day)
 	_bell = Sfx.player(self, Sfx.bell(), -9.0)
 	_bell.pitch_scale = 1.9
 
@@ -157,18 +159,31 @@ func check_in(person, seat: Dictionary, z: float) -> void:
 		if bags.has(id):
 			bags[id]["place"] = ["yer", place]
 			_show_bag(id)
-		var way: Array = train.path_up(seat)
-		var first: Vector3 = way[0]
-		var steps: Array = [Vector3(Floors.LANE, Builder.FLOOR, first.z)]
+		elevator.ring_desk()      # her gelen zile bir kez basar
+		elevator.request(person, _to_room.bind(person, seat, true), _to_room.bind(person, seat, false)), 0.7)
+
+
+## Odasına yürür. lifted: asansörden üst katta indi; değilse merdivenden çıkar.
+func _to_room(person, seat: Dictionary, lifted: bool) -> void:
+	var steps: Array
+	if lifted:
+		steps = [Vector3(Floors.CORRIDOR, Builder.DECK, Floors.LIFT.y)]
+		var way: Array = seat["way"].duplicate()
+		way.reverse()
 		steps.append_array(way)
-		person.walk(steps, 1.8, func():
-			person.sit_down()
-			if seat.has("room") and seat["person"] == person:
-				beds[seat["room"]] = "dolu"
-				train.show_bed(seat["room"], "dolu")
-				day.pay_cash(-ROOM_PRICE, "Oda %s ücreti" % room_name(seat["room"]))
-				day.announce("%s odasına yerleşti: kasaya +%d kr" % [room_name(seat["room"]), ROOM_PRICE], 3.0)
-				_rooms_shut(), 0.7))
+		steps.append(seat["pos"])
+	else:
+		steps = train.path_up(seat)
+		steps.push_front(Vector3(Floors.LANE, Builder.FLOOR, (steps[0] as Vector3).z))
+		steps.push_front(Vector3(Floors.LANE, Builder.FLOOR, -5.5))
+	person.walk(steps, 1.8, func():
+		person.sit_down()
+		if seat.has("room") and seat["person"] == person:
+			beds[seat["room"]] = "dolu"
+			train.show_bed(seat["room"], "dolu")
+			day.pay_cash(-ROOM_PRICE, "Oda %s ücreti" % room_name(seat["room"]))
+			day.announce("%s odasına yerleşti: kasaya +%d kr" % [room_name(seat["room"]), ROOM_PRICE], 3.0)
+			_rooms_shut())
 
 
 func _free_place() -> int:
@@ -377,7 +392,11 @@ func check_out(person, seat: Dictionary, done: Callable) -> void:
 	leave_room(seat["room"])
 	var node: Node3D = car()["node"]
 	var id := bag_of(person)
+	var seated: bool = person.is_seated()
+	elevator.release(person)
 	var path: Array = train.path_down(seat)
+	if not seated:      # odasına varamadan iniyor
+		path = path.slice(seat["way"].size()) if person.high() else [Vector3(Floors.LANE, Builder.FLOOR, person.position.z)]
 	if id == 0 or person.status in ["rejected", "arrested"]:
 		if id > 0:
 			_forget(id)
@@ -432,7 +451,7 @@ func person_prompt(person, player) -> String:
 	var i := room_of(person)
 	if i >= 0 and jobs.has(i) and jobs[i]["state"] == "is" and jobs[i]["kind"] == "siparis" and not player.armed:
 		var mine: Array = jobs[i]["items"].filter(func(k): return player.tray.has(k))
-		return "[E] Oda servisi: %s ver" % _names(mine) if not mine.is_empty() else "[E] Evraka bak\n%s bekliyor (asansörle yolla)" % _names(jobs[i]["items"])
+		return "[E] Oda servisi: %s ver" % _names(mine) if not mine.is_empty() else "[E] Evraka bak\n%s bekliyor (asansörle çıkar)" % _names(jobs[i]["items"])
 	return ""
 
 
@@ -554,7 +573,7 @@ func answer(player) -> void:
 			jobs[i]["state"] = "is"
 			jobs[i]["left"] = JOB_TIME
 			_show_fault(i)
-			day.tell(q, {"siparis": "Oda %s: %s. Tepsiyi yük asansörüyle yolla." % [room_name(i), _names(jobs[i]["items"])], "radyo": "Oda %s: radyoyu tamir et." % room_name(i),
+			day.tell(q, {"siparis": "Oda %s: %s. Tepsiyle asansöre bin." % [room_name(i), _names(jobs[i]["items"])], "radyo": "Oda %s: radyoyu tamir et." % room_name(i),
 					"musluk": "Üst kattaki banyonun musluğunu tamir et."}[jobs[i]["kind"]], 5.0))
 
 
@@ -626,6 +645,8 @@ func fixed(i: int, kind: String, player) -> void:
 
 func summary() -> String:
 	var text := ""
+	if elevator.state == "kaldi":
+		text += "\nASANSÖR KALDI: içeride biri var!"
 	for i: int in jobs:
 		var job: Dictionary = jobs[i]
 		var t := int(job["left"])
@@ -638,67 +659,6 @@ func summary() -> String:
 		if c["here"] and bags.has(c["bag"]):
 			text += "\nOTEL: dolap %d valizi  %d sn" % [bags[c["bag"]]["no"] + 1, ceili(c["left"])]
 	return text
-
-
-# ---------------------------------------------------------------- yük asansörü
-
-func prompt_lift(level: int, player) -> String:
-	if not train.powered("v5"):
-		return "Asansör çalışmıyor: OTEL sigortası kapalı"
-	if lift["left"] > 0.0:
-		return "Asansör yolda..."
-	if lift["at"] != level:
-		return "[E] Asansörü çağır"
-	if not player.tray.is_empty() and lift["items"].size() < player.TRAY_SIZE:
-		return "[E] %s: asansöre koy, %s yolla" % [_names(player.tray), "yukarı" if level == 0 else "aşağı"]
-	if not lift["items"].is_empty():
-		return "[E] %s al" % _names(lift["items"])
-	return "Yük asansörü: tepsindekini koy" if level == 0 else "Yük asansörü boş"
-
-
-func use_lift(level: int, player) -> void:
-	if not train.powered("v5"):
-		player.message.emit("Otelin elektriği yok, asansör çalışmaz.")
-		return
-	if lift["left"] > 0.0:
-		return
-	if lift["at"] != level:
-		_send()
-	elif not player.tray.is_empty() and lift["items"].size() < player.TRAY_SIZE:
-		while not player.tray.is_empty() and lift["items"].size() < player.TRAY_SIZE:
-			lift["items"].append(player.tray.pop_front())
-		player._refresh_tray()
-		player.message.emit("Asansör %s gidiyor. Merdivenden %s, karşıla." % (["yukarı", "çık"] if level == 0 else ["aşağı", "in"]))
-		_send()
-	elif not lift["items"].is_empty():
-		if not player.haul.is_empty() or player.tube or player.mop:
-			player.message.emit("Önce elindekini bırak (Q).")
-			return
-		player.tray.append_array(lift["items"])
-		lift["items"] = []
-		player._refresh_tray()
-		train._snd_clack.play()
-
-
-func _send() -> void:
-	lift["left"] = LIFT_TIME
-	lift["at"] = 1 - int(lift["at"])
-	train._snd_clack.play()
-
-
-func _show_lift() -> void:
-	for level in train.lifts.size():
-		var gate: Dictionary = train.lifts[level]
-		var here: bool = lift["at"] == level and lift["left"] <= 0.0
-		gate["open"] = here
-		gate["label"].text = "BURADA" if here else ("GELİYOR" if lift["at"] == level else ("GİDİYOR" if lift["left"] > 0.0 else ("YUKARIDA" if level == 0 else "AŞAĞIDA")))
-		var items: Array = lift["items"] if here else []
-		if _lift_shown[level] != items:
-			_lift_shown[level] = items.duplicate()
-			for child in gate["tray"].get_children():
-				child.queue_free()
-			for k in items.size():
-				Goods.make(gate["tray"], items[k], Vector3(-0.05 + 0.12 * (k % 2), 0, -0.2 + 0.13 * k))
 
 
 # ---------------------------------------------------------------- çarşaflar
@@ -774,6 +734,7 @@ func made(i: int, player) -> void:
 
 ## Ayrılan arkadaşın elindekiler sepete, valizi masaya döner.
 func drop_all(player) -> void:
+	elevator.left(player)
 	basket += player.dirty + player.clean
 	player.dirty = 0
 	player.clean = 0
@@ -787,10 +748,7 @@ func update(delta: float) -> void:
 	if car().is_empty():
 		return
 	_rooms_shut()
-	if lift["left"] > 0.0 and train.powered("v5"):
-		lift["left"] = maxf(lift["left"] - delta, 0.0)
-		if lift["left"] <= 0.0:
-			_bell.play()
+	elevator.update(delta)
 	for id: int in bags.keys():      # sahibi trenden atıldıysa ya da öldüyse valiz jandarmaya kalır
 		var p = bags[id]["person"]
 		if p == null or not is_instance_valid(p) or (p.status in ["down"] and not claims.any(func(c): return c["person"] == p)):
@@ -844,8 +802,8 @@ func update(delta: float) -> void:
 	show_all(delta)
 
 
-## Herkesin ekranında: telefon, asansör, dolap etiketleri.
-func show_all(delta: float) -> void:
+## Herkesin ekranında: telefon, asansör, dolap etiketleri. guest: katılanın ekranı.
+func show_all(delta: float, guest := false) -> void:
 	if train.phone == null:
 		return
 	var on := ringing() >= 0
@@ -854,7 +812,7 @@ func show_all(delta: float) -> void:
 	train.phone_label.text = "TELEFON!" if on else ""
 	if on and fmod(t, 1.6) < 0.1 and not _bell.playing:
 		_bell.play()
-	_show_lift()
+	elevator.show_all(delta, guest)
 	for i in lockers.size():
 		var gate: Dictionary = train.lockers[i]
 		_open[i] = maxf(_open.get(i, 0.0) - delta, 0.0)
@@ -874,7 +832,7 @@ func net_state() -> Array:
 	var calls := {}
 	for i: int in jobs:
 		calls[i] = [jobs[i]["kind"], jobs[i]["state"]]
-	return [list, lockers.map(func(l): return [l["ticket"], l["bag"]]), beds.duplicate(), basket, calls, [lift["at"], lift["items"].duplicate(), snappedf(lift["left"], 0.5)]]
+	return [list, lockers.map(func(l): return [l["ticket"], l["bag"]]), beds.duplicate(), basket, calls, elevator.net_state()]
 
 
 func net_apply(s: Array) -> void:
@@ -905,4 +863,4 @@ func net_apply(s: Array) -> void:
 	for i in train.rooms.size():
 		var broken: String = jobs[i]["kind"] if jobs.has(i) and jobs[i]["state"] == "is" else ""
 		train.rooms[i]["radio"].text = "ARIZALI" if broken == "radyo" else ""
-	lift = {"at": s[5][0], "items": s[5][1], "left": s[5][2]}
+	elevator.net_apply(s[5])
