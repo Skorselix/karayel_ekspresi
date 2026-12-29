@@ -44,7 +44,7 @@ var _join_time := 0.0             # vazgeçmeye kalan süre
 var _try_left := 0.0
 var _tries := 0
 var _address := ""                # wss://... ya da ws://ip:kapı
-var _why := ""                    # son denemenin sebebi: "", "ad" (adres bulunamadı), "kapali", "engel"
+var _why := ""                    # son denemenin sebebi: "", "ad" (adres bulunamadı), "kapali", "engel", "modem" (modem oda yerine kendi adresini veriyor)
 var _relay: Node
 var _probing := false
 var _through := ""                # köprünün adresi
@@ -66,6 +66,7 @@ func _peer() -> WebSocketMultiplayerPeer:
 	peer.inbound_buffer_size = 1 << 20
 	peer.outbound_buffer_size = 1 << 20
 	peer.max_queued_packets = 4096
+	peer.handshake_timeout = 10.0      # 3 sn yavaş internette yetmiyor
 	return peer
 
 
@@ -234,7 +235,7 @@ func _attempt() -> bool:
 	_tries += 1
 	_try_left = TRY_TIME
 	if _tries > 1:
-		trying.emit("Odaya bağlanılıyor... (%d. deneme)\n%s" % [_tries, {"ad": "Adres internette aranıyor, yeni kodlarda yarım dakika sürebilir.", "kapali": "Oda bulundu ama şu an cevap vermiyor.", "engel": "Bağlantı yarıda kesiliyor."}.get(_why, "")])
+		trying.emit("Odaya bağlanılıyor... (%d. deneme)\n%s" % [_tries, {"ad": "Adres internette aranıyor, yeni kodlarda yarım dakika sürebilir.", "kapali": "Oda bulundu ama şu an cevap vermiyor.", "engel": "Bağlantı yarıda kesiliyor, başka yol deneniyor.", "modem": "Modemin oda adresini yanlış veriyor, başka yoldan giriliyor."}.get(_why, "")])
 	return true
 
 
@@ -250,6 +251,14 @@ func _missed() -> void:
 		_drop(_reason())
 		return
 	var mine := _address
+	if _through != "" and _relay != null:       # köprüden denendi: sebebi köprü bilir
+		if _relay.status > 0:
+			_why = verdict(HTTPRequest.RESULT_SUCCESS, _relay.status)
+			_again()
+		else:                                    # o da olmadı: bir de doğrudan
+			_why = "engel"
+			_forget_relay()
+		return
 	var ask := HTTPRequest.new()
 	ask.timeout = 8.0
 	ask.process_mode = Node.PROCESS_MODE_ALWAYS
@@ -259,10 +268,23 @@ func _missed() -> void:
 		if not active or hosting or _address != mine:
 			return
 		_why = verdict(result, status)
-		if _why == "ad" and _relay == null:      # sağlayıcının DNS'i bilmiyor: açık DNS'ten sor
+		if _why == "engel" and at_home(IP.resolve_hostname(mine.trim_prefix("wss://"))):
+			_why = "modem"
+		if _why in ["ad", "engel", "modem"] and _relay == null:      # sağlayıcının DNS'i bilmiyor ya da yanlış biliyor: açık DNS'ten sor
+			trying.emit("Odaya bağlanılıyor...\nAdres başka yoldan aranıyor.")
+			if _tries == 1 and _why != "ad":        # başka yolu da denemeye vakit kalsın
+				_join_time = 60.0
 			_relay = Relay.new()
 			add_child(_relay)
-			_relay.ready_at.connect(func(address: String): _through = address; _again() if address != "" else _forget_relay())
+			_relay.ready_at.connect(func(address: String):
+				_through = address
+				if address != "":
+					_again()
+					return
+				if _relay.unknown:               # oda gerçekten yok
+					_why = "ad"
+					_join_time = minf(_join_time, 40.0)
+				_forget_relay())
 			_relay.find(mine.trim_prefix("wss://"))
 			return
 		_again())
@@ -277,6 +299,18 @@ static func verdict(result: int, status: int) -> String:
 	if result != HTTPRequest.RESULT_SUCCESS:
 		return "engel"
 	return "kapali" if status in [404, 502, 521, 522, 523, 530] else "engel"
+
+
+## Ev içi adres mi? İnternetteki oda için bu cevap yanlıştır, modem kendini göstermiştir.
+static func at_home(ip: String) -> bool:
+	if ip == "::1" or ip.begins_with("fe80") or ip.begins_with("fc") or ip.begins_with("fd"):
+		return true
+	var part := ip.split(".")
+	if part.size() != 4:
+		return false
+	var a := int(part[0])
+	var b := int(part[1])
+	return a in [0, 10, 127] or (a == 192 and b == 168) or (a == 172 and b >= 16 and b < 32) or (a == 169 and b == 254)
 
 
 func _forget_relay() -> void:
@@ -306,7 +340,9 @@ func _reason() -> String:
 		"kapali":
 			return "Bu kodun odası kapalı. Oda sahibi odayı yeniden kursun, yeni kodu göndersin."
 		"engel":
-			return "Odaya giden bağlantı kesiliyor. İnternetin ya da virüs programın engelliyor olabilir: telefonunun internetini paylaşıp dene."
+			return "Odaya giden bağlantı kesiliyor, başka yol da tutmadı. İnternetin ya da virüs programın engelliyor olabilir: telefonunun internetini paylaşıp dene."
+		"modem":
+			return "Modemin oda yerine kendi adresini gösteriyor. Başka siteler de açılmıyorsa internetin kesik. Açılıyorsa bilgisayarının DNS ayarını 1.1.1.1 yap ya da telefonunun internetini paylaşıp dene."
 	return "Odaya ulaşılamadı. Oda sahibi yeni kod göndersin, bir daha dene."
 
 

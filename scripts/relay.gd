@@ -2,14 +2,20 @@ extends Node
 ## Arkadaşın internet sağlayıcısı oda adresini bulamazsa: adres Cloudflare'in açık DNS'inden sorulur,
 ## oyun bu bilgisayardaki küçük köprüye bağlanır, köprü de şifreli olarak odaya.
 
-const LOOKUPS := ["https://cloudflare-dns.com/dns-query?type=A&name=", "https://dns.google/resolve?type=A&name=", "https://1.1.1.1/dns-query?type=A&name="]
+## Sırayla sorulanlar: [adres, sertifikadaki ad]. İlk ikisi doğrudan numarayla: modemin DNS'i
+## bozuksa bu adların kendisini de bulamaz.
+static var lookups := [["https://1.1.1.1/dns-query?type=A&name=", "cloudflare-dns.com"], ["https://8.8.8.8/resolve?type=A&name=", "dns.google"],
+		["https://cloudflare-dns.com/dns-query?type=A&name=", ""], ["https://dns.google/resolve?type=A&name=", ""]]
+static var trust: X509Certificate = null   # yalnız denemelerde
 
 signal ready_at(address: String)      # oyunun bağlanacağı yer; boşsa bulunamadı
 
 var host := ""
 var ip := ""
 var port := 443
-var options: TLSOptions = null
+var options := TLSOptions.client(trust)
+var unknown := false                  # açık DNS cevap verdi: böyle bir oda yok
+var status := 0                       # odanın son cevabı (101 = girildi, 0 = cevap gelmedi)
 var _server := TCPServer.new()
 var _near: StreamPeerTCP              # oyun
 var _tcp: StreamPeerTCP               # oda
@@ -27,31 +33,43 @@ func find(the_host: String) -> void:
 
 
 func _look(i: int) -> void:
-	if i >= LOOKUPS.size():
+	if i >= lookups.size():
 		ready_at.emit("")
 		return
 	var ask := HTTPRequest.new()
-	ask.timeout = 6.0
+	ask.timeout = 5.0
+	if lookups[i][1] != "":
+		ask.set_tls_options(TLSOptions.client(trust, lookups[i][1]))
 	add_child(ask)
-	ask.request_completed.connect(func(result: int, status: int, _headers: PackedStringArray, body: PackedByteArray):
-		var found := first_address(body.get_string_from_utf8()) if result == HTTPRequest.RESULT_SUCCESS and status == 200 else ""
+	ask.request_completed.connect(func(result: int, got: int, _headers: PackedStringArray, body: PackedByteArray):
+		var text := body.get_string_from_utf8() if result == HTTPRequest.RESULT_SUCCESS and got == 200 else ""
+		var found := first_address(text)
 		ask.queue_free()
+		if found == "" and no_such_name(text):
+			unknown = true
+			ready_at.emit("")
+			return
 		if found == "":
 			_look(i + 1)
 		else:
 			open(found))
-	if ask.request(LOOKUPS[i] + host.uri_encode(), ["accept: application/dns-json"]) != OK:
+	if ask.request(lookups[i][0] + host.uri_encode(), ["accept: application/dns-json"]) != OK:
 		ask.queue_free()
 		_look(i + 1)
 
 
 static func first_address(text: String) -> String:
-	var answer: Variant = JSON.parse_string(text)
+	var answer: Variant = JSON.parse_string(text) if text != "" else null
 	if answer is Dictionary and answer.get("Answer") is Array:
 		for line: Variant in answer["Answer"]:
 			if line is Dictionary and int(line.get("type", 0)) == 1 and str(line.get("data", "")).is_valid_ip_address():
 				return line["data"]
 	return ""
+
+
+static func no_such_name(text: String) -> bool:
+	var answer: Variant = JSON.parse_string(text) if text != "" else null
+	return answer is Dictionary and int(answer.get("Status", 0)) == 3
 
 
 func open(the_ip: String) -> void:
@@ -69,6 +87,7 @@ func _process(_delta: float) -> void:
 		_near.set_no_delay(true)
 		_tcp = StreamPeerTCP.new()
 		_tcp.connect_to_host(ip, port)
+		status = 0
 	if _near == null:
 		return
 	_near.poll()
@@ -81,7 +100,7 @@ func _process(_delta: float) -> void:
 	if _far == null:
 		_tcp.set_no_delay(true)
 		_far = StreamPeerTLS.new()
-		if _far.connect_to_stream(_tcp, host, options if options != null else TLSOptions.client()) != OK:
+		if _far.connect_to_stream(_tcp, host, options) != OK:
 			_close()
 			return
 	_far.poll()
@@ -100,7 +119,10 @@ func _process(_delta: float) -> void:
 		var line := RegEx.create_from_string("(?i)\\r\\nHost:[^\\r]*")
 		_up = line.sub(text, "\r\nHost: " + host).to_ascii_buffer()
 		_asked = true
-	_down.append_array(_read(_far))
+	var came := _read(_far)
+	if status == 0 and came.size() >= 12:
+		status = came.slice(9, 12).get_string_from_ascii().to_int()
+	_down.append_array(came)
 	_up = _write(_far, _up)
 	_down = _write(_near, _down)
 

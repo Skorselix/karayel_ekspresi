@@ -59,6 +59,7 @@ Bilmen gerekenler:
 - Oyun oda sahibinin bilgisayarında döner. O kapatırsa oda kapanır. Kod her seferinde değişir.
 - Kodu elle yazmayın: **Kodu kopyala** → gönder → yapıştır. Kod her oda kuruşta değişir, eskisi çalışmaz.
 - Oyun odaya girmeyi 45 saniye boyunca kendisi yeniden dener; olmazsa sebebini yazar.
+- Modem oda adresini yanlış verirse oyun adresi açık DNS'ten kendisi bulur. O da olmazsa o bilgisayarın DNS ayarını `1.1.1.1` yapın.
 - "Bağlantı kesiliyor" derse o bilgisayarın interneti ya da virüs programı engelliyordur: telefonun internetini paylaşıp deneyin.
 - Aynı Wi-Fi'daysanız kod yerine oda ekranındaki adresi (192.168...) yazabilirsiniz.
 - Arkadaşlarla oynarken gazete, rapor gibi sayfalar oyunu durdurmaz.
