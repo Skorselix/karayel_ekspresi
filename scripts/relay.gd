@@ -1,6 +1,10 @@
 extends Node
-## Arkadaşın internet sağlayıcısı oda adresini bulamazsa: adres Cloudflare'in açık DNS'inden sorulur,
-## oyun bu bilgisayardaki küçük köprüye bağlanır, köprü de şifreli olarak odaya.
+## Oyun bu bilgisayardaki küçük köprüye bağlanır, köprü de şifreli olarak odaya. Köprü odanın adını
+## hiç kimseye sormadan doğrudan Cloudflare'in kapısına gider (yeni adlar internete geç yayılıyor,
+## "yok" cevabı da bilgisayarda takılı kalıyor). O kapı kapalıysa adres açık DNS'ten sorulur.
+
+## Bütün oda adresleri (*.trycloudflare.com) bu kapılara çıkar; hangi oda olduğu bağlanırken söylenir.
+static var edges := ["104.16.230.132", "104.16.231.132"]
 
 ## Sırayla sorulanlar: [adres, sertifikadaki ad]. İlk ikisi doğrudan numarayla: modemin DNS'i
 ## bozuksa bu adların kendisini de bulamaz.
@@ -14,7 +18,6 @@ var host := ""
 var ip := ""
 var port := 443
 var options := TLSOptions.client(trust)
-var unknown := false                  # açık DNS cevap verdi: böyle bir oda yok
 var status := 0                       # odanın son cevabı (101 = girildi, 0 = cevap gelmedi)
 var _server := TCPServer.new()
 var _near: StreamPeerTCP              # oyun
@@ -26,6 +29,13 @@ var _up := PackedByteArray()
 var _down := PackedByteArray()
 
 
+## Adı sormadan doğrudan kapıya.
+func start(the_host: String) -> void:
+	host = the_host
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	open(edges[0])
+
+
 func find(the_host: String) -> void:
 	host = the_host
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -34,7 +44,7 @@ func find(the_host: String) -> void:
 
 func _look(i: int) -> void:
 	if i >= lookups.size():
-		ready_at.emit("")
+		_last_door()
 		return
 	var ask := HTTPRequest.new()
 	ask.timeout = 5.0
@@ -46,8 +56,7 @@ func _look(i: int) -> void:
 		var found := first_address(text)
 		ask.queue_free()
 		if found == "" and no_such_name(text):
-			unknown = true
-			ready_at.emit("")
+			_last_door()
 			return
 		if found == "":
 			_look(i + 1)
@@ -56,6 +65,13 @@ func _look(i: int) -> void:
 	if ask.request(lookups[i][0] + host.uri_encode(), ["accept: application/dns-json"]) != OK:
 		ask.queue_free()
 		_look(i + 1)
+
+
+func _last_door() -> void:
+	if host.ends_with(".trycloudflare.com"):
+		open(edges[1])
+	else:
+		ready_at.emit("")
 
 
 static func first_address(text: String) -> String:

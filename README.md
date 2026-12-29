@@ -59,7 +59,10 @@ Bilmen gerekenler:
 - Oyun oda sahibinin bilgisayarında döner. O kapatırsa oda kapanır. Kod her seferinde değişir.
 - Kodu elle yazmayın: **Kodu kopyala** → gönder → yapıştır. Kod her oda kuruşta değişir, eskisi çalışmaz.
 - Oyun odaya girmeyi 45 saniye boyunca kendisi yeniden dener; olmazsa sebebini yazar.
-- Modem oda adresini yanlış verirse oyun adresi açık DNS'ten kendisi bulur. O da olmazsa o bilgisayarın DNS ayarını `1.1.1.1` yapın.
+- Oda iki yoldan açılır: Cloudflare ve bilgisayardaki hazır `ssh` ile **localhost.run** (kurulum, hesap gerekmez).
+  Hangisi önce çalışırsa onun kodu gösterilir. `.lhr.life` ile biten kod ikinci yoldandır, aynen yapıştırın.
+- Oyun "adres daha açılmadı, bekleniyor" derse bekleyin, açılınca kendiliğinden girer. O sırada **odayı yeniden
+  kurmayın**: kod değişir, beklemek baştan başlar.
 - "Bağlantı kesiliyor" derse o bilgisayarın interneti ya da virüs programı engelliyordur: telefonun internetini paylaşıp deneyin.
 - Aynı Wi-Fi'daysanız kod yerine oda ekranındaki adresi (192.168...) yazabilirsiniz.
 - Arkadaşlarla oynarken gazete, rapor gibi sayfalar oyunu durdurmaz.

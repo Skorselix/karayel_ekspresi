@@ -11,7 +11,11 @@ const MAX_PLAYERS := 6
 const TICK := 0.05                # konumlar saniyede 20 kez
 const SLOW := 0.1                 # değişen her şey saniyede 10 kez
 const TUNNEL := ".trycloudflare.com"
+const SECOND := ".lhr.life"       # ikinci yol: localhost.run (bilgisayardaki hazır ssh ile, kurulum ve hesap istemez)
+const SECOND_AFTER := 10.0        # Cloudflare bu kadar sn'de hazır olmazsa ikinci yol kullanılır
+const SHOW_AFTER := 30.0          # ikisi de hazır değilse Cloudflare kodu yine de gösterilir; ondan sonra kod değişmez
 const JOIN_TIME := 45.0           # odaya girmeyi kaç sn dener
+const WAIT_TIME := 1200.0         # Cloudflare odayı daha tanımıyorsa kaç sn beklenir (yeni adresler dakikalarca gecikebiliyor)
 const TRY_TIME := 12.0            # bir deneme en çok kaç sn
 const Relay = preload("res://scripts/relay.gd")
 
@@ -25,7 +29,7 @@ var active := false
 var hosting := false
 var nick := "Makinist"
 var code := ""                    # arkadaşlara verilecek kod
-var tunnel_state := ""            # "", "bekliyor", "baglaniyor" (kod var, hat daha açılmadı), "hazir", "yok" (cloudflared kurulu değil), "hata"
+var tunnel_state := ""            # "", "bekliyor", "baglaniyor" (kod var, hat daha açılmadı), "soruluyor" (hat açık, tanınıyor mu bakılıyor), "yayiliyor" (daha tanınmıyor, kod gösterildi), "hazir", "yok" (cloudflared kurulu değil), "hata"
 var friends := {}                 # ağ numarası -> ad
 
 var _port := PORT
@@ -47,6 +51,17 @@ var _address := ""                # wss://... ya da ws://ip:kapı
 var _why := ""                    # son denemenin sebebi: "", "ad" (adres bulunamadı), "kapali", "engel", "modem" (modem oda yerine kendi adresini veriyor)
 var _relay: Node
 var _probing := false
+var _since := 0.0                 # odanın tanınması kaç sn'dir bekleniyor (0 = beklenmiyor)
+var _asking := false
+var _age := 0.0                   # oda kurulalı kaç sn oldu
+var _ssh := {}                    # ikinci yolun programı
+var _ssh_text := ""
+var _ssh_host := ""
+var _ssh_ok := false              # kendimize bu yoldan bağlanabildik
+var _ssh_test: WebSocketPeer
+var _ssh_since := 0.0
+var _silent := 0
+var _found := ""                  # Cloudflare'in verdiği kod (gösterilmeden önce)
 var _through := ""                # köprünün adresi
 var _http2 := false               # hat ikinci yoldan (TCP) deneniyor
 
@@ -86,7 +101,9 @@ func host(the_nick: String, use_tunnel: bool = true, port: int = PORT) -> String
 	main.screens.live = true
 	_port = port
 	if use_tunnel:
+		_age = 0.0
 		_open_tunnel(port)
+		_open_second(port)
 	return ""
 
 
@@ -137,6 +154,34 @@ func _open_tunnel(port: int, http2: bool = false) -> void:
 
 ## cloudflared adresini günlüğüne yazar; oradan okunur.
 func _watch_tunnel(delta: float) -> void:
+	if not hosting or tunnel_state == "":
+		return
+	_age += delta
+	_watch_second(delta)
+	if _ssh_ok and not tunnel_state in ["hazir", "yayiliyor"] and (_age >= SECOND_AFTER or tunnel_state in ["yok", "hata"]):
+		if _pid > 0:
+			OS.kill(_pid)
+		_pid = -1
+		code = _ssh_host
+		tunnel_state = "hazir"
+		changed.emit()
+		return
+	if code.ends_with(SECOND):
+		if _ssh.is_empty() or not OS.is_process_running(_ssh["pid"]):
+			_close_second()
+			code = ""
+			tunnel_state = "hata"
+			changed.emit()
+		return
+	if tunnel_state in ["hazir", "yayiliyor"]:      # kod verildi, öteki yol artık gereksiz
+		_close_second()
+	elif tunnel_state == "soruluyor" and (_age >= SHOW_AFTER or not trying_second()):
+		code = _found
+		tunnel_state = "yayiliyor"
+		changed.emit()
+	if tunnel_state in ["soruluyor", "yayiliyor"]:
+		_watch_spread(delta)
+		return
 	if not tunnel_state in ["bekliyor", "baglaniyor"]:
 		return
 	var before := int(_wait * 2.0)
@@ -148,8 +193,12 @@ func _watch_tunnel(delta: float) -> void:
 		var text := file.get_as_text()
 		var found := find_code(text)
 		if found != "" and is_open(text):      # kod ancak hat açılınca işe yarar
-			code = found
-			tunnel_state = "hazir"
+			_found = found
+			tunnel_state = "soruluyor"
+			_wait = 0.0
+			_silent = 0
+			_asking = false
+			_ask_edge()
 			changed.emit()
 			return
 		if found != "" and tunnel_state == "bekliyor":
@@ -167,6 +216,123 @@ func _watch_tunnel(delta: float) -> void:
 		_pid = -1
 		tunnel_state = "hata"
 		changed.emit()
+
+
+func _watch_spread(delta: float) -> void:
+	_wait += delta
+	if _asking or _wait < 4.0:
+		return
+	_wait = 0.0
+	if not OS.is_process_running(_pid):
+		_pid = -1
+		code = ""
+		tunnel_state = "hata"
+		changed.emit()
+		return
+	_ask_edge()
+
+
+## Cloudflare'in kapısı odamızı tanıyor mu? 530: daha tanımıyor.
+func _ask_edge() -> void:
+	_asking = true
+	var mine := _found
+	var ask := HTTPRequest.new()
+	ask.timeout = 6.0
+	ask.process_mode = Node.PROCESS_MODE_ALWAYS
+	ask.set_tls_options(TLSOptions.client(Relay.trust, mine + TUNNEL))
+	add_child(ask)
+	ask.request_completed.connect(func(result: int, status: int, _headers: PackedStringArray, _body: PackedByteArray):
+		ask.queue_free()
+		if not tunnel_state in ["soruluyor", "yayiliyor"] or _found != mine:
+			return
+		_asking = false
+		_silent += int(result != HTTPRequest.RESULT_SUCCESS)
+		if (result == HTTPRequest.RESULT_SUCCESS and status != 530) or _silent >= 3:      # kapıya sorulamıyorsa bekletme
+			code = _found
+			tunnel_state = "hazir"
+			changed.emit())
+	if ask.request("https://%s/" % Relay.edges[0], ["Host: " + mine + TUNNEL]) != OK:
+		ask.queue_free()
+		_asking = false
+		_silent += 1
+
+
+static func find_ssh() -> String:
+	for place: String in ["C:/Windows/System32/OpenSSH/ssh.exe"] if OS.get_name() == "Windows" else ["/usr/bin/ssh", "/usr/local/bin/ssh", "/opt/homebrew/bin/ssh"]:
+		if FileAccess.file_exists(place):
+			return place
+	return ""
+
+
+static var ssh_program := find_ssh()
+
+
+func _open_second(port: int) -> void:
+	_close_second()
+	if ssh_program == "":
+		return
+	var known := ProjectSettings.globalize_path("user://bilinenler")
+	_ssh = OS.execute_with_pipe(ssh_program, ["-F", "none", "-T", "-o", "StrictHostKeyChecking=accept-new", "-o", "UserKnownHostsFile=\"%s\"" % known,
+			"-o", "ExitOnForwardFailure=yes", "-o", "ConnectTimeout=15", "-o", "ServerAliveInterval=30", "-R", "80:127.0.0.1:%d" % port, "nokey@localhost.run"], false)
+	_ssh_since = 0.0
+
+
+func trying_second() -> bool:
+	return not _ssh.is_empty()
+
+
+func _close_second() -> void:
+	if _ssh_test != null:
+		_ssh_test.close()
+	if not _ssh.is_empty():
+		OS.kill(_ssh["pid"])
+	_ssh = {}
+	_ssh_test = null
+	_ssh_text = ""
+	_ssh_host = ""
+	_ssh_ok = false
+
+
+## Adresi programın yazdıklarından okur, sonra o adresten kendi odamıza bağlanıp dener.
+func _watch_second(delta: float) -> void:
+	if _ssh.is_empty():
+		return
+	var came: PackedByteArray = _ssh["stdio"].get_buffer(4096)
+	_ssh["stderr"].get_buffer(4096)
+	if _ssh_ok:
+		return
+	_ssh_text += came.get_string_from_utf8()
+	if _ssh_host == "":
+		var hit := RegEx.create_from_string("([a-z0-9-]+\\.lhr\\.life)\\b").search(_ssh_text)
+		if hit != null:
+			_ssh_host = hit.get_string(1)
+		elif _age > 40.0 or not OS.is_process_running(_ssh["pid"]):
+			_close_second()
+			changed.emit()
+		return
+	if _age > 60.0:
+		_close_second()
+		changed.emit()
+		return
+	_ssh_since += delta
+	if _ssh_test == null:
+		_ssh_test = WebSocketPeer.new()
+		_ssh_test.handshake_headers = ["X-Deneme: 1"]
+		_ssh_since = 0.0
+		if _ssh_test.connect_to_url("wss://" + _ssh_host, TLSOptions.client(Relay.trust)) != OK:
+			_close_second()
+			changed.emit()
+			return
+	_ssh_test.poll()
+	match _ssh_test.get_ready_state():
+		WebSocketPeer.STATE_OPEN:
+			_ssh_ok = true
+			_ssh_test.close()
+			_ssh_test.poll()
+			_ssh_test = null
+		WebSocketPeer.STATE_CLOSED:
+			if _ssh_since > 3.0:      # olmadı, yeniden
+				_ssh_test = null
 
 
 ## cloudflared hattı gerçekten açtı mı?
@@ -187,6 +353,9 @@ static func find_code(text: String) -> String:
 ## where: oda kodu, tam adres ya da ev ağındaki IP.
 static func address_of(where: String) -> String:
 	var text := where.strip_edges().replace("İ", "i").replace("I", "i").replace("ı", "i").to_lower()      # Türkçe klavye
+	var second := RegEx.create_from_string("([a-z0-9-]+\\.lhr\\.life)\\b").search(text)
+	if second != null:
+		return "wss://" + second.get_string(1)
 	var inside := find_code(text)      # mesajın tamamını yapıştırmış olabilir
 	if inside != "":
 		return "wss://" + inside + TUNNEL
@@ -216,8 +385,11 @@ func join(where: String, the_nick: String) -> String:
 	_through = ""
 	_probing = false
 	_tries = 0
+	_since = 0.0
 	active = true
 	hosting = false
+	if address.ends_with(TUNNEL):
+		_bridge().start(address.trim_prefix("wss://"))
 	if not _attempt():
 		leave()
 		return "Kod geçersiz görünüyor."
@@ -228,14 +400,15 @@ func join(where: String, the_nick: String) -> String:
 
 func _attempt() -> bool:
 	var peer := _peer()
-	if peer.create_client(_through if _through != "" else _address) != OK:
+	var where := _through if _through != "" else _address
+	if peer.create_client(where, TLSOptions.client(Relay.trust) if where.begins_with("wss://") else null) != OK:
 		return false
 	multiplayer.multiplayer_peer = peer
 	_probing = false
 	_tries += 1
 	_try_left = TRY_TIME
 	if _tries > 1:
-		trying.emit("Odaya bağlanılıyor... (%d. deneme)\n%s" % [_tries, {"ad": "Adres internette aranıyor, yeni kodlarda yarım dakika sürebilir.", "kapali": "Oda bulundu ama şu an cevap vermiyor.", "engel": "Bağlantı yarıda kesiliyor, başka yol deneniyor.", "modem": "Modemin oda adresini yanlış veriyor, başka yoldan giriliyor."}.get(_why, "")])
+		trying.emit("Odaya bağlanılıyor... (%d. deneme)\n%s" % [_tries, {"ad": "Adres internette aranıyor, yeni kodlarda yarım dakika sürebilir.", "kapali": _waiting_text(), "engel": "Bağlantı yarıda kesiliyor, başka yol deneniyor.", "modem": "Modemin oda adresini yanlış veriyor, başka yoldan giriliyor."}.get(_why, "")])
 	return true
 
 
@@ -252,12 +425,13 @@ func _missed() -> void:
 		return
 	var mine := _address
 	if _through != "" and _relay != null:       # köprüden denendi: sebebi köprü bilir
-		if _relay.status > 0:
-			_why = verdict(HTTPRequest.RESULT_SUCCESS, _relay.status)
+		_why = verdict(HTTPRequest.RESULT_SUCCESS, _relay.status) if _relay.status > 0 else "engel"
+		if _why == "kapali":
+			_wait_for_room()
 			_again()
-		else:                                    # o da olmadı: bir de doğrudan
-			_why = "engel"
+		else:                                    # bir de doğrudan
 			_forget_relay()
+			_again()
 		return
 	var ask := HTTPRequest.new()
 	ask.timeout = 8.0
@@ -270,21 +444,11 @@ func _missed() -> void:
 		_why = verdict(result, status)
 		if _why == "engel" and at_home(IP.resolve_hostname(mine.trim_prefix("wss://"))):
 			_why = "modem"
-		if _why in ["ad", "engel", "modem"] and _relay == null:      # sağlayıcının DNS'i bilmiyor ya da yanlış biliyor: açık DNS'ten sor
+		if _why == "kapali":
+			_wait_for_room()
+		elif _relay == null:      # sağlayıcının DNS'i bilmiyor ya da yanlış biliyor: açık DNS'ten sor
 			trying.emit("Odaya bağlanılıyor...\nAdres başka yoldan aranıyor.")
-			if _tries == 1 and _why != "ad":        # başka yolu da denemeye vakit kalsın
-				_join_time = 60.0
-			_relay = Relay.new()
-			add_child(_relay)
-			_relay.ready_at.connect(func(address: String):
-				_through = address
-				if address != "":
-					_again()
-					return
-				if _relay.unknown:               # oda gerçekten yok
-					_why = "ad"
-					_join_time = minf(_join_time, 40.0)
-				_forget_relay())
+			_bridge().ready_at.connect(func(_address): _again())
 			_relay.find(mine.trim_prefix("wss://"))
 			return
 		_again())
@@ -313,16 +477,37 @@ static func at_home(ip: String) -> bool:
 	return a in [0, 10, 127] or (a == 192 and b == 168) or (a == 172 and b >= 16 and b < 32) or (a == 169 and b == 254)
 
 
+func _bridge() -> Node:
+	_forget_relay()
+	_relay = Relay.new()
+	add_child(_relay)
+	_relay.ready_at.connect(func(address: String): _through = address)
+	return _relay
+
+
 func _forget_relay() -> void:
 	if _relay != null:
 		_relay.queue_free()
 	_relay = null
 	_through = ""
-	_again()
+
+
+## Cloudflare odayı tanımıyor: yeni açılmıştır, tanıyana dek beklenir.
+func _wait_for_room() -> void:
+	if _since == 0.0 and _address.ends_with(TUNNEL):
+		_since = Time.get_ticks_msec() / 1000.0
+		_join_time = WAIT_TIME
+
+
+func _waiting_text() -> String:
+	if _since == 0.0:
+		return "Oda bulundu ama şu an cevap vermiyor."
+	var spent := int(Time.get_ticks_msec() / 1000.0 - _since)
+	return "Oda adresi daha açılmadı, bekleniyor (%d:%02d).\nCloudflare'de bu ara 2–15 dakika sürebiliyor. Bekle, açılınca kendiliğinden gireceksin.\n\nOda sahibi odayı KAPATMASIN: yeni kod, baştan beklemek demek. Kodun aynısı mı, bir karşılaştırın." % [spent / 60, spent % 60]
 
 
 func _again() -> void:
-	await get_tree().create_timer(3.0, true).timeout
+	await get_tree().create_timer(3.0 if _since == 0.0 else 5.0, true).timeout
 	if active and not hosting and _join_time > 0.0 and _try_left <= 0.0 and not _linked():
 		_attempt()
 
@@ -338,7 +523,9 @@ func _reason() -> String:
 		"ad":
 			return "Böyle bir oda bulunamadı. Kod yanlış yazılmış ya da eskimiş: oda sahibi “Kodu kopyala”ya basıp yeniden göndersin, sen yapıştır. (Kod her oda kuruşta değişir.)"
 		"kapali":
-			return "Bu kodun odası kapalı. Oda sahibi odayı yeniden kursun, yeni kodu göndersin."
+			if _since == 0.0:
+				return "Bu kodun odası kapalı. Oda sahibinin ekranındaki kodla karşılaştırın."
+			return "Oda 20 dakikadır açılmadı. Kod eski olabilir ya da oda kapanmıştır: oda sahibinin ekranındaki kodla karşılaştırın."
 		"engel":
 			return "Odaya giden bağlantı kesiliyor, başka yol da tutmadı. İnternetin ya da virüs programın engelliyor olabilir: telefonunun internetini paylaşıp dene."
 		"modem":
@@ -350,6 +537,7 @@ func leave() -> void:
 	if _pid > 0:
 		OS.kill(_pid)
 	_pid = -1
+	_close_second()
 	_http2 = false
 	_join_time = 0.0
 	if _relay != null:
@@ -373,6 +561,7 @@ func _notification(what: int) -> void:
 		if _pid > 0:
 			OS.kill(_pid)
 			_pid = -1
+		_close_second()
 
 
 func _drop(reason: String) -> void:

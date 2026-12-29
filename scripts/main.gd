@@ -316,11 +316,15 @@ func show_room() -> void:
 	UI.label(box, "ODAN HAZIR", 34, Color(0.95, 0.82, 0.5), HORIZONTAL_ALIGNMENT_CENTER)
 	UI.rule(box, Color(0.95, 0.82, 0.5))
 	var pale := Color(0.92, 0.9, 0.82)
-	match net.tunnel_state:
+	match "baglaniyor" if net.tunnel_state in ["yok", "hata", "soruluyor"] and net.trying_second() else net.tunnel_state:
 		"bekliyor":
 			UI.label(box, "Oda kodu alınıyor...", 22, pale, HORIZONTAL_ALIGNMENT_CENTER)
-		"baglaniyor":
+		"baglaniyor", "soruluyor":
 			UI.label(box, "Oda internete açılıyor, birazdan kodun çıkacak...", 22, pale, HORIZONTAL_ALIGNMENT_CENTER)
+		"yayiliyor":
+			UI.label(box, "ODA KODU (şimdiden gönderebilirsin)", 16, pale, HORIZONTAL_ALIGNMENT_CENTER)
+			UI.text(box, net.code, 28, Color(1.0, 0.85, 0.45), 660, HORIZONTAL_ALIGNMENT_CENTER)
+			UI.text(box, "Oda açıldı, adresin internete yayılması bekleniyor. Cloudflare'de bu ara 2–15 dakika sürebiliyor. Arkadaşın kodu yazıp beklesin, hazır olunca kendiliğinden girer.\nODAYI KAPATMA: yeniden kurarsan kod değişir, beklemek baştan başlar.", 17, Color(1.0, 0.75, 0.5), 660, HORIZONTAL_ALIGNMENT_CENTER)
 		"hazir":
 			UI.label(box, "ODA KODU (arkadaşlarına gönder)", 16, pale, HORIZONTAL_ALIGNMENT_CENTER)
 			UI.text(box, net.code, 28, Color(0.6, 1.0, 0.65), 660, HORIZONTAL_ALIGNMENT_CENTER)
