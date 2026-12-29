@@ -9,6 +9,7 @@ const Passenger = preload("res://scripts/passenger.gd")
 const Floors = preload("res://scripts/floors.gd")
 const Upgrades = preload("res://scripts/upgrades.gd")
 const Loads = preload("res://scripts/loads.gd")
+const Loko = preload("res://scripts/loko_model.gd")
 
 # --- Oyunu kolaylaştırmak / zorlaştırmak için bu değerlerle oynayabilirsin ---
 const WAGON_COUNT := 2            # yolcu vagonu sayısı
@@ -261,8 +262,6 @@ func setup(the_track) -> void:
 
 	# Sabit parçaları birleştir: vagon başına yüzlerce çizim yerine birkaç tane
 	var keep: Array = [intercom_lamp, beam_haze, radio_lamp, map_paper]
-	for rod in rods:
-		keep.append_array([rod["coupling"], rod["main"]])
 	for c in cars:
 		U.bake(c["node"], keep)
 	_make_effects()
@@ -600,6 +599,10 @@ func car_title(no: int) -> String:
 # ---------------------------------------------------------------- elektrik
 
 func add_light(fuse: String, lamp: Light3D, energy: float, bulb: StandardMaterial3D) -> void:
+	if lamp is OmniLight3D:      # motor aynı anda 32 ışık çizebilir: uzak vagonların lambası yer kaplamasın
+		lamp.distance_fade_enabled = true
+		lamp.distance_fade_begin = 26.0
+		lamp.distance_fade_length = 9.0
 	lights.append({"fuse": fuse, "lamp": lamp, "energy": energy, "bulb": bulb, "glow": bulb.emission_energy_multiplier})
 
 
@@ -1334,19 +1337,9 @@ func _update_parts(delta: float) -> void:
 		var node: Node3D = w["node"]
 		node.rotation.x = -fposmod(_travel / float(w["radius"]), TAU)
 
-	var angle := -fposmod(_travel / 0.7, TAU)
+	var angle := -fposmod(_travel / Loko.WHEEL, TAU)
 	for rod in rods:
-		var side: float = rod["side"]
-		var a := angle + (PI / 2.0 if side > 0.0 else 0.0)
-		var offset := Vector3(0, cos(a) * 0.3, sin(a) * 0.3)
-		var coupling: Node3D = rod["coupling"]
-		coupling.position = Vector3(0.9 * side, 0.7, -0.7) + offset
-		var pin := Vector3(0.98 * side, 0.7, -0.7) + offset
-		var piston := Vector3(0.98 * side, 0.75, pin.z - 1.8)
-		var d := pin - piston
-		var main: Node3D = rod["main"]
-		main.position = (pin + piston) / 2.0
-		main.rotation.x = atan2(-d.y, d.z)
+		Loko.move(rod, angle)
 
 	var heat := clampf(firebox / 20.0, 0.0, 1.0)
 	var flicker := 0.85 + 0.1 * sin(_time * 13.0) + 0.05 * sin(_time * 31.0)
@@ -1470,13 +1463,13 @@ func _particles(parent: Node3D, pos: Vector3, amount: int, lifetime: float, colo
 func _make_effects() -> void:
 	var loco: Node3D = cars[0]["node"]
 	_smoke = _particles(loco, Vector3(0, Builder.FLOOR + 3.3, -3.6), 70, 4.0, Color(0.55, 0.55, 0.57), 0.35)
-	_vent = _particles(loco, Vector3(0, Builder.FLOOR + 2.75, -2.1), 30, 1.2, Color(1, 1, 1, 0.8), 0.12)
-	_whistle_steam = _particles(loco, Vector3(0, Builder.FLOOR + 2.75, -0.4), 40, 0.9, Color(1, 1, 1), 0.14)
+	_vent = _particles(loco, Vector3(0, Builder.FLOOR + 2.9, -1.95), 30, 1.2, Color(1, 1, 1, 0.8), 0.12)
+	_whistle_steam = _particles(loco, Vector3(0, Builder.FLOOR + 2.65, 1.35), 40, 0.9, Color(1, 1, 1), 0.14)
 	_whistle_steam.initial_velocity_max = 6.0
 	_fault_steam = _particles(loco, Vector3(-1.2, Builder.FLOOR + 1.1, -2.1), 40, 0.7, Color(1, 1, 1, 0.5), 0.06)
 	_fault_steam.direction = Vector3(-1, 0.6, 0)
 	for side: float in [-1.0, 1.0]:
-		var p := _particles(loco, Vector3(1.25 * side, 0.55, -3.6), 30, 1.1, Color(0.95, 0.95, 0.97, 0.7), 0.14)
+		var p := _particles(loco, Vector3(1.4 * side, 0.3, -4.2), 30, 1.1, Color(0.95, 0.95, 0.97, 0.7), 0.14)
 		p.direction = Vector3(side, 0.1, 0.0)
 		p.gravity = Vector3(0, 0.5, 0)
 		_cyl_steam.append(p)

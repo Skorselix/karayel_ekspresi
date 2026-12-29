@@ -33,7 +33,7 @@ Godot 4 ile yapıldı; yayınlanan sürümler Godot 4.8 ile hazırlanır.
 2. Godot'u aç → **Import** → `project.godot` dosyasını seç.
 3. Çalıştır: Mac'te **Cmd + B**, Windows/Linux'ta **F5** (ya da sağ üstteki ▶).
 
-Editörde 3D sahne boş görünür. Bu normal: her şey oyun çalışınca kodla kuruluyor.
+Editörde 3D sahne boş görünür. Bu normal: her şey oyun çalışınca kodla kuruluyor. Lokomotif ve kömür vagonunun dışı Blender modelidir (`modeller/lokomotif.glb`).
 
 ## Arkadaşlarla oynamak (2–6 kişi, ücretsiz)
 
@@ -687,6 +687,7 @@ Oyun her günün **başında** kendiliğinden kaydedilir. Gün ortasında ya da 
 | Kapıların açılma süresi | `scripts/train.gd` → `DOOR_TIME`  |
 | Oda, bağlantı | `scripts/net.gd` |
 | Ses dosyaları | `sesler` klasörü (`lokomotif.ogg` değişirse `sounds.gd` içindeki `CHUFFS` anları da değişmeli) |
+| Lokomotif modeli | `modeller/lokomotif.glb` ve yanındaki kaplamalar. Blender'da değiştirirsen nesne adlarını (`Govde`, `Teker`, `Biyel`…) koru; yerleştirme ve kolların hareketi `loko_model.gd` içinde |
 | Gazete fotoğrafları | `resimler/gun1.png` … `gun10.png` (yerine kendi resmini koyabilirsin) |
 | Pişme süreleri, fiyatlar | `scripts/goods.gd` |
 | Yemek hazırlama oyunları | `scripts/cook_games.gd` |
