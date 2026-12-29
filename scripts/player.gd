@@ -1447,6 +1447,8 @@ func use_target() -> void:
 			_use_passenger(target["person"])
 		"slot":
 			day.kitchen.use(day.kitchen.slots[target["index"]], self)
+		"spitkey":
+			day.kitchen.switch_spit(self)
 		"fuse":
 			var id: String = target["fuse"]
 			train.set_fuse(id, not train.fuses[id])
@@ -1910,10 +1912,12 @@ func _update_prompt() -> void:
 			prompt = _passenger_prompt(target["person"])
 		"slot":
 			prompt = day.kitchen.prompt(day.kitchen.slots[target["index"]], tray)
+		"spitkey":
+			prompt = day.kitchen.spit_prompt()
 		"fuse":
 			for info: Array in train.FUSES:
 				if info[0] == target["fuse"]:
-					prompt = "[E] %s: %s   (%d kW)\n%s" % [info[1], "KAPAT" if train.fuses[info[0]] else "AÇ", train.Loads.kw(info[0], train.owned), info[2]]
+					prompt = "[E] %s: %s   (%d kW)\n%s" % [info[1], "KAPAT" if train.fuses[info[0]] else "AÇ", train.kw(info[0]), info[2]]
 		"printer":
 			prompt = "Yazıcı: kabinin elektriği yok" if not train.powered("kabin") else ("[E] İlanları al" if not day.printed.is_empty() else "İlan yazıcısı")
 		"valve":

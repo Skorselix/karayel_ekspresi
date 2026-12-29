@@ -73,6 +73,8 @@ var interactables: Array = []
 var count: Dictionary = {}        # depoda hangi maldan kaç tane var
 var shelf: Dictionary = {}        # ürün -> {side, z, models, label} (raftaki yeri)
 var kitchen_slots: Array = []     # ocak, fırın, tost makinesi gözleri
+var spit_on := false              # döner ocağının düğmesi (kitchen.gd)
+var spit_parts := {}              # rezistans malzemesi, düğme kolu, lamba
 var tube_models: Array = []       # duvardaki yangın tüpleri
 var intercom_lamp: MeshInstance3D
 var newspaper_node: Node3D
@@ -628,12 +630,17 @@ func output() -> float:
 	return Loads.power(owned) * (1.0 if share >= LOW_POWER else lerpf(0.35, 1.0, (share - NO_POWER) / (LOW_POWER - NO_POWER)))
 
 
+## Bir sigortanın şu an çektiği (kW): kapalı döner ocağı elektrik yemez.
+func kw(id: String) -> int:
+	return Loads.kw(id, owned) - (Loads.KW_MORE["doner"] if id == "personel" and owned.has("doner") and not spit_on else 0)
+
+
 ## Açık sigortaların istediği (kW).
 func demand() -> int:
 	var total := 0
 	for id: String in fuses:
 		if fuses[id]:
-			total += Loads.kw(id, owned)
+			total += kw(id)
 	return total
 
 
@@ -711,7 +718,7 @@ func _show_loads(out: float, need: int) -> void:
 		row.visible = here
 		load_rows[id][1].visible = here
 		if here:
-			load_rows[id][1].text = "%d kW" % Loads.kw(id, owned)
+			load_rows[id][1].text = "%d kW" % kw(id)
 			var tint := Color(0.95, 0.93, 0.85) if fuses[id] and out > 0.0 else Color(0.42, 0.42, 0.4)
 			row.modulate = tint
 			load_rows[id][1].modulate = tint

@@ -14,7 +14,7 @@ R / F : gaz     T / G : fren     düdük ipi (kabinde H) : durakta kapıları ka
 KÜREK: kabinin arkasında asılı. Kömür atmak ve yoldaki kütüğü, taşı temizlemek için al, işin bitince Q ile as.
 KÖMÜR: ocağın yanındaki saat %50–80 arası ideal. Azında elektrik düşer, %20 altında kesilir. Basınç kırmızıysa VANA ile boşalt.
 ELEKTRİK: jeneratörün yanındaki tahtada kim kaç kW yiyor yazar. Yük üretimi geçerse şalter atar, birini kapat. KABİN kapalıysa interkom, yazıcı, telsiz ve megafon susar.
-SERİ KATİL: kimse bakmazken öldürür. Cesedi incele, yolculara “Cinayet anında ne gördün?” diye sor, defterinde ele. Yüzündeki iz değişmez.
+SERİ KATİL: kimse bakmazken öldürür. Cesedi incele, yolculara “Cinayet anında ne gördün?” diye sor, cevaplar defterine yazılır (J). İlandaki yüz izi değişmez.
 YAKALAMA: tabancayla E “Eller yukarı!”, sonra E basılı kelepçele (hırsızı da). Direnirse çatışırsın. SAVAŞ KAÇAĞI freni çekip atlarsa in, silahla yaklaş, “Dur!” de, kelepçele, trene dön.
 PUSU ve HAVA SALDIRISI: telsiz söyler, haritada kırmızıyla görünür. “Yere yatın” de, BÜTÜN ışıkları söndür, sen de C ile çömel.
 DIŞ KAPILAR: E ile açılır, tren dururken inilir. Kalkınca peronda yine durursan perona da inebilirsin.
@@ -22,14 +22,14 @@ SÜVARİ: atlılara ve depoya girene ateş et, yeterince vurursan kaçarlar. Son
 SİPARİŞ: başının üstünde ne istediği ve kalan süre yazar, istediğini tepsisine koy. Vagon karanlıksa yiyemez, ödemez. Yiyince çöpü kalır: topla, depodaki kutuya at. Pislik ceza getirir. Yalnız VIP bahşiş verir: ne kadar çabuk, o kadar çok.
 TEMİZLİK: vagonun sonunda solda hizmet dolabı, sağda tuvalet. Paspası al, kire bak, E. ATIK ya da SU lambası yanarsa durakta soldan in, hortumu lokomotifin altındaki kapağa tak.
 HİKÂYE: üstünde sarı ! olanla konuş (E). İyiliğin ilerde sana döner. RÜŞVET alırsan adam yakalanınca cezası sana da kesilir.
-OTEL: masanın önündeki valizi aç, kayıtsız eski eser varsa sahibine sor. Temizse biletiyle aynı numaralı dolaba kilitle; inerken söylediği dolabı aç, valizini ver.
+OTEL: odada kalanların valizini masanın önünde aç, kayıtsız eski eser varsa sahibine sor. Temizse biletiyle aynı numaralı dolaba kilitle; inerken söylediği dolabı aç, valizini ver.
 ODA SERVİSİ: resepsiyondaki telefon çalınca aç. Yemeği tepsiyle yük asansörüne koy, merdivenden çıkıp odaya ver. Giden misafirin çarşafını yıka, yatağı yap.
 MAKAS: haritada sapmayı işaretle, makas kolunun yanında dur, in, E basılı tutup kolu çevir.
 ARIZA: kabindeki kırmızı lamba yerini söyler, parçanın üstünde ! belirir. CAMLAR kırılırsa tahta çak.
 KASA: depo vagonunda. Şirket her gün 20 kr ekler. Kota iki kez kaçarsa maaşından kesilir, üçüncüde işten atılırsın.
 CER ATÖLYESİ: Haydarpaşa garının içinde. Biriken parayla mutfak, lokomotif ve vagon alınır; yeni vagonun 4 cıvatasını sık. “Vagon düzeni”nden sırayı değiştir, vinç taşır.
 AĞIRLIK: kabindeki seyir defterine bak. Lokomotifin çektiğini aşan tren çok yavaşlar. Yük işi perondaki memurdan alınır, vinç yükler.
-MUTFAK: malzemeyi yerine götür, E: her yemeğin kendi küçük oyunu var. Köfte ve şişi çevir. Baklavayı fırından sonra şerbetle. PERSONEL sigortası kapalıysa buzdolabı ısınır.
+MUTFAK: malzemeyi yerine götür, E: her yemeğin kendi küçük oyunu var. Köfte ve şişi çevir. Baklavayı fırından sonra şerbetle. Döner ocağı elektriklidir: yandaki düğmeden kapatırsan et yanmaz, somunla kes. PERSONEL sigortası kapalıysa buzdolabı ısınır.
 VALİZLER: valiz vagonunda ara. Saklı bir şey bulursan sahibine “Valizindeki ne?” diye sor.
 KOPARSA: dur, yönü GERİ yap, yavaşça yanaş, cıvataları tak. YANGIN: tüpü al, alevlere sık.
 SON DURAK: trenden in, perondaki arabana bin. Herkes binince eve gidilir."""

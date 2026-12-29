@@ -11,6 +11,7 @@ const PLATFORM_Y := 1.3          # peron yüksekliği (yerden)
 const QUEUE_GAP := 0.42           # aynı kapıdan geçenler arası süre (sn)
 const BAD_SHARE := Vector2(0.1, 0.18)   # binenlerin ne kadarı sorunlu (arananlar dahil, en çok beşte bir)
 const RICH_LEAST := 0.35         # VIP ve bar bundan boş kalmaz: parasını çıkarsın
+const RICH_BAG := 0.5             # VIP yolcuların valizlisi: valiz vagonuna bırakır (odada kalanlar otele)
 const SPAWN_EVERY := 2           # kaç karede bir yolcu üretilir (takılmasın)
 const ROUTE := [1, 2, 0]         # sırayla uğranan duraklar; 0 = Haydarpaşa (hem ilk hem son)
 const JANDARMA_SPOT := Vector3(4.7, PLATFORM_Y, -7.0)   # durak ortasına göre
@@ -176,10 +177,10 @@ func _spawn_one(index: int, who: Dictionary, all_wanted: Array, rich: bool, kind
 	person.setup(_rng, false, look)
 	look["case"] = _rng.randi_range(0, 4)
 	person.papers = Papers.make(_rng, look, day_data, track.stations[index]["name"], names, who, kind)
-	while rich and person.papers["inside"] != "":      # zenginin valizini uşağı taşır
+	while rich and person.papers["inside"] != "":      # zenginin valizinde yasak bir şey olmaz (oteldekiler ayrı: hotel.gd)
 		person.papers = Papers.make(_rng, look, day_data, track.stations[index]["name"], names, who, kind)
 	if rich:
-		person.papers["bag"] = false
+		person.papers["bag"] = _rng.randf() < RICH_BAG
 	if not who.is_empty():
 		person.papers["wanted"] = who
 	if stories != null:
@@ -326,24 +327,13 @@ func _alight(seat: Dictionary, door: Dictionary) -> void:
 	train.remove_talk(person)
 	person.facing_player = false
 	_alighting += 1
-	if hotel != null and seat.has("room") and hotel.is_guest(seat):      # önce resepsiyondan valizini alır
+	if hotel != null and hotel.is_guest(seat):      # önce resepsiyondan valizini alır
 		hotel.check_out(person, seat, _leave_car.bind(person, seat["car"], door["z"]))
 		return
 	door["time"] += QUEUE_GAP
 	var path: Array = train.path_down(seat)
 	path.append_array(_way_out(seat["car"], path[-1].z, door["z"]))
-	if hotel != null and person.status in ["rejected", "arrested"]:      # valizine jandarma el koyar
-		hotel.seize(person)
-	var visits: bool = hotel != null and hotel.is_guest(seat) and hotel.bag_of(person) > 0
-	person.walk(path, 1.8, _to_desk.bind(person, seat) if visits else _on_platform.bind(person), door["time"])
-
-
-## VIP salonundan inen, otel vagonuna girip valizini ister.
-func _to_desk(person, seat: Dictionary) -> void:
-	var car: Node3D = hotel.car()["node"]
-	var z: float = -Floors.HOTEL_DOOR
-	person.reparent(car)
-	hotel.check_out(person, seat, _leave_car.bind(person, car, z), [Vector3(2.55, PLATFORM_Y - track.RAIL_TOP, z), Vector3(1.45, Builder.FLOOR, z), Vector3(Floors.LANE, Builder.FLOOR, z)])
+	person.walk(path, 1.8, _on_platform.bind(person), door["time"])
 
 
 ## Koridordan kapıya, oradan perona.
@@ -400,9 +390,6 @@ func _board(person, seat: Dictionary, door: Dictionary) -> void:
 	_boarding += 1
 	if hotel != null and hotel.is_guest(seat):      # valizini resepsiyona bırakacak
 		person.hold_case(true)
-		if not seat.has("room"):
-			_desk_first(person, seat, door)
-			return
 	elif luggage != null and person.papers.get("bag", false):
 		_bag_drop(person, seat, door)
 		return
@@ -420,20 +407,6 @@ func _bag_drop(person, seat: Dictionary, door: Dictionary) -> void:
 		person.hold_case(false)
 		luggage.add(person)
 		person.walk([Vector3(1.45, Builder.FLOOR, 0), outside], 2.6, _go_in.bind(person, seat, door, false), 0.4), _bag_time)
-
-
-## VIP yolcu: önce otel vagonunda valizini bırakır, sonra salona geçer.
-func _desk_first(person, seat: Dictionary, door: Dictionary) -> void:
-	var car: Node3D = hotel.car()["node"]
-	var z: float = -Floors.HOTEL_DOOR
-	person.reparent(car)
-	var outside := Vector3(2.55, PLATFORM_Y - track.RAIL_TOP, z)
-	_bag_time += QUEUE_GAP * 2.0
-	person.walk([outside, Vector3(1.45, Builder.FLOOR, z), Vector3(Floors.LANE, Builder.FLOOR, z)], clampf(person.position.distance_to(outside) / 5.0, 2.0, 4.4),
-			hotel.check_in.bind(person, seat, z, func(from: float):
-				var path: Array = train.lane(car, from, z)
-				path.append_array([Vector3(1.45, Builder.FLOOR, z), outside])
-				person.walk(path, 2.4, _go_in.bind(person, seat, door, false), 0.7)), _bag_time)
 
 
 func _go_in(person, seat: Dictionary, door: Dictionary, queue: bool) -> void:

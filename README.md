@@ -209,15 +209,17 @@ yanına gidip **E'yi basılı tut**, kelepçele. Peşinden gelir; sen trene bini
 ## Seri katil ve dedektiflik
 
 Çoğu gün trende bir seri katil vardır. Çoğunun **adı bilinmez**; ilanda eski bir fotoğrafı durur. Saçını boyamış,
-bıyık, sakal ya da gözlüğünü değiştirmiştir. Cinsiyeti, ten rengi ve **yüzündeki iz** (ben ya da yara) aynı kalır.
+bıyık, sakal ya da gözlüğünü değiştirmiştir. Cinsiyeti ve ten rengi aynı kalır. Yüzünde yara izi ya da ben varsa o da değişmez,
+ama çoğunun **hiçbir izi yoktur**: ilanda yazar.
 
 1. Vagonda hiçbir oyuncu yokken birini öldürür, yerine oturur. Ayak başına en çok iki cinayet.
 2. Cesedi bulunca **E** ile incele: merceği karanlıkta gezdir, saklı iki kanıtı bul (saç teli, iplik, cinayet aleti,
    ayak izi, bilet koçanı, gözlük kılıfı).
 3. Yolculara **"Cinayet anında ne gördün?"** diye sor. Masumlar doğru söyler, katil yalan söyler. Cinayet aleti
    katilin mesleğini ele verir ("Neden gidiyorsun?").
-4. **J** ile defteri aç: resme tıkladıkça temiz (✕) ya da şüpheli (?) olur. İşaretler arkadaşlarınla ortaktır.
-5. Emin olunca tabancayla "Eller yukarı!", sonra kelepçe: **+35 kuruş**. Direnirse çatışırsınız.
+4. **J** ile defteri aç: konuştuğun herkesin altında bileti, eşkali, mesleği, sohbeti ve ifadesi yazar. Konuşmadıkların altta küçük durur.
+   Resme tıkladıkça temiz (✕) ya da şüpheli (?) olur. Notlar ve işaretler arkadaşlarınla ortaktır.
+5. Emin olunca tabancayla "Eller yukarı!", sonra kelepçe: **+35 kuruş**. Direnirse çatışırsınız. Katil yakalanınca cinayet sorusu kalkar.
 
 Kurbanının başındayken yakalarsan silahına sarılır. Her ölü 5 kuruş, katil trenden inip kaybolursa 12 kuruş ceza.
 
@@ -381,7 +383,7 @@ taşırırsan baştan. Bazısını çalkalamak, bazısını kaşıkla karıştı
 
 **Emanet (zemin kat)**
 
-1. Otel vagonu varsa VIP yolcular ve oda tutanlar önce oraya uğrar, valizini **resepsiyon masasının önüne** bırakır. Üstünde adı ve **bilet numarası** yazar.
+1. Yalnız **oda tutanlar** otele uğrar, valizini **resepsiyon masasının önüne** bırakır (öteki VIP yolcular valiz vagonunu kullanır). Üstünde adı ve **bilet numarası** yazar.
 2. Valize **E**: içindeki paralar, takılar, saatler, çekler görünür. Mermer baş, eski sikke ve yazmanın **kaydı** olmalı:
    kâğıdı yoksa ya da numarası sağdaki defterde yoksa kaçaktır. Eşyaya tıkla, **2** ile işaretle.
 3. Kaçaksa sahibinin yanına git, sor. Kimi rüşvet teklif eder, kimi inkâr eder; trenden indirebilirsin.
@@ -493,7 +495,7 @@ Başlangıçtaki tren ikisinde de tam sınırdadır: 76 ton, 18 kW.
 | Otel vagonu | | 14 ton, 2 kW |
 | Bar vagonu | | 16 ton, 5 kW |
 | Yük vagonu | | 8 ton ve yükü |
-| Buzdolabı / Döner tezgâhı | | 2 / 1 kW |
+| Buzdolabı / Döner tezgâhı | | 2 / 2 kW (döner yalnız ocağı açıkken) |
 | Otelin ikinci katı | | 7 ton, 2 kW |
 | Yolcu vagonunun ikinci katı (her biri) | | 6 ton, 1 kW |
 
@@ -546,16 +548,16 @@ tut**: kurtulur (+4). Geç kalırsan ölür (ceza 8).
 Valiz vagonuyla depo arasındadır. İlk gün ocak, fırın, tost makinesi ve kaşar için bir **tel dolap** vardır;
 ötekiler Cer Atölyesi'nden alınır.
 
-1. Malzemeyi al: çay, kahve, simit hamuru, ekmek, baklava tepsisi depoda; kaşar, et, süt dolapta.
+1. Malzemeyi al: çay, kahve, simit hamuru, hamburger ekmeği, somun, baklava tepsisi depoda; kaşar, et, süt dolapta.
 2. Yerine götür, **E**: her yemeğin kendi küçük oyunu açılır (demliği doldur, tostu bastır, fırını dereceye getir, şişi diz, döneri kes...).
-   Bitince yemek pişmeye başlar. Vazgeçersen malzeme tepside kalır. Çay ve kahve **ocağa**, tost **tost makinesine**, simit ve baklava tepsisi **fırına** (aynı anda 3 tane).
+   Bitince yemek pişmeye başlar. Vazgeçersen malzeme tepside kalır. Çay ve kahve **ocağa**, tost **tost makinesine**, simit ve baklava tepsisi **fırına** (tepsinde 3 tane varsa üçü birden girer, üçü birden çıkar).
 3. Pişince 24 saniye içinde al, yolcuya götür. Durumu aletin üstünde yazar.
 
 | Yemek | Nasıl | Kuruş |
 |---|---|---|
 | Izgara köfte | Izgarada bir yüzü pişince **E** ile çevir | 9 |
 | Hamburger | Ekmek ve pişmiş köfte tepsideyken hazırlık tahtasında diz | 15 |
-| Döner | Eti şişe tak; pişince tepside ekmek varken **E** ile kes (bir etten 4 porsiyon) | 13 |
+| Döner | Eti şişe tak, ocak açılır. Pişince tepside **somun ekmek** varken **E** ile kes (bir etten 4 porsiyon). Yandaki **düğmeden ocağı kapatırsan et yanmaz**; elektrik yoksa pişmez | 13 |
 | Şiş kebap | Mangalda, köfte gibi çevrilir | 17 |
 | Baklava | Tepsiyi fırında pişir, tatlı tezgâhında şerbetini çeksin | 14 |
 | Sütlaç | Tatlı tezgâhındaki ocakta | 11 |

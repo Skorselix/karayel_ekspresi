@@ -1933,19 +1933,31 @@ static func build_kitchen(train, car: Node3D, front_group: String, rear_group: S
 	var table := _slot(train, car, "Hazırlık tahtası", [], Vector3(1.05, FLOOR + 0.93, -1.0), "izgara")
 	table["board"] = true
 
-	# Döner tezgâhı: dik şiş, arkasında köz
+	# Döner tezgâhı: dik şiş, arkasında elektrikli rezistans; yanında aç/kapa düğmesi
+	var heat := U.glow(Color(1.0, 0.3, 0.05), 0.0)
 	var cabinet := U.mat(Color(0.3, 0.42, 0.38))
 	var doner: Node3D = train.add_kit(U.node(car, Vector3(1.1, FLOOR, 0.55)), "doner")
 	U.box(doner, Vector3(0.62, 0.06, 0.94), Vector3(-0.02, 0.87, 0), steel)
 	U.box(doner, Vector3(0.56, 0.82, 0.88), Vector3(0.02, 0.42, 0), cabinet)
 	U.box(doner, Vector3(0.06, 0.7, 0.62), Vector3(0.27, 1.27, 0), black)
 	for k in 5:
-		U.box(doner, Vector3(0.02, 0.05, 0.54), Vector3(0.235, 1.02 + k * 0.125, 0), U.glow(Color(1.0, 0.3, 0.05), 1.3))
+		U.box(doner, Vector3(0.02, 0.05, 0.54), Vector3(0.235, 1.02 + k * 0.125, 0), heat)
 	U.box(doner, Vector3(0.42, 0.04, 0.62), Vector3(0.08, 1.64, 0), steel)
 	U.cyl(doner, 0.17, 0.02, Vector3(-0.02, 0.92, 0), steel)
 	U.cyl(doner, 0.009, 0.72, Vector3(-0.02, 1.28, 0), steel, Vector3.ZERO, -1.0, 6)
 	U.box(doner, Vector3(0.02, 0.05, 0.42), Vector3(-0.24, 0.92, 0.0), steel, Vector3(0, 0, 0.2))      # bıçak
 	U.label(doner, "DÖNER", Vector3(-0.335, 0.6, 0), 0.0034, Vector3(0, -PI / 2, 0))
+	var panel := U.node(doner, Vector3(-0.12, 1.07, 0.38))
+	U.box(panel, Vector3(0.05, 0.34, 0.15), Vector3.ZERO, U.mat(Color(0.13, 0.14, 0.15), 0.4, 0.5))
+	U.box(panel, Vector3(0.012, 0.13, 0.075), Vector3(-0.028, -0.03, 0), steel)
+	U.label(panel, "OCAK", Vector3(-0.033, -0.125, 0), 0.0011, Vector3(0, -PI / 2, 0), CREAM)
+	var led := U.glow(Color(0.25, 1.0, 0.3), 0.0)
+	U.sphere(panel, 0.013, Vector3(-0.028, 0.115, 0), led)
+	var key := U.node(panel, Vector3(-0.036, -0.03, 0))
+	U.box(key, Vector3(0.05, 0.022, 0.03), Vector3(-0.018, 0, 0), U.mat(Color(0.75, 0.1, 0.06), 0.4))
+	train.spit_parts = {"heat": heat, "led": led, "key": key}
+	var knob := _interact(train, car, Vector3(0.94, FLOOR + 1.07, 0.93), 0.15, "spitkey")
+	knob["needs"] = "doner"
 	_slot(train, car, "Döner", ["doner"], Vector3(1.08, FLOOR + 0.93, 0.55), "doner")["spit"] = true
 
 	# Kebap mangalı ve tatlı tezgâhı: soldaki masanın yerine
@@ -2191,7 +2203,7 @@ static func build_storage(train, car: Node3D, front_group: String, rear_group: S
 		var place := crate(car, id, Vector3(1.1 * side, y, z), side)
 		place["z"] = z
 		train.shelf[id] = place
-		var more: String = {6: "ham_kuru", 7: "puro", 10: "cikolata"}.get(i, "")      # sonradan açılan malların yeri
+		var more: String = {6: "ham_kuru", 7: "puro", 9: "somun", 10: "cikolata"}.get(i, "")      # sonradan açılan malların yeri
 		for dz: float in [-0.76, 0.76]:      # yanlardaki kapalı koliler
 			var tall := 0.3 + 0.1 * ((i + int(dz > 0.0)) % 3)
 			var box: Node3D = train.add_kit(U.node(car), "!mal:" + more) if more != "" and dz > 0.0 else car

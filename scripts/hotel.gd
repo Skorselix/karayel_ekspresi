@@ -76,9 +76,9 @@ static func room_name(i: int) -> String:
 
 # ---------------------------------------------------------------- giriş: valiz bırakma
 
-## Bu koltuğun yolcusu valizini emanete bırakır mı? VIP salonundakiler ve odada kalanlar.
+## Bu koltuğun yolcusu valizini emanete bırakır mı? Yalnız odada kalanlar; öteki VIP'ler valiz vagonunu kullanır.
 func is_guest(seat: Dictionary) -> bool:
-	return seat.get("car_no", 0) in [3, 5] and train.has_wagon("otel")
+	return seat.has("room") and train.has_wagon("otel")
 
 
 ## Valizinde ne var? Eski eserin kaydı olmalı.
@@ -132,8 +132,8 @@ func _worth(kind: String) -> String:
 
 
 ## Kapıdan giren misafir: masaya valizini bırakır, dolap numarasını alır, yerine geçer.
-## z: girdiği kapı, then: valizi bırakınca ne yapacağı (VIP salonuna döner); boşsa odasına çıkar.
-func check_in(person, seat: Dictionary, z: float, then: Callable = Callable()) -> void:
+## z: girdiği kapı. Valizi bırakınca odasına çıkar.
+func check_in(person, seat: Dictionary, z: float) -> void:
 	var node: Node3D = car()["node"]
 	var place := _free_place()
 	var at := _place_z(place)
@@ -157,9 +157,6 @@ func check_in(person, seat: Dictionary, z: float, then: Callable = Callable()) -
 		if bags.has(id):
 			bags[id]["place"] = ["yer", place]
 			_show_bag(id)
-		if then.is_valid():
-			then.call(at)
-			return
 		var way: Array = train.path_up(seat)
 		var first: Vector3 = way[0]
 		var steps: Array = [Vector3(Floors.LANE, Builder.FLOOR, first.z)]
@@ -190,11 +187,6 @@ func bag_of(person) -> int:
 		if bags[id]["person"] == person:
 			return id
 	return 0
-
-
-func seize(person) -> void:
-	if bag_of(person) > 0:
-		_forget(bag_of(person))
 
 
 func _show_bag(id: int) -> void:
@@ -381,13 +373,11 @@ func _swing(i: int) -> void:
 # ---------------------------------------------------------------- çıkış: valizi geri verme
 
 ## İnen misafir masaya gelir, dolap numarasını söyler. done: valizini alınca (ya da vazgeçince) çağrılır.
-## start: VIP salonundan gelenin otele girdiği yol; odadan inenlerde boş.
-func check_out(person, seat: Dictionary, done: Callable, start: Array = []) -> void:
-	if seat.has("room"):
-		leave_room(seat["room"])
+func check_out(person, seat: Dictionary, done: Callable) -> void:
+	leave_room(seat["room"])
 	var node: Node3D = car()["node"]
 	var id := bag_of(person)
-	var path: Array = start if not start.is_empty() else train.path_down(seat)
+	var path: Array = train.path_down(seat)
 	if id == 0 or person.status in ["rejected", "arrested"]:
 		if id > 0:
 			_forget(id)
@@ -395,8 +385,7 @@ func check_out(person, seat: Dictionary, done: Callable, start: Array = []) -> v
 		return
 	var n := claims.size() % 5
 	var at: float = Floors.DESK.x + 0.35 + n * 0.5
-	if start.is_empty():
-		path.append(Vector3(Floors.LANE, Builder.FLOOR, path[-1].z))
+	path.append(Vector3(Floors.LANE, Builder.FLOOR, path[-1].z))
 	path.append_array(train.lane(node, path[-1].z, at))
 	var claim := {"person": person, "bag": id, "left": CLAIM_TIME, "age": 0.0, "done": done, "z": at, "here": false}
 	claims.append(claim)

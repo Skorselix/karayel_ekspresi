@@ -16,7 +16,7 @@ const NAME := {"v1": "1. yolcu vagonu", "v2": "2. yolcu vagonu", "valiz": "Valiz
 const WEIGHT_MORE := {"tender": 4, "zirh": 6, "yatak": 7, "ust1": 6, "ust2": 6}      # trene ağırlık ekleyen yükseltmeler
 ## Sigortaların çektiği elektrik.
 const KW := {"fener": 3, "silecek": 1, "kabin": 2, "v1": 3, "v2": 3, "valiz": 1, "personel": 4, "depo": 1, "v3": 5, "v4": 5, "v5": 2}
-const KW_MORE := {"buzdolabi": 2, "doner": 1, "yatak": 2, "ust1": 1, "ust2": 1}      # sonradan takılanlar
+const KW_MORE := {"buzdolabi": 2, "doner": 2, "yatak": 2, "ust1": 1, "ust2": 1}      # sonradan takılanlar
 const KW_AT := {"buzdolabi": "personel", "doner": "personel", "yatak": "v5", "ust1": "v1", "ust2": "v2"}      # hangi sigortaya bağlılar
 const WAGON_FUSES := ["v1", "v2", "valiz", "personel", "depo", "v3", "v4", "v5"]
 

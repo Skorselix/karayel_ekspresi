@@ -29,7 +29,7 @@ const CATALOGUE := [
 			["bar", "Bar vagonu", "Zenginlere içki ve kokteyl.", 75, ["vip"]],
 		]],
 		["otel", "Karayel Otel", "Emanet ve odalar", [
-			["otel", "Otel vagonu", "Resepsiyon ve kilitli dolaplar: zenginlerin valizleri.", 55, ["vip"]],
+			["otel", "Otel vagonu", "Resepsiyon ve kilitli dolaplar. Misafir için ikinci katı da ister.", 55, ["vip"]],
 			["yatak", "Otel vagonu ikinci kat", "Üç oda, ortak banyo, oda servisi, yük asansörü.", 80, ["otel", "camasir", "belge"]],
 		]],
 		["belge", "İki Kat Ruhsatı", "Üst kat izni ve üst katlar", [
@@ -49,7 +49,7 @@ const CATALOGUE := [
 		["et", "Izgara ve Mangal", "Etler", [
 			["izgara", "Izgara", "Izgara köfte ve hamburger satılır.", 30, ["buzdolabi"]],
 			["kebap", "Kebap mangalı", "İki şişlik özel ocak. Pahalıya satılır.", 40, ["buzdolabi"]],
-			["doner", "Döner tezgâhı", "Bir şiş et dört döner eder.", 45, ["buzdolabi"]],
+			["doner", "Döner tezgâhı", "Elektrikli. Bir şiş et, somun arasında dört döner eder.", 45, ["buzdolabi"]],
 		]],
 		["tatli", "Tatlıcı", "Tatlılar", [
 			["tatli", "Tatlı tezgâhı", "Baklava; buzdolabı da varsa sütlaç.", 35, []],

@@ -246,6 +246,8 @@ func _testify() -> void:
 
 
 func _say(person, line: String) -> void:
+	if person.papers["asked"].has(4):      # önceki cinayet için verdiği ifade defterde kalır
+		person.papers["told"] = person.papers.get("told", []) + [person.papers["answers"][4]]
 	person.papers["answers"].resize(5)
 	person.papers["answers"][4] = line
 	person.papers["murder"] = true
@@ -283,6 +285,28 @@ func mark(number: int) -> void:
 	marks[number] = (int(marks.get(number, 0)) + 1) % 3
 
 
+## Bir yolcudan öğrenilenler: [başlık, metin]. Evrakına bakılınca bilet ve eşkal, soruldukça cevaplar.
+func notes(p) -> Array:
+	var q: Dictionary = p.papers
+	var asked: Array = q["asked"]
+	var list: Array = [["Bilet", "%s → %s" % [q["from"], q["to"]]]]
+	var mark: int = p.look.get("mark", 0)
+	list.append(["Eşkal", ("%s giysi" % SHIRTS[p.look["shirt"]] if not p.look.get("rich", false) else "şık giyimli") + (", " + Papers.MARKS[mark] if mark > 0 else ", yüzünde iz yok")])
+	if asked.has(0):
+		list.append(["Mesleği", str(Compare.JOB_NAMES[q["claims"][0]["value"]])])
+	if asked.has(1):
+		list.append(["İnecek", str(q["claims"][1]["value"])])
+	if asked.has(2):
+		list.append(["Sohbet", q["answers"][2]])
+	if asked.has(3):
+		list.append(["Valizi", q["answers"][3]])
+	for line: String in q.get("told", []):
+		list.append(["Önceki ifade", line])
+	if asked.has(4) and q["answers"].size() > 4:
+		list.append(["İfade", q["answers"][4]])
+	return list
+
+
 ## Defterde görünen her şey: kanıtlar ve o vagondaki şüpheliler.
 func book() -> Dictionary:
 	if day.guest:
@@ -302,7 +326,7 @@ func book() -> Dictionary:
 			look[key] = p.look[key]
 		look["mark"] = p.look.get("mark", 0) if seen else 0      # izi ancak yakından bakınca görürsün
 		list.append([number_of(p), p.papers["name"] if seen else "evrakına bakılmadı", "%d. sıra %s" % [seat["row"], "sağ" if seat["pos"].x > 0.0 else "sol"],
-				look, int(marks.get(number_of(p), 0)), Compare.JOB_NAMES[p.papers["claims"][0]["value"]] if p.papers["asked"].has(0) else "", p.status == "arrested"])
+				look, int(marks.get(number_of(p), 0)), Compare.JOB_NAMES[p.papers["claims"][0]["value"]] if p.papers["asked"].has(0) else "", p.status == "arrested", notes(p) if seen else []])
 	return {"car": train.car_title(car_no), "dead": found.size(), "clues": clues.duplicate(), "people": list, "solved": solved}
 
 
@@ -320,7 +344,7 @@ func update(delta: float) -> void:
 	if killer == null:
 		return
 	if not loose():
-		if is_instance_valid(killer) and not solved and killer.status in ["arrested", "down"] and state != "gone":
+		if is_instance_valid(killer) and not solved and killer.status in ["arrested", "down", "wounded"] and state != "gone":
 			_solve()
 		return
 	if state == "back" and _next_in > EVERY.x - 1.0 and absf(killer.position.x) < 0.4 and watched(killer.seat["car_no"], true):
@@ -342,6 +366,7 @@ func update(delta: float) -> void:
 
 func _solve() -> void:
 	solved = true
+	_drop_questions()
 	day.announce("VAKA ÇÖZÜLDÜ! Seri katil: %s." % killer.papers["wanted"]["name"], 6.0)
 
 
@@ -365,10 +390,24 @@ func on_station() -> void:
 		_paid = victims.size()
 
 
+## Vaka kapandı: kimseye artık "Cinayet anında ne gördün?" diye sorulmaz.
+func _drop_questions() -> void:
+	for seat: Dictionary in train.seats:
+		var p = seat["person"]
+		if p == null or not p.papers.has("murder"):
+			continue
+		if p.papers["asked"].has(4):      # duyduğun ifade defterde kalır
+			p.papers["told"] = p.papers.get("told", []) + [p.papers["answers"][4]]
+		p.papers.erase("murder")
+		p.papers["asked"].erase(4)
+		p.papers["answers"].resize(4)
+
+
 ## Katil bu durakta iniyor ve yakalanmadı.
 func got_away() -> void:
 	day.fine(FINE_GONE, "Seri katil trenden inip kayboldu")
 	state = "gone"
+	_drop_questions()
 	killer = null
 
 

@@ -178,6 +178,10 @@ func setup(rng: RandomNumberGenerator, sitting: bool, the_look: Dictionary = {})
 			U.box(head, Vector3(0.011, 0.075, 0.012), Vector3(-0.055, 0.04, -0.134), U.mat(Color(0.52, 0.16, 0.13)), Vector3(0, 0, 0.5))
 		4:
 			U.box(head, Vector3(0.011, 0.07, 0.012), Vector3(0.078, -0.03, -0.108), U.mat(Color(0.52, 0.16, 0.13)), Vector3(0, 0.6, -0.7))
+		5:
+			U.box(head, Vector3(0.052, 0.01, 0.012), Vector3(0.002, -0.018, -0.133), U.mat(Color(0.52, 0.16, 0.13)), Vector3(0, 0, 0.35))
+		6:
+			U.box(head, Vector3(0.011, 0.045, 0.014), Vector3(-0.03, -0.097, -0.094 if not look["beard"] else -0.124), U.mat(Color(0.52, 0.16, 0.13)), Vector3(-0.6 if not look["beard"] else 0.0, 0, 0.6))
 	if rich:
 		_dress_up(female)
 	if thief:      # kasket ve yüz mendili

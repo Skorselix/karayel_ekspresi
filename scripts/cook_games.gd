@@ -257,8 +257,11 @@ class Oven extends Cook:
 	var dabs: Array = []          # yağlanacak yerler
 	var lid := 0.0                # kapak: 0 açık, 1 kapalı
 	var brushing := false
+	var many := 1
 
 	func start() -> void:
+		if many > 1:
+			title = "%d SİMİDİ FIRINA VER" % many if dish == "simit" else "%d TEPSİ BAKLAVAYI FIRINA VER" % many
 		goal = {"simit": 220.0, "kuru": 180.0, "ordek": 200.0}[dish] + 10.0 * rng.randi_range(-1, 1)
 		at = TRAY
 		if dish != "simit":
@@ -317,8 +320,8 @@ class Oven extends Cook:
 	func food(c, p: Vector2, k: float) -> void:
 		c.draw_rect(Rect2(p - Vector2(125, 28) * k, Vector2(250, 56) * k), Color(0.3, 0.3, 0.33))
 		if dish == "simit":
-			for i in 3:
-				c.draw_arc(p + Vector2(-78 + i * 78, -4) * k, 24 * k, 0, TAU, 26, Color(0.95, 0.86, 0.66), 13.0 * k, true)
+			for i in many:
+				c.draw_arc(p + Vector2(-39 * (many - 1) + i * 78, -4) * k, 24 * k, 0, TAU, 26, Color(0.95, 0.86, 0.66), 13.0 * k, true)
 		elif dish == "kuru":
 			for i in 12:
 				var q := p + Vector2(-95 + (i % 6) * 38, -12 + (i / 6) * 22) * k
@@ -706,7 +709,12 @@ class Carve extends Cook:
 		for i in 11:
 			var w := 68.0 + i * 4.5 + 6.0 * sin(i * 2.3 + time * 0.4) - cuts * 4.0
 			c.draw_rect(Rect2(350 - w, 335 - i * 27, w * 2, 25), Color(0.42, 0.2, 0.09) if i % 3 else Color(0.6, 0.36, 0.2))
-		c.draw_rect(Rect2(395, 385, 190, 16), Color(0.93, 0.93, 0.9))
+		c.draw_rect(Rect2(385, 401, 210, 12), Color(0.93, 0.93, 0.9))
+		c.draw_set_transform(Vector2(490, 392), 0.0, Vector2(1.0, 0.17))      # ikiye açılmış somun
+		c.draw_circle(Vector2.ZERO, 92, Color(0.72, 0.44, 0.18))
+		c.draw_set_transform(Vector2(490, 386), 0.0, Vector2(1.0, 0.13))
+		c.draw_circle(Vector2.ZERO, 86, Color(0.96, 0.86, 0.64))
+		c.draw_set_transform(Vector2.ZERO)
 		for s: Array in slices:
 			c.draw_set_transform(s[0], s[1])
 			c.draw_rect(Rect2(-24, -6, 48, 12), Color(0.45, 0.22, 0.1))

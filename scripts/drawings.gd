@@ -57,6 +57,10 @@ class Portrait extends Control:
 				draw_line(c + Vector2(7, -16), c + Vector2(17, -1), Color(0.5, 0.16, 0.12), 2.6)
 			4:
 				draw_line(c + Vector2(-22, 6), c + Vector2(-12, 17), Color(0.5, 0.16, 0.12), 2.6)
+			5:
+				draw_line(c + Vector2(-7, 9), c + Vector2(6, 5), Color(0.5, 0.16, 0.12), 2.6)
+			6:
+				draw_line(c + Vector2(5, 24), c + Vector2(12, 30), Color(0.5, 0.16, 0.12), 2.6)
 		if look["glasses"]:
 			var gold := Color(0.35, 0.25, 0.05)
 			for x: float in [-11.0, 11.0]:

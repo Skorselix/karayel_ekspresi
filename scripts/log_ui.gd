@@ -91,7 +91,7 @@ func _build() -> void:
 	for info: Array in train.FUSES:
 		if train.fuses.has(info[0]):
 			var on: bool = train.fuses[info[0]]
-			_row(right, info[1], ("%d kW" if on else "%d kW (kapalı)") % Loads.kw(info[0], train.owned), UI.INK if on else Color(0.5, 0.45, 0.38))
+			_row(right, info[1], ("%d kW" if on else "%d kW (kapalı)") % train.kw(info[0]), UI.INK if on else Color(0.5, 0.45, 0.38))
 	UI.rule(right)
 	var need: int = train.demand()
 	var out: float = train.output()

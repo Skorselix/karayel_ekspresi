@@ -9,9 +9,11 @@ const SPY_SHARE := 0.4            # sorunluların ne kadarı evrakı temiz casus
 const WEAPON_SHARE := 0.14        # sorunluların ne kadarı temiz evraklı ama valizinde ruhsatsız silah taşıyor
 const PERMIT_CHANCE := 0.07       # ruhsatlı silah: suçsuz
 const PROBLEM_CHANCE := 0.15      # sorunlu yolcu oranı (tek tek üretilenlerde; kalabalığın payı boarding.gd'de)
-const MARK_CHANCE := 0.3          # yüzünde ben ya da yara izi olanlar
+const MARK_CHANCE := 0.4          # yüzünde ben ya da yara izi olanlar
 ## Yüzdeki değişmeyen iz: kılık değiştiren de bunu gizleyemez.
-const MARKS := ["", "sol yanağında ben", "sağ yanağında ben", "kaşında yara izi", "yanağında yara izi"]
+const MARKS := ["", "sol yanağında ben", "sağ yanağında ben", "kaşında yara izi", "yanağında yara izi", "burnunda yara izi", "çenesinde yara izi"]
+const KILLER_MOLE := 0.2          # gizli katilin yüzünde ben olma ihtimali
+const KILLER_SCAR := 0.35         # ... yara izi olma ihtimali; gerisinde hiçbir iz yoktur
 const HAIR_NAMES := ["siyah", "kumral", "sarı", "kır"]
 
 
@@ -26,7 +28,7 @@ static func random_look(rng: RandomNumberGenerator) -> Dictionary:
 		"skin": rng.randi_range(0, 3),
 		"shirt": rng.randi_range(0, 7),
 		"pants": rng.randi_range(0, 3),
-		"mark": rng.randi_range(1, 4) if rng.randf() < MARK_CHANCE else 0,
+		"mark": rng.randi_range(1, MARKS.size() - 1) if rng.randf() < MARK_CHANCE else 0,
 	}
 
 
@@ -238,7 +240,8 @@ static func wanted_person(rng: RandomNumberGenerator, day: Dictionary, alias: bo
 static func secret_killer(rng: RandomNumberGenerator, day: Dictionary) -> Dictionary:
 	var person := wanted_person(rng, day, true, "katil")
 	var old: Dictionary = person["look"].duplicate()
-	old["mark"] = rng.randi_range(1, 4)
+	var luck := rng.randf()
+	old["mark"] = rng.randi_range(1, 2) if luck < KILLER_MOLE else (rng.randi_range(3, MARKS.size() - 1) if luck < KILLER_MOLE + KILLER_SCAR else 0)
 	person["photo"] = old
 	person["look"] = disguise(old, rng)
 	person["desc"] = describe(old)
