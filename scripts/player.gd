@@ -1033,6 +1033,8 @@ func _ignored(it: Dictionary) -> bool:
 			return (day.phase != "driving" and train.side_doors[it["side"]]["side"] > 0.0) or not train.side_doors[it["side"]]["open"]
 		"wc":
 			return float(it["door"]["amount"]) < 0.5 and (pos.x > 0.6 if up else pos.x < 0.55)
+		"staff":
+			return not day.staff.can_hire(it["job"])
 		"shovel":
 			return not shovel and train.shovels <= 0
 		"tray":
@@ -1492,6 +1494,8 @@ func use_target() -> void:
 				message.emit(day.NO_POWER % "Megafon")
 		"workshop":
 			day.fx("shop", self)
+		"staff":
+			day.staff.hire(target["job"], self)
 		"bar":
 			if not haul.is_empty():
 				_store_haul("bar")
@@ -1959,6 +1963,8 @@ func _update_prompt() -> void:
 			prompt = day.luggage.prompt(target["bag"])
 		"mic":
 			prompt = "[E] Megafon: yolculara anons yap" if train.powered("kabin") else "Megafon: kabinin elektriği yok"
+		"staff":
+			prompt = day.staff.prompt(target["job"])
 		"workshop":
 			prompt = "[E] Cer Atölyesi: treni yükselt, vagon al\nKasa: %d kr" % day.cash
 		"bar":

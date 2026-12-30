@@ -780,7 +780,7 @@ func _host_tick(slow: bool) -> void:
 	var parts := {}
 	if slow:
 		parts = {"train": day.train.net_state(), "day": day.net_state(), "roads": day.roads.net_state(), "kitchen": day.kitchen.net_state(),
-				"war": day.war.net_state(), "shop": day.workshop.net_state(), "bags": day.luggage.net_state(), "case": day.murder.net_state(), "horses": day.riders.net_state(), "hotel": day.hotel.net_state(), "wc": day.wc.net_state(), "tale": day.stories.net_state()}
+				"war": day.war.net_state(), "shop": day.workshop.net_state(), "bags": day.luggage.net_state(), "case": day.murder.net_state(), "horses": day.riders.net_state(), "hotel": day.hotel.net_state(), "wc": day.wc.net_state(), "staff": day.staff.net_state(), "tale": day.stories.net_state()}
 		var alive := PackedInt32Array()
 		for person in get_tree().get_nodes_in_group("kisi"):
 			if not is_instance_valid(person) or person.is_queued_for_deletion() or not day.is_ancestor_of(person):
@@ -932,6 +932,8 @@ func _take_state(day, data: Array) -> void:
 		day.luggage.net_apply(parts["bags"])
 	if parts.has("tale"):
 		day.stories.net_apply(parts["tale"])
+	if parts.has("staff"):
+		day.staff.net_apply(parts["staff"])
 	if parts.has("wc"):
 		day.wc.net_apply(parts["wc"])
 	if parts.has("hotel"):

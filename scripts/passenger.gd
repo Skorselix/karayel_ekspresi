@@ -78,6 +78,13 @@ var _torch: Node3D
 var _case: Node3D             # elindeki valiz
 var _marker: Label3D
 # --- İnternetten oynarken ---
+var led := false               # gündelikçi: yerini staff.gd yürütür
+var working := false:          # paspas, tamir ya da bilet hareketi
+	set(on):
+		working = on
+		if _tool != null and look.get("job", "") != "temizlik":
+			_tool.visible = on
+var _tool: Node3D
 var puppet := false           # hareketini başka bilgisayar yönetiyor
 var shots := 0                # kaç kez ateş etti (alev parlaması için)
 var holding := ""             # arkadaşın elindeki: silah, tup, komur, koli
@@ -232,11 +239,44 @@ func setup(rng: RandomNumberGenerator, sitting: bool, the_look: Dictionary = {})
 		_torch.add_child(light)
 		mounted = true
 	U.bake(self)
+	if look.has("job"):
+		_job_clothes(look["job"])
 	add_to_group("kisi")
 	_phase = rng.randf() * TAU
 	_sit = 1.0 if sitting else 0.0
 	_sit_goal = _sit
 	_pose(false)
+
+
+## Gündelikçinin kasketi, önlüğü ve aleti.
+func _job_clothes(job: String) -> void:
+	var tone := U.mat({"temizlik": Color(0.35, 0.42, 0.4), "bilet": Color(0.08, 0.1, 0.22), "teknik": Color(0.2, 0.26, 0.42)}[job], 0.8)
+	var brass := U.mat(Color(0.88, 0.68, 0.25), 0.3, 0.85)
+	var wear := U.node(head)
+	U.cyl(wear, 0.15, 0.07, Vector3(0, 0.13, 0), tone)
+	U.box(wear, Vector3(0.2, 0.015, 0.1), Vector3(0, 0.1, -0.16), tone)
+	if job == "bilet":
+		U.sphere(wear, 0.022, Vector3(0, 0.14, -0.15), brass)
+	U.bake(wear)
+	var apron := U.node(body)
+	U.box(apron, Vector3(0.3, 0.5 if job != "bilet" else 0.24, 0.02), Vector3(0, 0.16 if job != "bilet" else 0.34, -0.122), tone)
+	for y: float in [0.3, 0.38] if job == "bilet" else []:
+		U.sphere(apron, 0.014, Vector3(0, y, -0.135), brass)
+	U.bake(apron)
+	_tool = U.node(body)
+	match job:
+		"temizlik":
+			_tool.position = Vector3(0.2, -0.75, -0.34)
+			load("res://scripts/train_builder.gd").mop_model(_tool)
+		"bilet":
+			_tool.position = Vector3(0, 0.2, -0.42)
+			U.box(_tool, Vector3(0.2, 0.012, 0.14), Vector3.ZERO, U.mat(Color(0.93, 0.89, 0.76)), Vector3(0.5, 0, 0))
+		"teknik":
+			_tool.position = Vector3(0.12, 0.22, -0.5)
+			U.box(_tool, Vector3(0.035, 0.26, 0.02), Vector3.ZERO, U.mat(Color(0.6, 0.62, 0.65), 0.3, 0.8))
+			U.cyl(_tool, 0.045, 0.025, Vector3(0, 0.14, 0), U.mat(Color(0.6, 0.62, 0.65), 0.3, 0.8), Vector3(PI / 2, 0, 0), -1.0, 6)
+	U.bake(_tool)
+	_tool.visible = job == "temizlik"
 
 
 ## At modeli: ön -Z. Bacaklar sırayla "b0".."b3" adlı düğümlerdir.
@@ -540,15 +580,16 @@ const EAT := 256
 const RIDE := 512
 const SLEEP := 1024
 const URGE := 2048
+const WORK := 4096
 
 
 ## parent: vagonun kimliği, "" dünya. Trende yürüyenler (hırsız) raylı konumla gider.
 func net_state(parent: String) -> Array:
 	var bits := 0
-	if (is_walking() and _delay <= 0.0 and _sit <= 0.0 and _fall <= 0.0) or (mounted and gallop > 0.3):
+	if led or (is_walking() and _delay <= 0.0 and _sit <= 0.0 and _fall <= 0.0) or (mounted and gallop > 0.3):
 		bits |= MOVING
 	for pair: Array in [[armed_now, ARMED], [hands_up, HANDS], [cuffed, CUFFS], [has_loot, LOOT], [facing_player, FACING],
-			[duck_goal and duck_in <= 0.0, DUCK], [_case != null, CASE], [eating, EAT], [mounted, RIDE], [sleeping, SLEEP], [urge, URGE]]:
+			[duck_goal and duck_in <= 0.0, DUCK], [_case != null, CASE], [eating, EAT], [mounted, RIDE], [sleeping, SLEEP], [urge, URGE], [working, WORK]]:
 		if pair[0]:
 			bits |= pair[1]
 	var load_kind := ""
@@ -588,6 +629,8 @@ func net_apply(s: Array, train) -> void:
 	eating = bits & EAT != 0
 	sleeping = bits & SLEEP != 0
 	urge = bits & URGE != 0
+	if working != (bits & WORK != 0):
+		working = bits & WORK != 0
 	_net_lift = s[16]
 	if (bits & RIDE != 0) != mounted:
 		ride(bits & RIDE != 0)
@@ -757,6 +800,9 @@ func _process(delta: float) -> void:
 				position = _from
 				rotation = Vector3.ZERO
 				sit_down()
+	elif led:
+		moving = true
+		_stride += delta * 8.5
 	elif _delay > 0.0:
 		_delay -= delta
 	elif rail_train != null and _climb_to != rail_y:
@@ -782,7 +828,7 @@ func _process(delta: float) -> void:
 		moving = true
 		_stride += delta * (4.0 + gallop)
 	if rail_train != null:
-		var xf: Transform3D = rail_train.walker_transform(rail_pos.x + rail_train.dodge(rail_pos), rail_pos.y, rail_y)
+		var xf: Transform3D = rail_train.walker_transform(rail_pos.x + (0.0 if look.has("job") else rail_train.dodge(rail_pos)), rail_pos.y, rail_y)
 		var lean := _tilt()
 		global_transform = xf * Transform3D(Basis(Vector3.UP, _heading), Vector3(0, 0.13 * lean, 0)) \
 				* Transform3D(Basis(Vector3.RIGHT, _fall_dir * PI / 2.0 * lean).scaled(Vector3.ONE * tall), Vector3.ZERO)
@@ -912,9 +958,26 @@ func _thaw() -> void:
 		limb.visible = true
 
 
+func _pose_work() -> void:
+	match look.get("job", ""):
+		"temizlik":      # paspası öne arkaya sürer
+			var push := sin(_time * 4.5)
+			_tool.rotation = Vector3(0.5 + 0.22 * push, 0, 0.15 * sin(_time * 2.2))
+			for i in 2:
+				(_arms[i] as Node3D).rotation = Vector3(0.95 + 0.3 * push, 0, 0.35 if i == 0 else -0.1)
+		"teknik":      # anahtarı çevirir
+			var turn := sin(_time * 7.0)
+			_tool.rotation.z = 0.6 * turn
+			(_arms[0] as Node3D).rotation = Vector3(1.15, 0, 0.3)
+			(_arms[1] as Node3D).rotation = Vector3(1.3 + 0.2 * turn, 0, -0.15)
+		_:
+			for i in 2:
+				(_arms[i] as Node3D).rotation = Vector3(1.1 + 0.05 * sin(_time * 3.0), 0, 0.3 if i == 0 else -0.3)
+
+
 func _pose(moving: bool) -> void:
 	var calm := not moving and _fall <= 0.0 and _duck <= 0.0 and _crouch <= 0.0 and order.is_empty() and not eating and not armed_now \
-			and not hands_up and not cuffed and not carrying and _rifle == null and (_sit >= 1.0 or _sit <= 0.0) and holding == ""
+			and not hands_up and not cuffed and not carrying and _rifle == null and _tool == null and (_sit >= 1.0 or _sit <= 0.0) and holding == ""
 	if not calm:
 		_thaw()
 	elif _still < 3:
@@ -981,6 +1044,11 @@ func _pose(moving: bool) -> void:
 		var bite := maxf(sin(_time * 1.9 + _phase), 0.0)
 		(_arms[1] as Node3D).rotation = Vector3(0.95 + 1.25 * bite, 0, -0.3 * bite)
 		(_arms[0] as Node3D).rotation = Vector3(0.85, 0, 0.15)
+	elif working:
+		_pose_work()
+	elif _tool != null and look["job"] == "temizlik":      # paspas elinde yürür
+		_tool.rotation = Vector3.ZERO
+		(_arms[1] as Node3D).rotation = Vector3(0.75, 0, 0.0)
 	elif not order.is_empty() and _sit > 0.9:
 		(_arms[1] as Node3D).rotation = Vector3(2.85, 0, 0.25 + sin(_time * 7.0 + _phase) * 0.3)
 

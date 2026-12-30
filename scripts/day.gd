@@ -33,6 +33,7 @@ const Murder = preload("res://scripts/murder.gd")
 const ClueUi = preload("res://scripts/clue_ui.gd")
 const CaseUi = preload("res://scripts/case_ui.gd")
 const Workshop = preload("res://scripts/workshop.gd")
+const Staff = preload("res://scripts/staff.gd")
 const ShopUi = preload("res://scripts/shop_ui.gd")
 const BarUi = preload("res://scripts/bar_ui.gd")
 const Upgrades = preload("res://scripts/upgrades.gd")
@@ -141,6 +142,7 @@ var log_ui
 var job := {}                # yük vagonundaki teslimat {name, to, place, pay, fragile, hurt}
 var delivered: Array = []    # durak raporuna yazılacak teslimatlar
 var workshop
+var staff
 var shop_ui
 var bar_ui
 var cash := COMPANY_AID      # trenin kasası (depo vagonunda)
@@ -287,6 +289,9 @@ func _ready() -> void:
 	add_child(hotel)
 	hotel.setup(self)
 	boarding.hotel = hotel
+	staff = Staff.new()
+	add_child(staff)
+	staff.setup(self)
 	freight = Freight.new()
 	add_child(freight)
 	freight.setup(self)
@@ -728,6 +733,7 @@ func _update_players(delta: float) -> void:
 		walkers.append(events.thief.rail_pos.y)
 	walkers.append_array(workshop.walkers())
 	walkers.append_array(stories.walkers())
+	walkers.append_array(staff.walkers())
 	train.auto_close_doors(players.map(func(p): return p.pos.y), walkers)
 
 
@@ -992,6 +998,7 @@ func _process(delta: float) -> void:
 	hotel.update(delta)
 	water.update(delta)
 	wc.update(delta)
+	staff.update(delta)
 	freight.update(delta)
 	freight_ui.update()
 	log_ui.update()

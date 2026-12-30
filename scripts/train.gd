@@ -988,7 +988,10 @@ func auto_close_doors(players: Array, walkers: Array = []) -> void:
 				near[door["group"]] = true
 				door["open"] = true
 			continue
-		for s: float in walkers:
+		for w in walkers:      # uzaklık ya da (uzaklık, üst katta mı)
+			if w is Vector2 and door.has("up") != (w.y > 0.5):
+				continue
+			var s: float = w.x if w is Vector2 else w
 			if absf(s - float(door["s"])) < 1.4:
 				near[door["group"]] = true
 				door["open"] = true

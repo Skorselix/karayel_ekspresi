@@ -337,6 +337,17 @@ tren kımıldayana kadar işler. Geçersen
 6 kuruş ceza yersin, sonra her 45 saniyede bir 6 kuruş daha.
 Yolda kömürün tamamen biterse 10 kuruşa yardım gelir.
 
+## Gündelikçiler
+
+Haydarpaşa salonunda üç kişi bekler. Trene kalkmadan önce bakıp **E** ile tutarsın; ücret trenin kasasından çıkar ve
+yalnız o gün için geçerlidir. Kendileri trene biner, sefer bitince salona döner.
+
+| Kim | Günlük | Ne yapar |
+|---|---|---|
+| Temizlikçi | 4 kr | Yerdeki kirleri ve pis tuvaletleri paspaslar. Temiz su bitince ya da atık dolunca bekler. |
+| Biletçi | 7 kr | Yolcuların evrakına bakar, şüphelendiğinin üstüne kırmızı **!** koyar. Kusurlu evrakı kaçırmaz ama masumdan da şüphelenebilir. Casusa, silaha, aranana, katile bakmaz. |
+| Tekniker | 11 kr | Kavrama ve kazan cıvataları, hasarlı parçalar, fener, mutfak aletleri, camlar, otelin radyosu, musluğu ve asansörü. Malzemeyi depodan alır; yoksa bekler, gelince sürdürür. |
+
 ## Haydarpaşa ve Cer Atölyesi
 
 Haydarpaşa garının içine girebilirsin: bekleme salonu ve yanında **Cer Atölyesi** (demiryollarında lokomotif ve
@@ -669,6 +680,7 @@ Oyun her günün **başında** kendiliğinden kaydedilir. Gün ortasında ya da 
 | Pusu ihtimali ve süresi, bombalar, üşüme | `scripts/war.gd` en üstteki sabitler |
 | Yükseltmelerin fiyatı ve açıklaması | `scripts/upgrades.gd` |
 | Kokteyl tarifleri, hangi malın ne istediği | `scripts/goods.gd` → `DRINKS`, `NEEDS` |
+| Gündelikçiler | `scripts/staff.gd` |
 | Haydarpaşa garı, ustalar, vagon düzeni | `scripts/workshop.gd` |
 | Vinç | `scripts/crane.gd` |
 | Yük işleri, vincin yüklemesi | `scripts/freight.gd` |
