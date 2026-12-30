@@ -11,9 +11,9 @@ const Goods = preload("res://scripts/goods.gd")
 # --- Zorluk ayarları ---
 ## [ad, günlük ücret (kr), yürüyüş (m/sn), ne yapar]
 const KINDS := {
-	"temizlik": ["Temizlikçi", 4, 1.7, "yerleri ve tuvaletleri temizler"],
-	"bilet": ["Biletçi", 7, 1.8, "biletlere bakar, şüphelendiğine ! koyar"],
-	"teknik": ["Tekniker", 11, 2.4, "arızaları depodaki malzemeyle onarır"],
+	"temizlik": ["Temizlikçi", 10, 1.7, "yerleri ve tuvaletleri temizler"],
+	"bilet": ["Biletçi", 16, 1.8, "biletlere bakar, şüphelendiğine ! koyar"],
+	"teknik": ["Tekniker", 20, 2.4, "arızaları depodaki malzemeyle onarır"],
 }
 const ORDER := ["temizlik", "bilet", "teknik"]
 const WIPE := 5.0                       # yerdeki kiri silme (sn)

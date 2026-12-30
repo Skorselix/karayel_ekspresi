@@ -344,9 +344,9 @@ yalnız o gün için geçerlidir. Kendileri trene biner, sefer bitince salona d�
 
 | Kim | Günlük | Ne yapar |
 |---|---|---|
-| Temizlikçi | 4 kr | Yerdeki kirleri ve pis tuvaletleri paspaslar. Temiz su bitince ya da atık dolunca bekler. |
-| Biletçi | 7 kr | Yolcuların evrakına bakar, şüphelendiğinin üstüne kırmızı **!** koyar. Kusurlu evrakı kaçırmaz ama masumdan da şüphelenebilir. Casusa, silaha, aranana, katile bakmaz. |
-| Tekniker | 11 kr | Kavrama ve kazan cıvataları, hasarlı parçalar, fener, mutfak aletleri, camlar, otelin radyosu, musluğu ve asansörü. Malzemeyi depodan alır; yoksa bekler, gelince sürdürür. |
+| Temizlikçi | 10 kr | Yerdeki kirleri ve pis tuvaletleri paspaslar. Temiz su bitince ya da atık dolunca bekler. |
+| Biletçi | 16 kr | Yolcuların evrakına bakar, şüphelendiğinin üstüne kırmızı **!** koyar. Kusurlu evrakı kaçırmaz ama masumdan da şüphelenebilir. Casusa, silaha, aranana, katile bakmaz. |
+| Tekniker | 20 kr | Kavrama ve kazan cıvataları, hasarlı parçalar, fener, mutfak aletleri, camlar, otelin radyosu, musluğu ve asansörü. Malzemeyi depodan alır; yoksa bekler, gelince sürdürür. |
 
 ## Haydarpaşa ve Cer Atölyesi
 
