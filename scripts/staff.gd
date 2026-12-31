@@ -20,15 +20,18 @@ const WIPE := 5.0                       # yerdeki kiri silme (sn)
 const SCRUB := 9.0                      # tuvalet temizleme
 const LOOK := 1.8                       # bir yolcunun biletine bakma
 const GRAB := 1.5                       # depodan malzeme alma
-const DOUBT := Vector2(0.03, 0.2)       # biletçinin masumdan da şüphelenme payı (her ayakta yeniden çekilir)
+const DOUBT := Vector2(0.06, 0.22)       # biletçinin masumdan da şüphelenme payı (her ayakta yeniden çekilir)
 ## Evrakta görünen kusurlar; casus, silah, aranan ve katil biletçinin işi değildir.
 const BAD_PAPERS := ["expired", "name", "date", "photo", "station", "seal", "city", "enemy"]
 
 const HOMES := [Vector3(11.4, 1.3, -3.9), Vector3(12.45, 1.3, -3.9), Vector3(13.5, 1.3, -3.9)]
+## İş yokken bekledikleri yer: personel vagonunda ranzaların arası (x, vagon ortasına göre z)
+const RESTS := {"temizlik": Vector2(-0.42, 4.4), "bilet": Vector2(0.42, 3.8), "teknik": Vector2(0.42, 5.0)}
 const CELL := 0.15
 const WIDE := 26                        # ızgaranın eni (hücre): x -1.95 .. 1.95
 const TONE := Color(1.0, 0.85, 0.5)
 const ALARM := Color(1.0, 0.25, 0.15)
+const CLEAR := Color(0.45, 1.0, 0.45)
 const PACE := 4.2                       # peronda
 
 
@@ -43,7 +46,7 @@ class Hand:
 var day
 var train
 var hired := {}                         # iş -> true
-var crew := {}                          # iş -> {p, state, path, task, t}; state: salon, geliyor, bos, yol, is, gidiyor
+var crew := {}                          # iş -> {p, state, path, task, t}; state: salon, geliyor, bos, yol, is, dinlen (ranzalara yürüyor), gidiyor
 var hand := Hand.new()
 var lacks := ""                         # teknikerin bulamadığı malzeme
 var _told := {}
@@ -195,7 +198,7 @@ func _refresh_grids() -> void:
 			floor_rects.append(train.joints[i]["bridge"])
 	_grids = [_grid(floor_rects, train.blocks), _grid(train.deck_walk, [])]
 	for c: Dictionary in crew.values():
-		if c["state"] == "yol":
+		if c["state"] in ["yol", "dinlen"]:
 			_drop(c)
 
 
@@ -371,12 +374,12 @@ func _tickets() -> Array:
 	var list: Array = []
 	for seat: Dictionary in train.seats:      # başka bir olay işareti sildiyse geri koyar
 		var q = seat["person"]
-		if q != null and q.has_meta("supheli") and q.status == "new" and q._marker != null and q._marker.text == "?":
-			q.set_marker("!", ALARM)
+		if q != null and q.has_meta("bilet") and q.status == "new":
+			_mark(q)
 	for i in train.seats.size():
 		var seat: Dictionary = train.seats[i]
 		var p = seat["person"]
-		if p == null or not p.is_seated() or p.status != "new" or p.facing_player or p.has_meta("bilet") or p.papers.has("story"):
+		if p == null or not p.is_seated() or p.status != "new" or p.facing_player or p.has_meta("bilet"):
 			continue
 		var way: Array = train.path_down(seat)
 		var at: Vector3 = way[0] if seat.has("room") else way[1]
@@ -486,9 +489,21 @@ func _pick(job: String) -> void:
 		c["task"] = goal
 		c["path"] = path
 		c["state"] = "yol"
-		if goal["key"].begins_with("raf|"):
-			p.carry("")
 		return
+	if c["state"] == "bos":
+		_rest(job)
+
+
+## Yapacak iş yok: ranzaların yanında bekler.
+func _rest(job: String) -> void:
+	var c: Dictionary = crew[job]
+	var p = c["p"]
+	var spot := Vector2(RESTS[job].x, day.workshop._s(train.KITCHEN, RESTS[job].y))
+	if not p.high() and p.rail_pos.distance_to(spot) < 0.3:
+		return
+	c["path"] = _route(p, spot, false)
+	if not c["path"].is_empty():
+		c["state"] = "dinlen"
 
 
 ## İş hâlâ duruyor mu? (oyuncu yapmış, yolcu kalkmış olabilir)
@@ -524,13 +539,11 @@ func _finish(job: String, t: Dictionary) -> void:
 			var id := part[1]
 			var want: int = _faults().filter(func(o): return o["need"] == id).size()
 			hand.pocket[id] += train.take_stock(id, clampi(want, 1, Goods.POCKET[id]))
-			crew[job]["p"].carry("koli")
 		_:
 			if t["key"] == "parca|fener":
 				day.change_bulb(hand)
 			else:
 				day.finish_fix(hand, t["key"])
-			crew[job]["p"].carry("")
 			train._snd_clack.play()
 
 
@@ -539,7 +552,14 @@ func _judge(person) -> void:
 	person.set_meta("bilet", true)
 	if person.papers.get("problem", "") in BAD_PAPERS or _rng.randf() < _doubt:
 		person.set_meta("supheli", true)
-		person.set_marker("!", ALARM)
+	_mark(person)
+
+
+## Soru işaretinin yerine: şüpheliye kırmızı !, temize OK. Hikâye, yara gibi başka işaretlere dokunmaz.
+func _mark(person) -> void:
+	if person._marker == null or person._marker.text == "?":
+		var bad: bool = person.has_meta("supheli")
+		person.set_marker("!" if bad else "OK", ALARM if bad else CLEAR)
 
 
 # ---------------------------------------------------------------- her kare
@@ -562,7 +582,7 @@ func update(delta: float) -> void:
 		var c: Dictionary = crew[job]
 		if c["state"] == "geliyor" and day.phase in ["leaving", "driving"]:      # tren kalkıyor: içeri atlar
 			_put_aboard(job)
-		if day.phase == "done" and c["state"] in ["bos", "yol", "is"]:
+		if day.phase == "done" and c["state"] in ["bos", "yol", "is", "dinlen"]:
 			_go_home(job)
 		_work(job, c, delta)
 
@@ -587,8 +607,6 @@ func _work(job: String, c: Dictionary, delta: float) -> void:
 			if _advance(c, KINDS[job][2], delta):
 				p.led = false
 				p.working = true
-				if not c["task"]["key"].begins_with("raf|"):
-					p.carry("")
 				p.face_rail(_look_at(c["task"]))
 				c["state"] = "is"
 				c["t"] = c["task"]["time"]
@@ -600,6 +618,17 @@ func _work(job: String, c: Dictionary, delta: float) -> void:
 				_drop(c)
 				if _still(job, t):
 					_finish(job, t)
+		"dinlen":
+			c["t"] -= delta
+			if c["t"] <= 0.0:      # yolda iş çıkarsa döner
+				c["t"] = 0.7
+				_pick(job)
+				if c["state"] != "dinlen":
+					return
+			p.led = true
+			if _advance(c, KINDS[job][2], delta):
+				p.face_rail(Vector2(0.0, p.rail_pos.y))
+				_drop(c)
 		"gidiyor":
 			p.led = true
 			if _advance(c, KINDS[job][2], delta):

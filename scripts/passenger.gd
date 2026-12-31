@@ -84,7 +84,10 @@ var working := false:          # paspas, tamir ya da bilet hareketi
 		working = on
 		if _tool != null and look.get("job", "") != "temizlik":
 			_tool.visible = on
+		if _box != null:      # çalışırken çantayı yere koyar
+			_box.position = Vector3(-0.32, -0.75, -0.1) if on else Vector3(-0.27, -0.27, 0)
 var _tool: Node3D
+var _box: Node3D                # teknikerin alet çantası
 var puppet := false           # hareketini başka bilgisayar yönetiyor
 var shots := 0                # kaç kez ateş etti (alev parlaması için)
 var holding := ""             # arkadaşın elindeki: silah, tup, komur, koli
@@ -277,6 +280,19 @@ func _job_clothes(job: String) -> void:
 			U.cyl(_tool, 0.045, 0.025, Vector3(0, 0.14, 0), U.mat(Color(0.6, 0.62, 0.65), 0.3, 0.8), Vector3(PI / 2, 0, 0), -1.0, 6)
 	U.bake(_tool)
 	_tool.visible = job == "temizlik"
+	if job != "teknik":
+		return
+	_box = U.node(body, Vector3(-0.27, -0.27, 0))
+	var red := U.mat(Color(0.62, 0.13, 0.08), 0.45, 0.3)
+	var steel := U.mat(Color(0.6, 0.62, 0.65), 0.3, 0.8)
+	U.box(_box, Vector3(0.17, 0.15, 0.4), Vector3.ZERO, red)
+	for side: float in [-1.0, 1.0]:      # eğimli kapak
+		U.box(_box, Vector3(0.1, 0.015, 0.4), Vector3(0.042 * side, 0.095, 0), red, Vector3(0, 0, -0.45 * side))
+	for z: float in [-0.12, 0.12]:
+		U.box(_box, Vector3(0.18, 0.05, 0.03), Vector3(0, 0.05, z), steel)
+		U.cyl(_box, 0.01, 0.09, Vector3(0, 0.15, z), steel, Vector3.ZERO, -1.0, 6)
+	U.cyl(_box, 0.014, 0.28, Vector3(0, 0.195, 0), steel, Vector3(PI / 2, 0, 0), -1.0, 8)
+	U.bake(_box)
 
 
 ## At modeli: ön -Z. Bacaklar sırayla "b0".."b3" adlı düğümlerdir.
@@ -1049,6 +1065,8 @@ func _pose(moving: bool) -> void:
 	elif _tool != null and look["job"] == "temizlik":      # paspas elinde yürür
 		_tool.rotation = Vector3.ZERO
 		(_arms[1] as Node3D).rotation = Vector3(0.75, 0, 0.0)
+	elif _box != null:      # çanta elinde
+		(_arms[0] as Node3D).rotation = Vector3(0.0, 0, -0.06)
 	elif not order.is_empty() and _sit > 0.9:
 		(_arms[1] as Node3D).rotation = Vector3(2.85, 0, 0.25 + sin(_time * 7.0 + _phase) * 0.3)
 

@@ -28,7 +28,7 @@ MAKAS: haritada sapmayı işaretle, makas kolunun yanında dur, in, E basılı t
 ARIZA: kabindeki kırmızı lamba yerini söyler, parçanın üstünde ! belirir. CAMLAR kırılırsa tahta çak.
 KASA: depo vagonunda. Şirket her gün 20 kr ekler. Kota iki kez kaçarsa maaşından kesilir, üçüncüde işten atılırsın.
 CER ATÖLYESİ: Haydarpaşa garının içinde. Biriken parayla mutfak, lokomotif ve vagon alınır; yeni vagonun 4 cıvatasını sık. “Vagon düzeni”nden sırayı değiştir, vinç taşır.
-GÜNDELİKÇİ: Haydarpaşa salonunda bekler, kalkmadan E ile tut. Temizlikçi siler, tekniker depodaki malzemeyle onarır, biletçi şüphelendiğine kırmızı ! koyar (masum da olabilir).
+GÜNDELİKÇİ: Haydarpaşa salonunda bekler, kalkmadan E ile tut. Temizlikçi siler, tekniker depodaki malzemeyle onarır, biletçi temize yeşil OK, şüphelendiğine kırmızı ! koyar (masum da olabilir).
 AĞIRLIK: kabindeki seyir defterine bak. Lokomotifin çektiğini aşan tren çok yavaşlar. Yük işi perondaki memurdan alınır, vinç yükler.
 MUTFAK: malzemeyi yerine götür, E: her yemeğin kendi küçük oyunu var. Köfte ve şişi çevir. Baklavayı fırından sonra şerbetle. Döner ocağı elektriklidir: yandaki düğmeden kapatırsan et yanmaz, somunla kes. PERSONEL sigortası kapalıysa buzdolabı ısınır.
 VALİZLER: valiz vagonunda ara. Saklı bir şey bulursan sahibine “Valizindeki ne?” diye sor.

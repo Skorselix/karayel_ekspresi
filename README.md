@@ -340,12 +340,12 @@ Yolda kömürün tamamen biterse 10 kuruşa yardım gelir.
 ## Gündelikçiler
 
 Haydarpaşa salonunda üç kişi bekler. Trene kalkmadan önce bakıp **E** ile tutarsın; ücret trenin kasasından çıkar ve
-yalnız o gün için geçerlidir. Kendileri trene biner, sefer bitince salona döner.
+yalnız o gün için geçerlidir. Kendileri trene biner, işleri yokken personel vagonundaki ranzaların yanında bekler, sefer bitince salona döner.
 
 | Kim | Günlük | Ne yapar |
 |---|---|---|
 | Temizlikçi | 10 kr | Yerdeki kirleri ve pis tuvaletleri paspaslar. Temiz su bitince ya da atık dolunca bekler. |
-| Biletçi | 16 kr | Yolcuların evrakına bakar, şüphelendiğinin üstüne kırmızı **!** koyar. Kusurlu evrakı kaçırmaz ama masumdan da şüphelenebilir. Casusa, silaha, aranana, katile bakmaz. |
+| Biletçi | 16 kr | Yolcuların evrakına bakar, şüphelendiğinin üstüne kırmızı **!**, temiz bulduğuna yeşil **OK** koyar. Kusurlu evrakı kaçırmaz ama masumdan da şüphelenebilir. Casusa, silaha, aranana, katile bakmaz. |
 | Tekniker | 20 kr | Kavrama ve kazan cıvataları, hasarlı parçalar, fener, mutfak aletleri, camlar, otelin radyosu, musluğu ve asansörü. Malzemeyi depodan alır; yoksa bekler, gelince sürdürür. |
 
 ## Haydarpaşa ve Cer Atölyesi
